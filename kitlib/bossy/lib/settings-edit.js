@@ -1,5 +1,5 @@
 // settings-edit.js: the dashboard Settings edit page JS (settings_edit.edit_js strips these comment lines).
-// Sections: L3-87 page
+// Sections: L3-90 page
 // ---- page: the Settings edit core (kcSetCore) and its controls
 function kcSetCore(env){var w=env.win,X=env.data,te=new TextEncoder();
 function hex(b){return Array.prototype.map.call(new Uint8Array(b),function(x){return ('0'+x.toString(16)).slice(-2)}).join('')}
@@ -14,6 +14,7 @@ var core=kcSetCore({win:window,data:X});
 function E(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 function fv(v){return v==null?'default':typeof v==='string'?v:J(v)}
 function cur(r){return r.v===undefined?r.d:r.v}
+function hm(at){var t=new Date(at);return ('0'+t.getHours()).slice(-2)+':'+('0'+t.getMinutes()).slice(-2)}   // the stamp is UTC, the page shows local times
 function chip(x){return '<span class=sch data-v="'+E(J(x))+'">'+E(x)+'<button type=button class=scx data-sa=rm aria-label="remove '+E(x)+'">&times;</button></span>'}
 function ctl(r,v){var c=r.ct;
  if(c==='toggle'){var on=r.m?v==='on':!!v;return '<button type=button class=stg role=switch aria-checked='+on+' data-sa=tg aria-label="'+E(r.k)+'"><span class=str></span><span>'+(on?'on':'off')+'</span></button>'}
@@ -25,11 +26,13 @@ function ctl(r,v){var c=r.ct;
  if(c==='chips'||c==='order')return '<span class=schs>'+(v||[]).map(chip).join('')+'<input class="sf sadd" placeholder="add, Enter" aria-label="add to '+E(r.k)+'"></span>';
  if(c==='text'||c==='path'||c==='url'||c==='template')return '<input class="sf sw" value="'+E(v)+'" aria-label="'+E(r.k)+'">';
  return '<textarea class="sf sw" rows=3 aria-label="'+E(r.k)+'">'+E(JSON.stringify(v==null?null:v,null,1))+'</textarea>'}
+function secs(i,u){return i.dataset.w===i.value?Number(i.dataset.x):Number(i.value)*DUR[u]}   // the exact seconds while the number is the one a change of unit wrote
+function add(r,t){var s=t.value.trim();if(!s)return;var v=(r.d||r.v||[]).some(function(z){return typeof z!=='string'})?(function(){try{return JSON.parse(s)}catch(z){return s}})():s;t.insertAdjacentHTML('beforebegin',chip(v));t.value=''}
 function read(r,c){var i=c.querySelector('input,textarea,select'),t=r.ct;
  if(t==='toggle'){var on=c.querySelector('[role=switch]').getAttribute('aria-checked')==='true';return r.m?(on?'on':'off'):on}
  if(t==='segmented'){var s=c.querySelector('[aria-checked=true]');return s?JSON.parse(s.dataset.m):null}
  if(t==='dropdown')return JSON.parse(i.value);
- if(t==='duration'){if(i.value==='')return null;var u=c.querySelector('select');return Math.round(Number(i.value)*DUR[u.value]/DUR[u.dataset.u]*1000)/1000}
+ if(t==='duration'){if(i.value==='')return null;var u=c.querySelector('select');return Math.round(secs(i,u.value)/DUR[u.dataset.u]*1000)/1000}
  if(t==='number'||t==='port'||t==='slider'){var n=i.value.trim();return n===''?null:n===r.d?n:Number(n)}
  if(t==='chips'||t==='order')return [].map.call(c.querySelectorAll('[data-v]'),function(x){return JSON.parse(x.dataset.v)});
  if(t==='text'||t==='path'||t==='url'||t==='template')return i.value;
@@ -40,8 +43,8 @@ function check(r,v){if(r.m&&!r.m.some(function(m){return J(m)===J(v)}))return 'o
  if(r.ct==='url'&&v&&!/^https?:\/\/\S+$/.test(v))return 'an http(s) URL';return ''}
 function mark(tr){var k=tr.dataset.k,s=X.edits[k],td=tr.querySelector('td.tv'),h='';if(!td)return;
  if(s&&s.status==='refused')h='<span class="sst sr" title="'+E(s.why)+'">refused: '+E(s.why)+'</span>';
- else if(s&&s.warn&&Date.now()-new Date(s.at)<864e5)h='<span class="sst sw" title="'+E(s.warn)+'">saved '+E(String(s.at).slice(11,16))+(s.nv?' → '+E(s.nv):'')+', but '+E(s.warn)+'</span>';
- else if(s&&s.status==='applied'&&Date.now()-new Date(s.at)<864e5)h='<span class="sst sa">applied '+E(String(s.at).slice(11,16))+(s.nv?' → '+E(s.nv):'')+'</span>';
+ else if(s&&s.warn&&Date.now()-new Date(s.at)<864e5)h='<span class="sst sw" title="'+E(s.warn)+'">saved '+hm(s.at)+(s.nv?' → '+E(s.nv):'')+', but '+E(s.warn)+'</span>';
+ else if(s&&s.status==='applied'&&Date.now()-new Date(s.at)<864e5)h='<span class="sst sa">applied '+hm(s.at)+(s.nv?' → '+E(s.nv):'')+'</span>';
  var o=td.querySelector('.sst');if(o)o.remove();if(h)td.insertAdjacentHTML('beforeend',h)}
 function drafts(){try{return JSON.parse(sessionStorage.getItem('kc-set-drafts'))||{}}catch(e){return {}}}
 function draft(tr,z){var o=drafts();if(z)o[tr.dataset.k]=z;else delete o[tr.dataset.k];try{sessionStorage.setItem('kc-set-drafts',J(o))}catch(e){}}
@@ -65,7 +68,7 @@ async function send(tr,edits){var x=tr.nextElementSibling,er=x.querySelector('.s
 function act(tr,a){var r=R[tr.dataset.k],x=tr.nextElementSibling,c=x&&x.querySelector('.sc'),ly=x&&x.querySelector('[data-sa=level]');
  if(a==='cancel'){draft(tr);close(tr);tr.querySelector('td.tv').focus();return}
  if(a==='reset')return send(tr,[{key:r.k,reset:true,level:r.ly}]);
- if(a==='save'){var v,e='';try{v=read(r,c);e=check(r,v)}catch(z){e='not valid JSON: '+z.message}if(e){x.querySelector('.serr').textContent=e;return}
+ if(a==='save'){var v,e='',t=c.querySelector('.sadd');if(t&&t.value.trim()){add(r,t);snap(tr)}try{v=read(r,c);e=check(r,v)}catch(z){e='not valid JSON: '+z.message}if(e){x.querySelector('.serr').textContent=e;return}
   if(v==='auto'&&cur(r)==='auto'){draft(tr);close(tr);return}
   return send(tr,[{key:r.k,value:v,level:ly.value}])}}
 d.querySelectorAll('.tkt tr[data-k]').forEach(mark);back();
@@ -81,7 +84,7 @@ d.addEventListener('keydown',function(e){var t=e.target;
  if(e.key==='Enter'&&t.matches&&t.matches('td.tve')){e.preventDefault();open(t.parentElement);return}
  var x=t.closest&&t.closest('tr.sedr');if(!x)return;var own=x.previousElementSibling;
  if(e.key==='Escape'){e.stopPropagation();act(own,'cancel');return}
- if(e.key==='Enter'&&t.classList.contains('sadd')){e.preventDefault();var s=t.value.trim();if(!s)return;var r=R[own.dataset.k],v=(r.d||r.v||[]).some(function(z){return typeof z!=='string'})?(function(){try{return JSON.parse(s)}catch(z){return s}})():s;t.insertAdjacentHTML('beforebegin',chip(v));t.value='';snap(own);return}
+ if(e.key==='Enter'&&t.classList.contains('sadd')){e.preventDefault();add(R[own.dataset.k],t);snap(own);return}
  if(e.key==='Enter'&&t.tagName==='INPUT'){e.preventDefault();act(own,'save')}},true);
-d.addEventListener('change',function(e){var t=e.target;if(t.tagName!=='SELECT'||!t.dataset.u)return;var n=t.parentElement.querySelector('input');if(n.value!=='')n.value=Math.round(Number(n.value)*DUR[t.dataset.p]/DUR[t.value]*1000)/1000;t.dataset.p=t.value});
+d.addEventListener('change',function(e){var t=e.target;if(t.tagName!=='SELECT'||!t.dataset.u)return;var n=t.parentElement.querySelector('input');if(n.value!==''){n.dataset.x=secs(n,t.dataset.p);n.value=Number((n.dataset.x/DUR[t.value]).toPrecision(4));n.dataset.w=n.value}t.dataset.p=t.value});
 ['input','change'].forEach(function(n){d.addEventListener(n,function(e){var x=e.target.closest('tr.sedr');if(x)snap(x.previousElementSibling)})})})();

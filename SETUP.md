@@ -118,7 +118,7 @@ one option, the kit default first.
 | | L5.size, L5.browser, L5.cacheTask | counts fit RAM, browser policies, the cache-flush task | `setup -Size -Apply`, `setup -BrowserPolicy` |
 | | L5.service, L5.services | "Services inventory", re-detected every run | `setup -Services -Apply` |
 | | L5.env | lane services, tenant restore, masking | MANUAL `envy.py up`, `doctor`, `restore` |
-| 6 phones | L6.sdk, L6.swarm, L6.avd | `adb`, `swarm.config.json`, AVDs from `devices.avd` | `phoney.py avd create` |
+| 6 phones | L6.sdk, L6.swarm, L6.avd | `adb`, `swarm.config.json`, AVDs from `devices.avd` | `setup -WriteLocal` (a stub to fill in), `phoney.py avd create` |
 | 7 optional | L7.service | `media.stt`, `models.local` servers answer | optional; off on small machines |
 | 8 verify | L8.tests, L8.heartbeat, L8.timer | tests, lint, parity; the session cron; the OS task `claude-crew-heartbeat` | MANUAL, commands printed; L8.timer: `bossy.py setup` |
 

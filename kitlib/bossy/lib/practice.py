@@ -32,7 +32,7 @@ LEVEL = {'user': 'user', 'machine': 'machine', 'org': 'org', 'project': 'org', '
 
 
 def _day(at):
-    return str(at)[:10]
+    return _local_day(at) or str(at)[:10]
 
 
 # ---- backfill: the owner's turns of the transcripts before capture started (once; a marker row)

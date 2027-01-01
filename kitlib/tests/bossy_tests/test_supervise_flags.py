@@ -93,13 +93,17 @@ def test_an_unread_page_source_is_named(kit_env, monkeypatch):
     monkeypatch.setattr(outcomes, 'qa_days', fail)
     monkeypatch.setattr(testplan, 'plan_days', fail)
     monkeypatch.setattr(sr.proc, 'kit_script', lambda *a, **k: NS(code=0, out='{}', err=''))
+    from _kit import host
+    from bossy.lib import session_history
+    monkeypatch.setattr(host, 'repo_sweep', fail)
+    monkeypatch.setattr(session_history, 'history', fail)
     os.makedirs(paths.kit_path('cache'), exist_ok=True)
     with open(osp.join(paths.kit_path('cache'), 'supervise-writes.json'), 'w', encoding='utf-8') as fh:
         json.dump({'at': '2026-12-25T00:00:00Z'}, fh)
     d = {'at': datetime.datetime.now().astimezone(), 'flags': [], 'info': [], 'rows': [], 'resources': [], 'shells': []}
     sr.write_supervise_html(d, [], '')
     said = next((x['what'] for x in d['flags'] if 'not updated this sweep' in x['what']), str(d['flags']))
-    assert all(f'{n}: ' in said or f'{n} ' in said for n in ('waits', 'qa', 'plan', 'writes')), said
+    assert all(f'{n}: ' in said or f'{n} ' in said for n in ('waits', 'qa', 'plan', 'writes', 'repos', 'session history')), said
 
 
 def test_builds_over_rate_skips_finished_agents(kit_env, monkeypatch):
@@ -786,6 +790,37 @@ def test_af_park_stuck_rows_of_a_paused_run(kit_env, monkeypatch):
     assert left == ['s2']   # k1 owns its run (its reviewer joined later); k4 keeps its first join; w waits on its own background shell
 
 
+def test_a_shell_number_taken_by_another_program_is_no_wait(tmp_path):
+    from _kit import proc
+    from bossy.lib import supervise as sv
+    from bossy.lib.supervise_shells import _dt, _iso
+    sw, tx = sv.Sweep(1000.0, {}), str(tmp_path / 'agent-1.jsonl')
+    for start, n in ((_iso(_dt(proc.pid_start(os.getpid()))), 1), ('2026-01-01T00:00:00', 0)):
+        sw.state = {'shells': {f'{os.getpid()}@{start}': {'tx': tx}}}
+        assert len(sv.waiting_tx(sw)) == n
+
+
+def test_shell_ages_count_to_the_process_list(monkeypatch):
+    from bossy.lib import supervise as sv, supervise_shells as sh
+    got = []
+    monkeypatch.setattr(sh, 'shell_sweep', lambda st, now, **k: got.append(now) or {'rows': [], 'flags': []})
+    sh.supervise_guard_shells(sw=sv.Sweep(time.time() - 240, {}))
+    assert abs(time.time() - got[0].timestamp()) < 60
+
+
+def test_after_a_sleep_a_living_agent_gets_one_beat_period(kit_env):
+    from bossy.lib import supervise as sv
+    now = time.time()
+    at = lambda m: (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=m)).isoformat()
+    f = osp.join(paths.kit_path('board', create=True), 'z1.json')
+    for state, pid, want in (({'load': {'at': at(180)}}, os.getpid(), 'working'), ({'load': {'at': at(1)}, 'awakeSince': at(5)}, os.getpid(), 'working'),
+                             ({'load': {'at': at(1)}, 'awakeSince': at(300)}, os.getpid(), 'left'), ({'load': {'at': at(1)}}, os.getpid(), 'left'), ({'load': {'at': at(180)}}, 999999, 'left')):
+        with open(f, 'w', encoding='utf-8') as fh:
+            json.dump({'agent': 'z', 'session': 'z1', 'run': 'z', 'status': 'working', 'joined': at(200), 'beat': at(181), 'holderPid': pid}, fh)
+        sv.sec_board(sv.Sweep(now, state, True, 'server'))
+        assert json.load(open(f, encoding='utf-8'))['status'] == want, (state, pid)
+
+
 def test_sweep_phase_times_each_flags_hook(monkeypatch):   # Sweep.phase: the calls log's seconds per flags hook
     from bossy.lib import supervise as sv
     sw = sv.Sweep(1000.0, {})
@@ -824,7 +859,7 @@ def test_faults_act_waits_while_the_clone_lags_the_fault_table(kit_env, monkeypa
 def test_qa_seats_line_counts_free_commit(kit_env, monkeypatch, free, seats):
     """The sweep's seat line promises no seat the free commit cannot hold."""
     real = sfl.util.param
-    monkeypatch.setattr(sfl.util, 'param', lambda k, *a, **kw: 1.5 if k == 'qa.seatGB' else real(k, *a, **kw))
+    monkeypatch.setattr(sfl.util, 'param', lambda k, d=None, c='', *a, **kw: {'web': 1.5}.get(c, 99) if k == 'qa.seatGB' else real(k, d, c, *a, **kw))   # the web seat's own value
     mem = {'TotalGB': 64.0, 'AvailGB': 40.0, 'FreeGB': 40.0, 'CacheGB': 0.0, 'CommitGB': 0.0}
     monkeypatch.setattr(sfl, '_mem', lambda: mem if free is None else dict(mem, CommitFreeGB=free))
     monkeypatch.setattr(sfl.gate, 'keep_free_gb', lambda *a: 10.0)

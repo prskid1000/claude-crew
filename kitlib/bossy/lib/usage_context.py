@@ -4,10 +4,10 @@ re-exports the names). Hook: supervise_flags_context.
 Usage: bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
        bossy.py usage -Context -Ledger [-Type <role>] [-Since 24h] [-Json]   reads the window's transcripts
 Exit codes: 0 ok · 1 no usage pass / no agent matches · 2 usage.
-Sections: L24-56 context · L59-377 rows · L380-678 record · L681-802 ledger · L805-1035 summaries · L1038-1283 context flags ·
-  L1286-1426 waste
+Sections: L24-56 context · L59-377 rows · L380-678 record · L681-804 ledger · L807-1037 summaries · L1040-1285 context flags ·
+  L1288-1428 waste
 """
-import contextlib, datetime, glob, hashlib, html, json, re
+import contextlib, datetime, glob, hashlib, html, itertools, json, re
 import os.path as osp
 
 from _kit import cli, clock, jsonio, leases, log, params, paths
@@ -749,8 +749,10 @@ def context_ledger(beg, end, role=''):
         if role and r != role:
             continue
         led.begin(f, r)
+        cx = new_context_rec(r)
         with open(f, encoding='utf-8', errors='replace') as fh:
-            step_context_lines(new_context_rec(r), fh.read().split('\n'), led)
+            for part in iter(lambda fh=fh: list(itertools.islice(fh, 5000)), []):   # a transcript can hold 100 MB: never whole in memory
+                step_context_lines(cx, [x.rstrip('\n') for x in part], led)
         led.reset(end=True)
     return led
 

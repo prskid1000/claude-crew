@@ -7,7 +7,7 @@ Inputs: supervise.osTimer (unset: health offers it · true: health keeps it inst
 Outputs: <state>/programs/os-timer.json (installed adapter name minutes at lastTick result); one OS task,
 claude-crew-heartbeat, changed only from the live clone; an old name with a code goes once the new task ran well.
 Exit codes: 0 ok · 1 install / uninstall / tick failed, status missing or stale · 2 usage.
-Sections: L22-195 adapters · L198-340 state · L343-402 verb"""
+Sections: L22-195 adapters · L198-348 state · L351-411 verb"""
 import contextlib, datetime, os, os.path as osp, re, sys, time
 from typing import Literal
 from xml.sax.saxutils import escape, unescape
@@ -263,6 +263,12 @@ def setup_line():
     return f"heartbeat: {set_beat(True, s.get('minutes') or 0)}"
 
 
+def bad_tick(s):
+    """The last tick ran and did not get the dashboard server up -> what it said, else ''."""
+    r = str(s.get('result') or '')
+    return f"its last tick failed: {r.splitlines()[0][:200]}" if r.startswith(('exit 1', 'RESTART FAILED')) else ''
+
+
 def check_row():
     """The task for `setup -Check` -> (status, what, fix)."""
     s, ad = read_beat(), installed_adapter()
@@ -280,6 +286,8 @@ def check_row():
         return 'WARN', f"{what}: still under its old name {', '.join(old)}", fix
     if not names:
         return 'WARN', f'{what}: not installed', fix
+    if bad := bad_tick(s):
+        return 'WARN', f'{what}: {bad}', 'kitbag.py serve status'
     return 'PASS', f"{what}: every {(adapters.invoke('scheduler', ad, 'status', a) or {}).get('every') or a['minutes']} min", ''
 
 
@@ -386,7 +394,8 @@ def os_beat_health():
     m = float(s.get('minutes') or util.param('supervise.osTimerTickMinutes'))
     last = util.parse_at(s.get('lastTick') or s.get('at'))
     if last and (util.now() - last).total_seconds() / 60 < 2 * m + 2:
-        return None
+        bad = bad_tick(s)
+        return f"OS heartbeat runs, {bad}: python -X utf8 '{osp.join(paths.KITLIB, 'bossy', 'kitbag.py')}' serve status" if bad else None
     try:
         st = adapters.invoke('scheduler', ad, 'status', beat_args(m)) or {}
     except Exception:   # noqa: BLE001

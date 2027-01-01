@@ -3,7 +3,7 @@ idle-resource cleanup hooks (leases, locks, agent dirs, task files, scratch tree
 actions list, gone(path, why), old(path, hours)). Moved from supervise_resources.py (re-exported there).
 Usage: imported by supervise_resources (_MOVED), bossy.lib.hooks and bossy.py release; no CLI of its own. Exit codes: none (library).
 
-Sections: L18-119 release · L122-290 cleanup"""
+Sections: L18-119 release · L122-293 cleanup"""
 import datetime, glob, json, os, re
 import os.path as osp
 
@@ -142,7 +142,10 @@ def cleanup_resources(ctx):
         tabs = None
         m = re.search(r'--remote-debugging-port=(\d+)', c['cmd'] or '')
         if m and key_of.get(m[1]):
-            tabs = jsonio.read_json(osp.join(paths.kit_path('sessions'), f"tabs-{key_of[m[1]].replace('|', '__')}.json"))
+            tf = osp.join(paths.kit_path('sessions'), f"tabs-{key_of[m[1]].replace('|', '__')}.json")
+            tabs = jsonio.read_json(tf)
+            if not isinstance(tabs, dict) and osp.exists(tf):
+                continue   # its tabs cannot be read now: not "no tabs"
         tabs = tabs if isinstance(tabs, dict) else {}
         if any(not n.startswith('_') and isinstance(v, dict) and v.get('pid') and proc.pid_alive(int(v['pid'])) for n, v in tabs.items()):
             continue

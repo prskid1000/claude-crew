@@ -8,7 +8,7 @@ import pytest
 
 from _kit import jsonio, paths, work
 from bossy import ctx_hook
-from bossy.lib import board, crash, land_train, orphans, start, units, util
+from bossy.lib import board, crash, land_jobs, land_train, orphans, start, units, util
 from crafty.lib import checkpoint
 from helpers import answer, asked, git, join, key_of, repo, sweep_after
 
@@ -392,7 +392,17 @@ def test_recover_and_a_run_end_leave_an_open_unit_cut_or_working(desk, capsys, k
     assert row['status'] == 'left' and row['crashed'] and not row.get('finished') and not work.read('kitty-r.kit').get('done') and asked() == ['kitty-r']
 
 
-def test_a_finished_unit_is_closed_and_its_id_starts_empty(desk, capsys):
+def test_a_second_number_held_by_another_agent_is_skipped(desk, capsys):
+    """An open second unit whose agent is quiet, not done: a new agent of the run opens a third."""
+    join(capsys, type_='kitty', agent='kitty-q', run='kitty-q')
+    rec = work.read('kitty-q.kit')
+    for unit, name, claims in (('kitty-q.kit', 'kitty-o', rec['claims']), ('kitty-q-2.kit', 'kitty-q9', {})):
+        jsonio.write_safe(work.unit_file(unit), {**rec, 'unit': unit, 'last': {**rec['last'], 'name': name}, 'claims': claims})
+    got = units.take('', 'kitty-q', 'kitty-q-new', {'unit': '', 'type': 'kitty', 'run': 'kitty-q', 'subject': '', 'area': '', 'items': []})
+    assert got[1].startswith('kitty-q-3.kit#')
+
+
+def test_a_finished_unit_is_closed_and_its_id_starts_empty(desk, capsys, tmp_path, monkeypatch):
     _, _, tok = join(capsys, type_='kitty', agent='kitty-y', run='kitty-y')
     work.note(work.row(tok), 'commit', 'abc')
     assert board.board('leave', session=tok, force=True) == 0 and work.read('kitty-y.kit')['done']
@@ -401,6 +411,15 @@ def test_a_finished_unit_is_closed_and_its_id_starts_empty(desk, capsys):
     _, out, tok = join(capsys, type_='kitty', agent='kitty-y', run='kitty-y')
     rec = work.read('kitty-y.kit')
     assert 'UNIT ' not in out and not rec.get('parts') and not rec.get('done')
+    f = osp.join(board.board_dir(), f'{tok}.json')   # its unit landed while a second tree of its own holds work: the next join keeps that tree, not one a landing holds
+    two, landing = str(tmp_path / 'two'), str(tmp_path / 'landing')
+    for d in (two, landing):
+        os.makedirs(d)
+    util.update_entry(f, lambda x: {**x, 'worktrees': [two, landing]})
+    monkeypatch.setattr(land_jobs, 'jobs', lambda kind='': [{'dir': landing}])
+    assert board.board('leave', session=tok, force=True) == 0
+    _, _, tok = join(capsys, type_='kitty', agent='kitty-y', run='kitty-y')
+    assert [osp.basename(w) for w in work.row(tok).get('worktrees') or []] == ['two']
     board.board('leave', session=tok, handoff='D:/h.md')
     assert not work.read('kitty-y.kit').get('done') and 'NEXT read the handoff D:/h.md' in join(capsys, unit='kitty-y.kit')[1]   # handed over: open, free
 

@@ -548,7 +548,7 @@ def _try(errs, name, fn, default=None):
 def write_supervise_html(d, sweep_lines, nxt, flags=None):
     """Render and write `supervise-report.json` and changed section files on the heavy tier; return page path or '' with WATCH on error."""
     try:
-        from bossy.lib import dash_live, os_timer, outcomes, session_history, settings_edit, supervise_stats, testplan, thoughts, usage as usage_mod
+        from bossy.lib import dash_live, os_timer, outcomes, session_history, settings_edit, supervise_report, supervise_stats, testplan, thoughts, usage as usage_mod
         from crafty.lib import wt_pool
         rk ={'ACT': 0, 'WATCH': 1, 'INFO': 2}
         at = d['at']
@@ -558,10 +558,11 @@ def write_supervise_html(d, sweep_lines, nxt, flags=None):
         fl = sorted(list(d.get('flags') or []) + [flag('INFO', x, '') for x in d.get('info') or [] if x], key=lambda f: rk.get(str(f.get('level')), 3))
         fixed_n = sum(1 for f in fl if f.get('level') == 'INFO' and str(f.get('what')).startswith('auto-fixed:'))
         hist = ([{'at': stored(at), 'flags': [{'level': f['level'], 'what': f['what']} for f in d.get('flags') or [] if f.get('level') != 'INFO'],
-                  'active': sum(1 for r in d.get('rows') or [] if r.get('state') != 'FINISHED'), 'fixed': fixed_n}] + [h for h in prior.get('history') or [] if h])[:int(_p('supervise.historySweeps'))]
+                  'active': supervise_report.active(d.get('rows')), 'fixed': fixed_n}] + [h for h in prior.get('history') or [] if h])[:int(_p('supervise.historySweeps'))]
         pst = prior.get('stats') or {}
-        series = _try(None, 'series', lambda: supervise_series(list(sweep_lines) + [f.get('what') for f in fl], pst), {'disks': []})
-        now_t = _try(None, 'now', lambda: supervise_now(sweep_lines, _p('idle.graceMinutes')))
+        serr = []
+        series = _try(serr, 'series', lambda: supervise_series(list(sweep_lines) + [f.get('what') for f in fl], pst), {'disks': []})
+        now_t = _try(serr, 'now', lambda: supervise_now(sweep_lines, _p('idle.graceMinutes')))
         if now_t and not now_t['disks']:   # storage skipped this sweep: the last disk values
             now_t['disks'] = [{'drive': x['drive'], 'free': x['free'], 'rate': x['rate'], 'ttf': None} for x in series['disks'] if x]
         days_keep = _p('supervise.statsDays')
@@ -569,7 +570,7 @@ def write_supervise_html(d, sweep_lines, nxt, flags=None):
         if len(samples) >= 2 and _min(_dt(samples[-1]['at']), _dt(samples[-2]['at'])) < leases.sweep_minutes():
             samples = samples[:-1]
         from _kit import host
-        repos = _try(None, 'repos', lambda: host.repo_sweep())
+        repos = _try(serr, 'repos', lambda: host.repo_sweep())
         if now_t:
             rs = {str(r['name']): {'gb': r.get('gb'), 'by': str(r.get('by') or '')} for r in d.get('resources') or [] if r.get('name')}
             rsw = [r for r in (repos or {}).get('repos') or [] if r]
@@ -577,7 +578,6 @@ def write_supervise_html(d, sweep_lines, nxt, flags=None):
                             'br': sum(int(r.get('branches') or 0) for r in rsw) if rsw else None, 'wt': sum(int(r.get('worktrees') or 0) for r in rsw) if rsw else None,
                             'rp': {str(r['repo']): [int(r.get('branches') or 0), int(r.get('worktrees') or 0)] for r in rsw if r.get('repo')} if rsw else None,
                             'disks': {x['drive']: x['free'] for x in now_t['disks']}, 'res': rs})
-        serr = []
         stats_from = _try(serr, 'cutoff', lambda: usage_mod.stats_cutoff())
         at_n = supervise_stats.dt(at)   # supervise_stats compares naive local times (its dt()); no reset (datetime.min): None
         sf_n = supervise_stats.dt(stats_from) if stats_from and stats_from.year > 1970 else None
@@ -615,21 +615,21 @@ def write_supervise_html(d, sweep_lines, nxt, flags=None):
             return supervise_stats.write_view(list(wc.get('samples') or []), hist_rows, at_n)
         st['writes'] = _try(serr, 'writes', writes)
         st['flagHours'] = _try(serr, 'flag hours', lambda: supervise_stats.update_flag_hours(pst.get('flagHours'), at, fl), list(pst.get('flagHours') or []))
+        os_next = _try(serr, 'os next', lambda: stored(os_timer.next_sweep(at)))
+        sx = _try(serr, 'sessions', lambda: claude_sessions(sweep_procs()), {}) or {}   # the sweep's one snapshot: the live sessions (Runs map rows, the supervising line)
+        j = {'at': stored(at), 'next': nxt, 'osNext': os_next, 'flags': fl, 'agents': list(d.get('rows') or []), 'boardLive': dlive.get('boardLive'), 'mem': d.get('mem'),
+             'agentsLive': _try(serr, 'live agents', lambda: thoughts.at_work(dlive.get('boardLive') or [])),
+             'keepFree': d.get('keepFree'), 'info': list(d.get('info') or []),
+             'resources': list(d.get('resources') or []), 'sessions': list(sx.get('sessions') or []), 'shells': list(d.get('shells') or []), 'claude_other': list(sx.get('other') or []),
+             'sessionHistory': _try(serr, 'session history', lambda: session_history.history(at)), 'history': hist, 'stats': st}
         # a failed source keeps its last data or none: the sweep says which, never a silent stale section
         if serr:
             st['errs'] = serr
             w2 = flag('WATCH', f"dashboard data not updated this sweep: {'; '.join(serr)}", 'Fix the named source (bossy/lib/supervise_stats.py); its section shows its last data.')
-            fl.append(w2)
+            fl.append(w2)   # j holds this list
             d['flags'] = list(d.get('flags') or []) + [w2]
             if isinstance(flags, list):
                 flags.append(w2)
-        os_next = _try(None, 'os next', lambda: stored(os_timer.next_sweep(at)))
-        sx = _try(None, 'sessions', lambda: claude_sessions(sweep_procs()), {}) or {}   # the sweep's one snapshot: the live sessions (Runs map rows, the supervising line)
-        j = {'at': stored(at), 'next': nxt, 'osNext': os_next, 'flags': fl, 'agents': list(d.get('rows') or []), 'boardLive': dlive.get('boardLive'), 'mem': d.get('mem'),
-             'agentsLive': _try(None, 'live agents', lambda: thoughts.at_work(dlive.get('boardLive') or [])),
-             'keepFree': d.get('keepFree'), 'info': list(d.get('info') or []),
-             'resources': list(d.get('resources') or []), 'sessions': list(sx.get('sessions') or []), 'shells': list(d.get('shells') or []), 'claude_other': list(sx.get('other') or []),
-             'sessionHistory': _try(None, 'session history', lambda: session_history.history(at)), 'history': hist, 'stats': st}
         dash_live.write_dash_json(pj, j)
         dash_live.write_dash_files(j, osp.dirname(pj))   # changed files only
         return page

@@ -1,8 +1,8 @@
 """supervise_report: supervise report helpers (lib/supervise_report.py; crafty/lib/supervise_report.py re-exports it): -Brief tables, flags, acks, anomalies and the report
 file; board messages; transcript tails and the board's Doing · next; the supervise sweep; status rows. Each def names its PS function.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library). Times: naive local datetimes (_kit.status).
-Sections: L21-47 helpers · L50-121 report · L124-282 flags · L285-386 board messages · L389-398 inbox · L401-476 supervise out ·
-  L479-590 transcripts · L593-635 doing · L638-697 sweep · L700-1012 status rows
+Sections: L21-47 helpers · L50-126 report · L129-287 flags · L290-391 board messages · L394-403 inbox · L406-481 supervise out ·
+  L484-595 transcripts · L598-640 doing · L643-706 sweep · L709-1021 status rows
 """
 import contextlib, datetime as dt, fnmatch, importlib, json, os, os.path as osp, re, subprocess, sys
 
@@ -81,7 +81,7 @@ def report_data(d, full=False, sweep=(), next_=''):
                            'state': md_cell(f"{s_(r.get('state'))} {s_(r.get('wait'))}{s_(r.get('done'))}{s_(r.get('stopped'))}")}
                           for r in rows if (r.get('state') == 'FINISHED') == fin]
         o.update(full=True, at=(_dt(d.get('at')) or _now()).strftime('%Y-%m-%d %H:%M'), act=len(flag_groups(dflags, ('ACT',))),
-                 watch=len(flag_groups(dflags, ('WATCH',))), live=sum(r.get('state') != 'FINISHED' for r in rows), next=next_,
+                 watch=len(flag_groups(dflags, ('WATCH',))), live=active(rows), next=next_,
                  versions=sorted(s_(v) for v in (d.get('versions') or {}).values()), agents=ag(False), finished=ag(True), sweep=[s_(x) for x in sweep or []],
                  allFlags=[{'level': md_cell(f.get('level')), 'flag': md_cell(f.get('what')), 'action': md_cell(f.get('action'))} for f in dflags]
                  + [{'level': 'INFO', 'flag': md_cell(x), 'action': '—'} for x in d.get('info') or [] if x],
@@ -102,6 +102,11 @@ def shell_cells(shells):
     return out
 
 
+def active(rows):
+    """The rows of agents at work: a finished or stopped one is not (the page's count)."""
+    return sum(r.get('state') not in ('FINISHED', 'STOPPED') for r in rows or [])
+
+
 def anomalies(c, p):
     """Detect anomalous supervise trends purely -> {flags: WATCH flags, state: next state}."""
     f, p = [], p or {}
@@ -111,7 +116,7 @@ def anomalies(c, p):
         f.append({'level': 'WATCH', 'what': f"SILENT FAILURE: tracker outbox: {c.get('outbox')} write(s) not sent, the oldest waits {int(c['outboxAge'])} min: {c.get('outboxWhy') or 'no reason kept'}",
                   'action': 'evidence .state/outbox.jsonl: tracker auth / network'})
     if p.get('toolErrors') is not None and (c.get('toolErrors') or 0) > int(p['toolErrors']):
-        f.append({'level': 'WATCH', 'what': f"SILENT FAILURE: {c['toolErrors'] - int(p['toolErrors'])} new agent result error(s)", 'action': f"evidence {s_(c.get('errorRun'))} journal"})
+        f.append({'level': 'WATCH', 'what': f"SILENT FAILURE: {c['toolErrors'] - int(p['toolErrors'])} new agent result error(s)", 'action': f"evidence {s_(c.get('errorRun'))} journal", 'once': True})
     return {'flags': f, 'state': {'outbox': c.get('outbox'), 'toolErrors': c.get('toolErrors')}}
 
 
@@ -472,7 +477,7 @@ def format_supervise_out(d, shown, path=''):
         out.append(f"FIXED · {' · '.join(fx)}")
     out += [f"INFO · {s_(f.get('what'))} -> {s_(f.get('action'))}" for f in flags if s_(f.get('kind')).lower() == 'model override']
     out += acc
-    out.append(f"{sum(r.get('state') != 'FINISHED' for r in d.get('rows') or [])} agent(s) active · {len(acts)} ACT · {len(ws)} WATCH")
+    out.append(f"{active(d.get('rows'))} agent(s) active · {len(acts)} ACT · {len(ws)} WATCH")
     return out
 
 
@@ -669,7 +674,11 @@ def background_call(name, script, a, on_seconds=None, cost=0.0):
         run = run if isinstance(run, dict) else None
         busy = bool(run and pid_alive(run.get('pid'), run.get('start') or None))
         age = _mins(dt.datetime.now(), (run or {}).get('at')) or 0
-        if busy and age > max(30.0, 10 * cost / 60):
+        late = busy and age > max(30.0, 10 * cost / 60)
+        since = _mins(dt.datetime.now(), (run or {}).get('late')) if late and run.get('late') else None
+        if late and since is None:   # the clock ran on while the machine slept: a second look, 5 minutes later, decides
+            write_atomic(base + '.json', json.dumps({**run, 'late': paths.kit_stamp()}, separators=(',', ':')))
+        elif late and since >= 5:
             kill_tree(int(run['pid']))   # the launcher, its job and the job's children
             busy, out = False, [f'WATCH background {name} hung {int(age)} min: stopped, started again']
         elif run and not busy and not osp.exists(base + '.out'):

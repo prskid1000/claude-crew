@@ -42,7 +42,7 @@
     if (g.last.textContent !== t) { fresh(g.last, 'thx'); put(g.last, t); g.last.title = t }
   }
   // the theme's state chips: the word always stands beside the colour
-  var LOOK = { run: ['ok', 'working'], quiet: ['', 'quiet'], wait: ['warn', 'waiting'], done: ['ok', 'Done', '✓'], found: ['warn', 'Found problems', '!'], failed: ['bad', 'Failed', '✕'], blocked: ['warn', 'Blocked', '!'], stopped: ['bad', 'Stopped', '■'] }
+  var LOOK = { run: ['ok', 'working'], quiet: ['', 'quiet'], wait: ['warn', 'waiting'], done: ['ok', 'Done', '✓'], found: ['warn', 'Found problems', '!'], failed: ['bad', 'Failed', '✕'], blocked: ['warn', 'Blocked', '!'], waited: ['warn', 'Ended while waiting', '!'], stopped: ['bad', 'Stopped', '■'] }
   function count(e, as, asks) {   // asks: the run's open questions to the owner
     var xs = ['run', 'quiet', 'wait'].map(function (s) { return [as.filter(function (a) { return a.state === s }).length, s] }).filter(function (x) { return x[0] }), k = xs.join() + '|' + (asks || '')
     if (e.dataset.k === k) return
@@ -238,7 +238,7 @@
       var t = now(), on = a.state !== 'done' && a.state !== 'stopped'
       put(p.name, a.name); put(p.who, who(a) + ' · ' + a.kind + ' · ' + (on ? 'running for ' + span(t - a.since) : hm(a.since) + ' to ' + hm(a.at)))
       put(p.task, a.task ? 'Task: ' + a.task : ''); p.task.hidden = !a.task
-      put(p.end, a.state === 'wait' ? 'Waiting for: ' + a.waits : a.state === 'stopped' ? 'Stopped before its end' : a.result ? 'Result: ' + a.result : ''); p.end.hidden = !p.end.textContent
+      put(p.end, a.state === 'wait' ? waits(a) : a.state === 'stopped' ? 'Stopped before its end' : a.result ? 'Result: ' + a.result : ''); p.end.hidden = !p.end.textContent
       var S = window.KC_SCREENS, scr = S && S.open ? S.list.filter(function (s) { return s.id.split('|')[0] === a.agent }) : [], k = JSON.stringify([a.links, scr.map(function (s) { return s.id }), a.words])
       if (p.k === k) return
       p.k = k

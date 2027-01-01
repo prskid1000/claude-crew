@@ -8,9 +8,9 @@ pause covers product or kit runs), the report, page and ACT wake lines (supervis
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines (a repeat of the last
 beat: its head; -Full: whole) + stderr NEXT= / HEARTBEAT_PROMPT= (when new); -Collect -Json: {at, seconds, summary, flags, report, wake, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
-Sections: L27-30 helpers · L33-164 context · L167-295 workflows · L298-416 board · L419-530 status · L533-718 tracker ·
-  L721-883 QA · L886-924 decisions · L927-980 retro · L983-1026 anomalies · L1029-1219 sweep · L1222-1259 server ·
-  L1262-1489 heartbeat
+Sections: L27-30 helpers · L33-164 context · L167-295 workflows · L298-420 board · L423-534 status · L537-723 tracker ·
+  L726-888 QA · L891-929 decisions · L932-985 retro · L988-1031 anomalies · L1034-1236 sweep · L1239-1276 server ·
+  L1279-1508 heartbeat
 """
 import contextlib, datetime, hashlib, importlib, itertools, json, math, os, re, sys, time, traceback
 import os.path as osp
@@ -311,6 +311,10 @@ def sec_board(sw):
             else:
                 sw.flag('WATCH', f"board entry {e.get('agent')} ({e.get('run')}): its session process {e.get('holderPid')} is gone", "the server's sweep marks it left (not under a stop of everything); bossy.py start -List lists its work.")
     bm = param('idle.beatMinutes')
+    last = epoch((sw.state.get('load') or {}).get('at'))
+    if last and sw.now - last > 60 * bm:   # no sweep for a whole beat period: the machine slept, and its agents with it
+        sw.state['awakeSince'] = stored(sw.now)
+    woke = sw.now - epoch(sw.state.get('awakeSince')) < 60 * bm
 
     def quiet(e):   # minutes since the beat or the transcript's last write
         x = last_activity(str(e.get('transcript') or ''), e, str(e.get('tool') or ''))
@@ -370,7 +374,7 @@ def sec_board(sw):
             continue
         if a in calls:
             continue
-        if sw.auto_fix and quiet(s) >= 120:
+        if sw.auto_fix and quiet(s) >= 120 and not (woke and util.holder_alive(s) is True):   # just awake again: one beat period to show life
             mark_left(s)
             sw.flag('INFO', f"auto-fixed: board entry {a} ({run}) silent {int((sw.now - epoch(s.get('beat'))) / 60)} min -> marked left", 'Nothing to do.')
     if sw.auto_fix:
@@ -445,7 +449,7 @@ def waiting_tx(sw):
     """Transcripts with a live shell (started in the background or moved there) or Monitor of their own: a quiet agent waiting for that notice, never finished.
     The last sweep's shells (guards runs later), each still alive now; one started since wrote its transcript: not quiet."""
     return {_norm_tx(s['tx']) for k, s in (sw.state.get('shells') or {}).items() if isinstance(s, dict) and s.get('tx') and not s.get('ended')
-            and not s.get('killed') and str(k).split('@')[0].isdigit() and proc.pid_alive(int(str(k).split('@')[0]))}
+            and not s.get('killed') and (at := str(k).split('@'))[0].isdigit() and proc.pid_alive(int(at[0]), at[1] if util.parse_at(''.join(at[1:2])) else None)}   # its start too: the number may be another program's now
 
 
 def returned(sw, rows):
@@ -637,7 +641,8 @@ def sec_tracker_checks(sw):
     for l in outbox:
         login = 'refused the login' in l
         sw.flag('ACT' if login or l.startswith('GAVE UP') else 'INFO', f'auto-fixed: outbox {l}' if l.startswith('SENT') else f'outbox: {l}',
-                'Log in to the tracker again: the queued writes are sent at the next sweep.' if login else 'A tracker write lost to the network: do it by hand (crafty.py tracker).')
+                'Log in to the tracker again: the queued writes are sent at the next sweep.' if login else 'A tracker write lost to the network: do it by hand (crafty.py tracker).',
+                **({'once': True} if l.startswith('GAVE UP') else {}))
     if sw.pct >= int(param('supervise.ramCleanupPct')):
         r = proc.kit_cmd('bossy', 'cleanup', timeout=max(60, min(120, sw.left())))   # a fixed 120 s past the deadline made a 359 s sweep
         if r.timed_out:
@@ -990,7 +995,7 @@ def sec_anomalies(sw):
     cur = {'toolErrors': sw.tool_err, 'errorRun': sw.err_run, 'outbox': len(waits), 'outboxAge': (sw.now - epoch(old['at'])) / 60 if old else 0, 'outboxWhy': f"{old.get('op')} {old.get('id')}: {old.get('why')}" if old else ''}
     an = srep.anomalies(cur, sw.state.get('anom')) or {}
     for x in an.get('flags') or []:
-        sw.flag(x['level'], x['what'], x['action'])
+        sw.flag(x['level'], x['what'], x['action'], **({'once': True} if x.get('once') else {}))
     sw.state['anom'] = an.get('state')
 
 
@@ -1074,10 +1079,21 @@ def _keep_others(st, s1, now):
     """The keys other processes write (-Ack: acks 24 h, known refs MRs 2 d / noise 30 d; the heartbeat: coordAt, briefSeen) from s1, the file's copy."""
     if 'briefSeen' in s1:   # the -Brief beat's last lines, written during the sweep
         st['briefSeen'] = s1['briefSeen']
+    else:   # taken out during the sweep: the session was compacted, its lines are not known any more
+        st.pop('briefSeen', None)
+    st['onceSeen'] = {k: v for k, v in (s1.get('onceSeen') or {}).items() if now - v < 86400}
     st['known'] = {r: v for r, v in (s1.get('known') or {}).items() if (now - epoch(v)) / 86400 < (30 if str(r).startswith('noise:') else 2)}
     st['acks'] = {k: v for k, v in (s1.get('acks') or {}).items() if (now - epoch((v or {}).get('at'))) / 3600 < 24}
     if epoch(s1.get('coordAt')) > epoch(st.get('coordAt')):   # the session's heartbeat beat during the sweep
         st['coordAt'] = s1['coordAt']
+
+
+def _hold_once(sw):
+    """An alarm only one sweep can see (cols once=True) stays a flag until a -Brief has printed it (onceSeen), a day at most."""
+    st, on = sw.state, {f['what'] for f in sw.flags}
+    held = {k: v for k, v in (st.get('once') or {}).items() if sw.now - v['at'] < 86400 and st['onceSeen'].get(k, 0) <= v['at']}
+    sw.flags += [{k: v for k, v in f.items() if k != 'at'} for what, f in held.items() if what not in on]
+    st['once'] = held | {f['what']: {'level': f['level'], 'what': f['what'], 'action': f['action'], 'once': True, 'at': sw.now} for f in sw.flags if f.get('once') and f['what'] in on}
 
 
 def _acks(sw):
@@ -1087,6 +1103,7 @@ def _acks(sw):
     with locks.locked(state_file()):   # as in sweep(): an empty read showed every acked flag again
         s1 = jsonio.read_json(state_file(), {}) or {}
     _keep_others(st, s1, sw.now)
+    _hold_once(sw)
     sr.set_flag_age(sw.flags, st, sw.dt)
     st['lastFlags'] = [{k: f.get(k) for k in ('level', 'what', 'action', 'kind', 'who', 'problem', 'red', 'ackNeeds', 'group')} | {'refs': [r for r in f.get('refs') or [] if r]} for f in sw.flags if f['level'] != 'INFO']
     sw.flags = list(srep.select_flags(sw.flags, st['acks'], sw.dt) or [])
@@ -1370,6 +1387,8 @@ def heartbeat(brief=False, json_=False, full=False):
             ls, seen = brief_repeats(lines, bs.get('lines') or {}, datetime.datetime.now().strftime('%H:%M'))
             pr, ph = _beat_prompt_new(bs.get('prompt'), full)
             lines, st['briefSeen'] = ls, {'session': sid, 'lines': seen, 'prompt': ph}
+            if once := {f['what']: time.time() for f in j.get('flags') or [] if f.get('once')}:
+                st['onceSeen'] = {**(st.get('onceSeen') or {}), **once}
             if s1 is not None:
                 jsonio.write_atomic(state_file(), jsonio.dumps(st))
     for x in lines:

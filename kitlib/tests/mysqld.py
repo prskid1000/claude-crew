@@ -338,8 +338,11 @@ def exit_holder(home, holder_pid, locked=False, wait_minutes=2.0):
     try:
         me, st = proc_stamp(holder_pid), read_state(home)
         st['holders'] = [h for h in (st.get('holders') or []) if h and h != me and stamp_alive(h)]
+        mine = {'starts': [x for x in (st.get('starts') or []) if x == me], 'strays': [s for s in (st.get('strays') or []) if str(s).startswith(f'{me} ')]}
+        for k, seen in mine.items():   # told once: one runner process takes and leaves the server per chunk, an idle stop between two is no second start
+            st[k] = [x for x in (st.get(k) or []) if x not in seen]
         save_state(home, st)
-        return {'starts': sum(1 for x in (st.get('starts') or []) if x == me), 'strays': [s for s in (st.get('strays') or []) if str(s).startswith(f'{me} ')]}
+        return {'starts': len(mine['starts']), 'strays': mine['strays']}
     finally:
         if lock:
             lock.release()

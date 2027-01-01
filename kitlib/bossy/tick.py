@@ -8,7 +8,7 @@ started; its sweep late: restarted). Exits in about a second, no sweep, no child
 Inputs: idle.beatMinutes, board.rowHours, dashboard.collectSec; KIT_TICK_CLAUDE=0|1 (tests: the process check's answer).
 Outputs: the server line (UP / STARTED / RESTARTED / idle) and <state>/programs/os-timer.json lastTick + result.
 Exit codes: 0 ok · 1 the server check failed · 2 usage error.
-Sections: L28-38 state · L41-86 live · L89-138 tick
+Sections: L28-38 state · L41-89 live · L92-141 tick
 """
 import json, os, subprocess, sys, time
 import os.path as osp
@@ -68,7 +68,7 @@ def json_rows(name):
 
 
 def live_reason(now):
-    """Why the kit is live ('' = idle): the process check, then session rows, the board, open runs and deploy watches."""
+    """Why the kit is live ('' = idle): the process check, then session rows, the board, open runs, deploy watches and landing jobs."""
     if claude_running():
         return 'Claude Code running'
     if any(pid_alive(r.get('holderPid'), r.get('holderStart')) for r in json_rows('live-sessions')):
@@ -83,6 +83,9 @@ def live_reason(now):
         p = osp.join(dd, f)
         if f.startswith('schedule-') and now - osp.getmtime(p) < rh and any(isinstance(i, dict) and i.get('status') == 'running' for i in ((read_json(p, {}) or {}).get('items') or [])):
             return 'a deploy watch'
+    from bossy.lib import land_jobs
+    if any(not j.get('held') for j in land_jobs.jobs('open')):
+        return 'an open landing job'   # only the server drives it
     return ''
 
 

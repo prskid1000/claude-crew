@@ -1297,7 +1297,7 @@ repos searched for a task's MRs; lists for deploy intest and tracker list withou
 | `usage.context.startFactor` | 1.5 | number x | Times its role's usual start load agent's start must reach to be flagged; higher = fewer flags (x) |
 | `usage.context.startNorm` | 30000 | number tokens | Role's usual start load, learned from ended agents; only learned or set value flags starts; higher = fewer flags (tokens) |
 | `usage.context.wasteMinTokens` | 2000 | number tokens | Tokens waste item or slice overrun needs to be acted on, else one-off, ignored; higher = fewer items |
-| `usage.keepDays` | 8 | number d | Days of usage and context history kept; higher = longer trends, more stored |
+| `usage.keepDays` | 8 | number d | Days of hourly usage, time and context history kept, at least 8; the totals always cover 7 days; higher = more stored |
 | `usage.lockStaleMinutes` | 10 | number min | Age at which usage pass lock is deemed left by killed run, removed; higher = slower recovery, lower = two-pass risk |
 | `usage.passSec` | 180 | number s | Most time one usage pass reads transcripts, rest waits for next; higher = fuller numbers |
 
