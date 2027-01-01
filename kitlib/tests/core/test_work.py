@@ -261,6 +261,28 @@ def test_record_cap_folds_finished_parts_only(units):
     assert os.stat(work.unit_file('T1.web')).st_mtime_ns == was   # nothing changed: no write
 
 
+# ---- wip: snapshots of uncommitted code, repair of a damaged worktree
+@pytest.fixture
+def tree(kit_env, origin_clone, tmp_path, monkeypatch):
+    """A kit repo, the unit u.kit and its worktree with one committed file."""
+    _, kc = origin_clone(seed=True)
+    monkeypatch.setattr(wip.paths, 'KIT_DIR', str(kc))
+    d = tmp_path / 'u-.claude'
+    git(kc, 'worktree', 'add', '-q', '-b', 'kit/u', str(d), 'origin/main')
+    (d / 'a.py').write_text('one\n', encoding='utf-8')
+    git(d, 'add', '-A')
+    git(d, 'commit', '-q', '-m', 'a')
+    work.reserve_unit('u.kit', place={'worktree': str(d), 'branch': 'kit/u'})
+    return d
+
+
+def later(d, name, text, n):
+    """A change newer than the last snapshot (file times and commit times are whole seconds apart)."""
+    (d / name).write_text(text, encoding='utf-8')
+    at = time.time() + n
+    os.utime(d / name, (at, at))
+
+
 @pytest.mark.real
 def test_snapshots_hold_the_last_five_changes_and_go_with_the_unit(tree, monkeypatch):
     assert wip.snapshot('u.kit', str(tree)) == ''   # nothing uncommitted: nothing written

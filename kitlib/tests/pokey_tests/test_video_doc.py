@@ -308,8 +308,13 @@ o = {'text': [s['text'] for s in v.parse_vtt(p)]}
 fr = [Image.new('RGB', (8, 8), c) for c in ('red', 'blue')]
 g, s = os.path.join(TMP, 'm.gif'), os.path.join(TMP, 's.gif')
 fr[0].save(g, save_all=True, append_images=fr[1:]); fr[0].save(s)
+d = v.key_dir('K'); os.makedirs(os.path.join(d, 'src'), exist_ok=True)
+json.dump({'kind': 'video'}, open(os.path.join(d, 'fetch.json'), 'w'))
+open(os.path.join(d, 'src', 'a.vtt'), 'w').write('WEBVTT'); v.CFG['stt']['baseUrl'] = 'http://127.0.0.1:1'
+v.ix_dir = lambda k: d; v.save_json(os.path.join(d, 'probe.json'), {'audio': True})
+o['needs'] = v.needs('K', 'transcribe')   # an empty sidecar: the speech server, so its lease first
 o['kinds'] = [v.kind_of_file(g), v.kind_of_file(s)]
 print(json.dumps(o))
 """
     o = _run(kit, tmp_path, body)
-    assert o == {'text': ['open the order page', 'and press save', '404'], 'kinds': ['video', 'image']}, o
+    assert o == {'text': ['open the order page', 'and press save', '404'], 'kinds': ['video', 'image'], 'needs': True}, o

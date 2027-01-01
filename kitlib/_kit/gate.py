@@ -7,7 +7,7 @@ import os.path as osp
 
 from . import paths
 from .config import setting
-from .jsonio import dumps, read_for_write, read_json, read_text, write_atomic
+from .jsonio import dumps, read_for_write, read_json, read_state, read_text, write_atomic
 from .locks import locked
 from .leases import _dt, _now, write_lease_log
 from .locks import machine_lock
@@ -245,9 +245,9 @@ def gpu_file():
     return osp.join(paths.kit_path('runtimes', create=True), 'gpu.json')
 
 
-def gpu_state():
-    """Load GPU lease/waiting state with dead holder PIDs pruned (save_gpu_state logs dropped entries)."""
-    s = read_for_write(gpu_file())
+def gpu_state(write=False):
+    """Load GPU lease/waiting state with dead holder PIDs pruned (save_gpu_state logs dropped entries); write: the caller saves it."""
+    s = (read_for_write if write else read_state)(gpu_file()) or {}
     ls, ws = [x for x in s.get('leases') or [] if x], [x for x in s.get('waiting') or [] if x]
     _GPU['dropped'] = [x for x in ls if not pid_alive(x.get('pid'), x.get('pidStart'))]
     s['leases'] = [x for x in ls if pid_alive(x.get('pid'), x.get('pidStart'))]
@@ -347,7 +347,7 @@ def use_gpu(kind, holder, pid=None, wait_minutes=30, min_free_mb=0):
     while True:
         busy = gpu_busy(kind, mn)
         with locked(f):
-            st = gpu_state()
+            st = gpu_state(write=True)
             cand = ([h for h in gpu_holders(st) if h.get('kind') != kind] if listed else []) + ([busy] if busy else [])
             other = cand[0] if cand else None
             st['waiting'] = [w for w in st['waiting'] if w.get('pid') != pid]
@@ -381,7 +381,7 @@ def remove_gpu(pid=None, holder=''):
         return
     mine = (lambda x: x.get('holder') == holder) if holder else (lambda x: x.get('pid') == pid)
     with locked(f):
-        st = gpu_state()
+        st = gpu_state(write=True)
         gone = [x for x in st['leases'] if mine(x)]
         st['leases'] = [x for x in st['leases'] if not mine(x)]
         st['waiting'] = [x for x in st['waiting'] if not mine(x)]
@@ -397,7 +397,7 @@ def supervise_guard_gpu(auto_fix=False):
     if auto_fix and _GPU['dropped']:
         f = gpu_file()
         with locked(f):
-            save_gpu_state(f, gpu_state())
+            save_gpu_state(f, gpu_state(write=True))
     if not h and not st['waiting']:
         return None
     held = 'held by ' + ', '.join(f"{x.get('kind')} {x.get('holder')}" for x in h) if h else 'free'
@@ -447,17 +447,17 @@ def dir_tests_running(d, h=None):
     return on
 
 
-def lock_state(land_sweep=False):
+def lock_state(land_sweep=False, write=False):
     """Load named lock state {held, waiting} pruning dead holders (save_lock_state logs releases); land_sweep: pid-less
     holders are checked by their dir's tests / lease (only the land verb)."""
     global LAND_SWEEP
     if land_sweep:
         LAND_SWEEP = True
         try:
-            return lock_state()
+            return lock_state(write=True)
         finally:
             LAND_SWEEP = False
-    s = read_for_write(lock_file())
+    s = (read_for_write if write else read_state)(lock_file()) or {}
     h = s['held'] if isinstance(s.get('held'), dict) else {}
     _LOCK['dropped'] = []
     for k in list(h):
@@ -488,7 +488,7 @@ def remove_lock(name, pid=None):
     if not osp.exists(f):
         return
     with locked(f):
-        st = lock_state()
+        st = lock_state(write=True)
         st['waiting'] = [w for w in st['waiting'] if w.get('pid') != pid]
         x = st['held'].get(name)
         if x and x.get('pid') == pid:

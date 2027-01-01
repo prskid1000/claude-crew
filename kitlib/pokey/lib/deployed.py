@@ -141,10 +141,6 @@ def ssh_script(s, sha):
     lines.append(f'if git -C "$R" merge-base --is-ancestor {sha} HEAD 2>/dev/null; then echo ANC=yes; else echo ANC=no; fi')
     if sc:
         lines.append(f'echo "SVC=$({sc} 2>/dev/null)"')
-        # a failed restart leaves the old process running over the new files
-        lines.append(f'echo "OLD=$(s=$(date -d "$({sc} 2>/dev/null)" +%s 2>/dev/null) && cd {sq(_s(_g(s, "appDir")))} && '
-                     f'n=$(git -C {sq(_s(_g(s, "repoDir")))} ls-files {sq(sub) if sub else ""} | sed "s|^{sub + "/" if sub else ""}||" | tr "\\n" "\\0" | '
-                     f'xargs -0 stat -c %Y 2>/dev/null | sort -n | tail -1) && [ "$n" -gt "$s" ] && echo yes)"')
     lines += ['skip() { local c pat cs; IFS=/ read -ra cs <<< "$1"; for c in "${cs[@]}"; do for pat in "${X[@]}"; do [[ $c == $pat ]] && return 0; done; done; return 1; }',
               'cd "$R" 2>/dev/null || { echo RC=2; echo "DIFF=cannot cd to $R"; exit 0; }',
               '$SU test -d "$A" 2>/dev/null || { echo RC=2; echo "DIFF=$SU test -d $A failed (no app dir / passwordless sudo: ssh.sudo false)"; exit 0; }',
@@ -152,6 +148,10 @@ def ssh_script(s, sha):
               'git ls-files -z -- ${SUB:+"$SUB"} | while IFS= read -r -d "" f; do r="${f#"$SUB"/}"; skip "$r" || printf "%s\\0" "$r"; done > "$L"',
               'N=$(tr -cd "\\0" < "$L" | wc -c); echo "FILES=$N"',
               '[ "$N" -gt 0 ] || { echo RC=2; echo "DIFF=git ls-files lists no tracked files under ${SUB:-the repo}"; exit 0; }',
+              # a failed restart leaves the old process running over the new files
+              *([f'T=$({sc} 2>/dev/null); s=$([ -n "$T" ] && date -d "$T" +%s 2>/dev/null); '
+                 'n=$($SU sh -c \'cd "$1" && xargs -0 stat -c %Y -- 2>/dev/null\' _ "$A" < "$L" | sort -n | tail -1); '
+                 '[ -n "$s" ] && [ -n "$n" ] && [ "$n" -gt "$s" ] && echo OLD=yes'] if sc else []),
               'src=$(cd "$R/$SUB" && xargs -0 $H -- < "$L" 2>/dev/null)',
               'app=$($SU sh -c \'cd "$1" && shift && xargs -0 "$@" -- 2>/dev/null\' _ "$A" $H < "$L")',
               f'out=$(awk {sq(AWK)} <(printf \'%s\\n\' "$app") <(printf \'%s\\n\' "$src"))',

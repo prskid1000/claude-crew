@@ -478,3 +478,22 @@ def test_body_file_extension_is_safe_and_no_user_reaches_the_calls_log(monkeypat
     monkeypatch.setattr(log, 'write_log', lambda stream, event='', fields=None, who_=None: rows.append((event, fields or {})))
     assert cli.run_verb('pokey.py', 'api', api.api, ['/x']) == 2
     assert [f['error'] for e, f in rows if e == 'end'] == ['NO-USER x in target t']
+
+
+@pytest.mark.real
+def test_ssh_check_says_old_only_for_installed_files_newer_than_the_service(tmp_path, monkeypatch):
+    import os, shutil, subprocess
+    from pokey.lib import deployed
+    git = shutil.which('git')
+    bash = next(b for b in (os.path.join(os.path.dirname(os.path.dirname(git)), 'bin', 'bash.exe'), shutil.which('bash')) if b and os.path.isfile(b))
+    repo, app = tmp_path / 'repo', tmp_path / 'app'
+    for d in (repo, app):
+        d.mkdir()
+        (d / 'a.txt').write_text('1', encoding='utf-8')
+    for args in (['init', '-q'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'a']):
+        subprocess.run([git, '-C', str(repo), *args], check=True)
+    spec = {'repoDir': repo.as_posix(), 'appDir': app.as_posix(), 'service': 'x', 'sudo': False}
+    for since, old in (('2000-01-01', True), ('2999-01-01', False), ('', False)):
+        monkeypatch.setattr(deployed, 'ssh_service_cmd', lambda *a: f'echo {since}')
+        out = subprocess.run([bash, '-s'], input=deployed.ssh_script(spec, 'HEAD').encode(), capture_output=True, timeout=60).stdout.decode()
+        assert ('OLD=yes' in out) is old and 'RC=0' in out, (since, out)

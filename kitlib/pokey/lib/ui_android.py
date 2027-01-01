@@ -28,7 +28,7 @@ def adb(*args, timeout=120, stdin=None):
 def act(*args):
     """One phone action: adb shell <args>, raising when adb or the phone's command fails (am start: exit 0 with an Error line)."""
     if args[:2] == ('input', 'text'):   # a password: on the shell's input, never on a command line
-        r = adb('shell', stdin=f"input text {args[2]}\nexit $?\n")
+        r = adb('shell', stdin=f"input text {args[2]}; exit $?")
     else:
         r = adb('shell', *args)
     bad = re.search(r'(?m)^(Error|Exception|java\.\S+Exception)\b.*', f'{r.out}\n{r.err}')

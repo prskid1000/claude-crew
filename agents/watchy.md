@@ -39,7 +39,7 @@ Evidence to `crafty.py dir -Agent <id> -Kind evidence -Item <env>-<window>`.
    - Report doc: `doc fill watch-report`, `doc render`, `devtools.py doc --key <env>:watch-<kind>`.
    - Never close, reopen or move a task.
 6. **Escalate:** a user-facing outage (probe failing, error rate over the `note find alert`
-   bar or twice the usual, a 5xx spike on a
+   bar (no note: ASK), a 5xx spike on a
    main endpoint) right after a deploy -> `board msg -Agent <you> -To <coordinator> -Kind rollback -Text "ROLLBACK? <env>
    <deploy> <evidence>"` at once (opsy and the owner decide; never you).
 
