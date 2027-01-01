@@ -10,7 +10,7 @@ from urllib.parse import unquote
 
 from _kit import paths
 from _kit.config import setting, vocab
-from _kit.jsonio import read_json, write_atomic, write_state
+from _kit.jsonio import read_for_write, read_json, write_atomic, write_state
 from _kit.locks import locked
 from _kit import clock, config, host, markdown, params, proc, status, steps
 
@@ -479,7 +479,7 @@ def update_qa_parents(change):
     """Update cache/qa-parents.json under lock via change(q), pruning entries past qa.parentsKeepDays."""
     qf = osp.join(paths.kit_path('cache', create=True), 'qa-parents.json')
     with locked(qf):
-        q = read_json(qf) or {}
+        q = read_for_write(qf)
         change(q)
         keep = params.num('qa.parentsKeepDays')
         for k in list(q):

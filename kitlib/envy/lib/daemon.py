@@ -1,6 +1,6 @@
 """envy daemon: background env loop, train worker, start worker, and AOT worker.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L18-53 small helpers · L56-113 _kit stand-ins · L116-772 train worker · L775-970 restore and record · L973-1412 entry"""
+Sections: L18-53 small helpers · L56-113 _kit stand-ins · L116-772 train worker · L775-970 restore and record · L973-1414 entry"""
 import contextlib, datetime, json, math, os, sys, time, traceback, types, uuid
 import os.path as osp
 
@@ -1233,8 +1233,10 @@ def _loop_demand(e, lp, st):
     used_names = list(used)
     if used_names:
         def ch(z):
+            waited = set((z.get('train') or {}).get('blockServices') or [])   # traffic (an idle pool) never holds a lease the train waits on
             for l in z['leases'].values():
-                if not l.get('owner') and [n for n in config.closure(e, list(l.get('services') or [])) if n in used_names] and \
+                held = config.closure(e, list(l.get('services') or []))
+                if not l.get('owner') and not waited.intersection(held) and [n for n in held if n in used_names] and \
                         not (l.get('lastTraffic') and _ago(l['lastTraffic']) * 60 < 60):
                     l['lastUse'] = config.now()
                     l['lastTraffic'] = l['lastUse']

@@ -60,6 +60,13 @@ def test_gate_pure_and_tickets(monkeypatch):
     assert gate.keep_free_gb({'TotalGB': 64}) == 0.0
     monkeypatch.setenv('CLAUDE_GATE_KEEP_FREE_GB', '3.5')
     assert gate.keep_free_gb({'TotalGB': 64}) == 3.5
+    monkeypatch.setenv('CLAUDE_GATE_KEEP_FREE_GB', 'six')   # a text never stops the build gate
+    monkeypatch.setattr(gate, 'setting', lambda k, d=None: 'six')
+    assert gate.keep_free_gb({'TotalGB': 64}) == 10.0
+    sys.path.insert(0, osp.join(SRC, 'kitlib', 'bossy'))
+    import kitbag_settings
+    assert 'not a number' in kitbag_settings.value_problem('gate.keepFreeGB', 'six')
+    assert kitbag_settings.value_problem('gate.keepFreeGB', 6) == '' == kitbag_settings.value_problem('localEnv.keepFreeGB', None)
 
 
 @pytest.mark.parametrize('case', ['cache', 'commit', 'free commit'])

@@ -20,8 +20,8 @@
       skipData, passwordHash, salt, keepValues, keepDomains, scanEmails); routines, triggers, events kept (bodies unmasked); DEFINER clauses dropped
 Common: --host --port --user (password: MYSQL_PWD) [--mysql <exe>] [--mysqlbinlog <exe>] [--mysqldump <exe>]. Out: JSON.
 Exit codes: 0 ok · 1 refused or failed · 2 usage.
-Sections: L42-364 binlog · L367-503 row events · L506-844 flashback · L847-934 touched · L937-1050 slices · L1053-1185 structure ·
-  L1188-1238 objects · L1241-1309 guard · L1312-1368 moved
+Sections: L42-364 binlog · L367-503 row events · L506-844 flashback · L847-934 touched · L937-1050 slices · L1053-1196 structure ·
+  L1199-1249 objects · L1252-1320 guard · L1323-1379 moved
 """
 import argparse, base64, gzip, hashlib, html, importlib, json, os, re, struct, subprocess, sys, tempfile, zlib
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'bossy'))
@@ -1113,6 +1113,7 @@ def structure_cmd(a, db):
     emptied, loads = {low(x) for x in (a.emptied or '').split(',') if x}, set()   # truncated, or dropped and made again, after the mark
     tz = idx.get('tz') or db.rows('SELECT @@GLOBAL.time_zone')[0][0]   # an index without it was read in the server's zone: back in the same one
     sql, fk_last, done, fb = [f"SET SESSION sql_log_bin = 0; SET SESSION foreign_key_checks = 0; SET NAMES utf8mb4; SET SESSION time_zone = '{tz}';"], [], [], {}
+    tighten = []   # NOT NULL put back after the refills
     items = [x | {'schema': low(x['schema']), 'table': low(x['table'])} for x in idx['items']]
     items = [x for x in items if f"{x['schema']}.{x['table']}" in want]
     for k in want - {f"{x['schema']}.{x['table']}" for x in items}: fb[k] = 'its slice is not in the index of this mark'
@@ -1135,7 +1136,17 @@ def structure_cmd(a, db):
             if x['kind'] != 'table' or not x['rows']: fb[f'{sch}.{t}'] = 'emptied after the mark and no row slice kept'; continue
             sql.append(f'TRUNCATE TABLE {tn};')   # before the ALTERs: rows on their way out could break them
         if cur is not None and norm_create(cur) != norm_create(x['create']):
-            alters, fadd, ren = inverse_alter(sch, t, cur, x['create'])
+            want_cols, loose = x['create'], []
+            now_cols, old_cols = parts(cur)[0], parts(x['create'])[0]
+            nn = lambda d: ' NOT NULL' in d.split(' COMMENT ')[0]
+            for c in x['columns'] or {}:   # added again nullable: NULL until refilled, so NOT NULL waits
+                if c in now_cols and nn(old_cols.get(c, '')) and not nn(now_cols[c]) and f'{sch}.{t}' not in emptied:
+                    loose.append(c)
+                    want_cols = re.sub(rf'(?m)^(\s*{re.escape(q(c))} .*?) NOT NULL', r'\1 NULL', want_cols, count=1)
+            if held := [c for c in loose if q(c) in parts(x['create'])[1].get('PRIMARY', '')]:
+                fb[f'{sch}.{t}'] = f"its key column {', '.join(held)} is nullable now: the table stays as it is now"; continue
+            alters, fadd, ren = inverse_alter(sch, t, cur, want_cols)
+            tighten += [f'ALTER TABLE {tn} MODIFY COLUMN {q(c)} {old_cols[c]};' for c in loose]
             gone = [p for p in re.findall(r'`((?:[^`]|``)+)`', parts(x['create'])[1].get('PRIMARY', '')) if p not in parts(cur)[0] and p not in [w for _, w in ren]]
             if gone and f'{sch}.{t}' not in emptied: fb[f'{sch}.{t}'] = f"its key column {', '.join(gone)} was dropped or renamed with another definition: the table stays as it is now"; continue
             sql += alters; fk_last += fadd
@@ -1162,12 +1173,12 @@ def structure_cmd(a, db):
                     sql.append(f"UPDATE {tn} SET {q(c)} = {val}{keep} WHERE {' AND '.join(f'{q(p)} = {hexlit(h, pkt.get(p, ""))}' for p, h in zip(x['pk'], v[:k]))};"); n += 1
             done.append(f'{sch}.{t}.{c}: {n} value(s) refilled')
     fbl = [{'table': t, 'why': w} for t, w in sorted(fb.items())]
-    if not a.apply: return {'refused': [], 'fallback': fbl, 'done': done, 'statements': len(sql) + len(fk_last) - 1}
+    if not a.apply: return {'refused': [], 'fallback': fbl, 'done': done, 'statements': len(sql) + len(tighten) + len(fk_last) - 1}
     for x in items:   # dropped tables first (rows go in before FKs come back)
         if f"{x['schema']}.{x['table']}" in loads:
             with gzip.open(os.path.join(d, x['rows']), 'rb') as gz, open(os.path.join(d, x['rows'][:-3]), 'wb') as fh: fh.write(gz.read())
     path = a.out or os.path.join(tempfile.gettempdir(), f'structure-{os.getpid()}.sql')
-    with open(path, 'w', encoding='utf-8', newline='\n') as fh: fh.write('\n'.join(sql + fk_last) + '\n')
+    with open(path, 'w', encoding='utf-8', newline='\n') as fh: fh.write('\n'.join(sql + tighten + fk_last) + '\n')
     saved = triggers_off(db, {f"{x['schema']}.{x['table']}" for x in items if (x['columns'] or f"{x['schema']}.{x['table']}" in loads) and db.create(x['schema'], x['table'])})   # refills fire no app trigger
     try: r = db.run_file(path)
     finally:   # a run_file raise leaves no temp file or unpacked rows behind

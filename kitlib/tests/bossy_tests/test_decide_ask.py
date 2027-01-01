@@ -139,6 +139,8 @@ def test_ask_usage_gap_and_standing_rule_then_publish_and_watch(kit_env, monkeyp
     """ask: no agent or question = usage 2; an ask_gap refusal = 1; a standing rule answers it at once (no wake row).
     publish: no task = usage 2, SKIP / NONE = 1, else 0; watch prints process_gates.watch_decisions' lines."""
     assert decide.decide('ask', question='q?') == 2 and capsys.readouterr().out.startswith('usage: decide ask')
+    assert decide.decide('ask', agent='devy-1', item='i1', question='Which?', options=[f'{k}: {k} — x' for k in 'ABCDE'], recommend='E') == 1
+    assert 'shows four' in capsys.readouterr().out
     monkeypatch.setattr(outcomes, 'ask_gap', lambda *a: ['REFUSED decide ask: no Today line'])
     assert decide.decide('ask', agent='devy-1', item='i1', question='Merge now?') == 1 and 'no Today line' in capsys.readouterr().out
     monkeypatch.setattr(outcomes, 'ask_gap', lambda *a: None)

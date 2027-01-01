@@ -396,3 +396,18 @@ def test_a_killed_task_runs_lease_and_an_expired_snapshot_marks_folder_go(monkey
         (tmp_path / n).mkdir()
     db_presets.update_snap_marks('shop')
     assert [p.name for p in tmp_path.iterdir()] == ['snaps']   # it holds every mark's snapshot files
+
+
+def test_client_traffic_keeps_no_lease_a_train_waits_on(monkeypatch):
+    from envy.lib import daemon
+    st = {'leases': {'main': {'services': ['api']}, 'ag': {'services': ['web']}}, 'train': {'blockServices': ['api']}, 'services': {n: {'status': 'up'} for n in ('api', 'web')}}
+    monkeypatch.setattr(daemon.config, 'env_services', lambda e: [{'name': 'api'}, {'name': 'web'}])
+    monkeypatch.setattr(daemon.config, 'managed', lambda s: True)
+    monkeypatch.setattr(daemon.config, 'closure', lambda e, names: names)
+    monkeypatch.setattr(daemon.os_, 'proc_snap', dict)
+    monkeypatch.setattr(daemon.procs, 'svc_pids', lambda *a: [])
+    monkeypatch.setattr(daemon, '_loop_sample', lambda e, lp, st, s, snap, pids, used: used.update({s['name']: 1}))
+    monkeypatch.setattr(daemon.state, 'update_state', lambda e, ch: ch(st))
+    monkeypatch.setattr(daemon.state, 'read_state', lambda e: st)
+    daemon._loop_demand('shop', types.SimpleNamespace(tick=1, client_need={}), st)
+    assert st['leases']['ag'].get('lastUse') and 'lastUse' not in st['leases']['main']
