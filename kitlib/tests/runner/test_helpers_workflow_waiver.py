@@ -501,15 +501,17 @@ def test_buildy_a_finding_of_the_re_review_outlives_a_death():
 
 def test_buildy_a_finding_of_re_review_1_outlives_a_silent_re_review_2():
     second = {'findings': [{**LEAK_V['findings'][0], 'file': 'y', 'problem': 'second'}]}
-    got = _next_a({**CI3, 'review:a': [LEAK_V, second], 'fix:a': [built(1)] * 2, **{k: v for k, v in mute('review:a').items() if k != 'review:a'}}, config=OFF)[0]
-    said = [f['problem'] for f in got['openFindings']]
-    assert said.count('second') == 1 and any('returned nothing' in x for x in said), said
+    for two, want in ((second, 'second'), (LEAK_V, 'tenant leak')):   # a new finding, the first one again
+        got = _next_a({**CI3, 'review:a': [LEAK_V, two], 'fix:a': [built(1)] * 2, **{k: v for k, v in mute('review:a').items() if k != 'review:a'}}, config=OFF)[0]
+        said = [f['problem'] for f in got['openFindings']]
+        assert said.count(want) == 1 and any('returned nothing' in x for x in said), said
 
 
 def test_buildy_a_pipeline_that_went_green_is_not_open_when_a_person_holds():
     red = ci(findings=[{**LEAK_V['findings'][0], 'file': 'CI job x', 'problem': 'job red'}])
-    out = buildy({**CI3, 'ci:a': [red, ci()], 'fix:a': built(1), 'review:a': [{'findings': []}] * 2, 'decide:a': DEC7, 'person-review:a': {'ok': False, 'output': 'PENDING'}}, config={'steps': {'_': {'steps.dev.debate': 'off', 'steps.dev.reviewPerson': 'on', 'ask.waitMinutes': 1}, 'by': {}}})
-    assert 'fix:a' in out[1] and 'ship:a' not in out[1] and 'job red' not in json.dumps(out[0]['result'].get('openFindings')), out
+    for end, told in ((ci(), False), (None, True), ({'done': False, 'findings': []}, True)):   # green; no answer and not done are not green
+        out = buildy({**CI3, 'ci:a': [red, end], 'ci:a@redo': None, 'ci:a@redo2': None, 'fix:a': built(1), 'review:a': [{'findings': []}] * 2, 'decide:a': DEC7, 'person-review:a': {'ok': False, 'output': 'PENDING'}}, config={'steps': {'_': {'steps.dev.debate': 'off', 'steps.dev.reviewPerson': 'on', 'ask.waitMinutes': 1}, 'by': {}}})
+        assert 'fix:a' in out[1] and 'ship:a' not in out[1] and ('job red' in json.dumps(out[0]['result'].get('openFindings'))) == told, (end, out)
 
 
 def test_buildy_a_dead_review_keeps_the_red_pipeline():
@@ -691,7 +693,7 @@ def test_buildy_another_items_answer_leaves_the_question_due():
     assert r['debateDue'] and [x[:26] for x in r['answers']] == ['decision dec-7 (item T-1):'], r
 
 
-@pytest.mark.parametrize('said,on', [('done: seeded', True), ('Fixed', True), ('deferred to Monday', False), ('not now', False), ('cannot: no rights', False)])
+@pytest.mark.parametrize('said,on', [('done: seeded', True), ('Fixed', True), ('deferred to Monday', False), ('not now', False), ('cannot: no rights', False), ('withdrawn: owner waiver, unit only', True), ('obsolete: cleared by the coordinator', True)])
 def test_buildy_goes_on_only_with_an_env_fix_that_is_done(said, on):
     """N487: an answer that is no fix is the coordinator's again, in the wait and in the last look."""
     first, ans = built(1, needsEnvFix=[{'item': 'I-1', 'envFixId': 'env-1', 'need': 'p'}]), {'ok': True, 'output': f'ANSWERED env-1: {said}'}

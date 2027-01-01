@@ -872,7 +872,7 @@ const results = await pipeline(
     const [rv2, mv2] = await reviews(a, x.report, rr, {})
     const again = named(a, [rv2, mv2].flatMap((v) => v ? (v === rv2 ? ruled(x.report, v) : ls(v.findings)).map((f) => (adv && v === rv2 && mustFix(f) ? { ...f, severity: 'should-fix' } : f)) : [BLOCK(x.report.mrs, 'The re-review agent returned nothing: the fix round is unreviewed, not merged.', REREVIEW)]), decided).filter((f) => !f.rule || !gone.some((y) => fkey(y) === fkey(f)))   // a settled rule is not raised again; the same rule judged another way is new
     if (rv2 && mv2) for (const f of findings.filter(mustFix)) solved.add(f)
-    else x = { ...x, findings: [...x.findings, ...open.filter((f) => !x.findings.some((o) => fkey(o) === fkey(f) && o.problem === f.problem))] }   // unreviewed: what was open stays listed
+    else x = { ...x, findings: [...x.findings, ...open.filter((f) => !x.findings.some((o) => !solved.has(o) && fkey(o) === fkey(f) && o.problem === f.problem))] }   // unreviewed: what was open stays listed
     soft.push(...again.filter((f) => f.severity !== 'blocking')); open = again.filter((f) => f.severity === 'blocking')
     if (!open.length) { KNOWN[a.id] = []; x = { ...x, followUps: soft.map((f) => ({ ...f, written: false })) }; FOUND[a.id] = () => ({ findings: x.findings, followUps: x.followUps, fixed: true }); break }
     if (round >= FR || !rv2 || !mv2) { const d = await askBlocking(a, x.report, open, decided); return held(d ? { decisionAsked: d } : {}, d ? open : []) }
@@ -883,7 +883,7 @@ const results = await pipeline(
    if (soft.length && !fp) x = { ...x, followUps: await followUps(a, x.report, soft) }
    const failures = await ciGate(a, x.report, fp && fp.cmd ? fp : undefined)
    if (fp) x = { ...x, followUps: fp.out }
-   for (const f of ciFails) solved.add(f)
+   if (failures.length || !failures.unknown) for (const f of ciFails) solved.add(f)
    if (failures.length) { say(a, `pipelines still failing after the fix round - left open`); return { ...x, fixed: false, findings: [...listed(), ...failures] } }
   } else if (sf.length) x = { ...x, followUps: await followUps(a, r, sf) }
   // steps.dev.reviewPerson: a person reviews the MRs after the agent review, before merge
@@ -916,7 +916,7 @@ async function ciGate(a, r, part) {
   if (x && x[1] === '0') pre.ok(); else if (pre) { say(a, `CI step part ${pre.name} ${x ? `FAILED (${o})` : 'not proven (no PART line)'}: run alone`); await pre.solo() } }
  if (ci && !ci.done && !ci.findings.some((f) => /^CI job /.test(String(f.file))) && /can.t open file/.test(JSON.stringify(ci))) { say(a, 'CI step NOT RUN (kit script not found): run it again with an absolute args.kitDir'); ci = null }
  if (!ci) say(a, `WARNING CI gate: no answer; merge-when-green still waits for the pipelines`)
- return ls(ci && ci.findings)   // crafty.py pipes -Findings: failed pipelines as blocking findings
+ return Object.assign([...ls(ci && ci.findings)], { unknown: !ci || !ci.done })   // unknown: no answer is not green; crafty.py pipes -Findings: failed pipelines as blocking findings
 }
 // soft findings -> MR Follow-ups: the part to run (none: nothing to write), out = the findings with what was written
 function followUpPart(a, r, soft) {
