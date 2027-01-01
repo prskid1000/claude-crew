@@ -293,8 +293,7 @@ def test_config_tracker_type_names_a_vendor(tmp_path, mods, monkeypatch):
 
 
 def test_setup_lists_install_gaps_and_hook_faults(tmp_path, mods, monkeypatch):
-    """audit setup: no clone; hooksPath, localOnly vs exclude, a tracked file hidden, runtime folders, origin protection -> one
-    SETUP-INSTALL (FIX under --fix); a hook script missing or a SessionStart hook failing; tracker env vars unset."""
+    """audit setup: no clone; each install gap in one SETUP-INSTALL (FIX under --fix); bad hooks; tracker env unset."""
     _, pt = mods
     rows, kit = [], tmp_path / 'kit'
     monkeypatch.setattr(pt, 'out', lambda *a: rows.append(a))
@@ -316,7 +315,7 @@ def test_setup_lists_install_gaps_and_hook_faults(tmp_path, mods, monkeypatch):
     monkeypatch.setattr(setup_state.proc, 'git', lambda k, *a, **kw: setup_state.proc.ExeResult(0, 'hidden.txt' if a[0] == 'ls-files' and a[-1].endswith('hidden.txt') else answers[a[0]], ''))
     monkeypatch.setattr(setup_state.paths, 'kit_path', lambda name, create=False, kit=None: str(rt / name))
     runs = []
-    monkeypatch.setattr(pt, 'kit_run', lambda *a, **kw: runs.append(a) or (1, '', 'boom'))
+    monkeypatch.setattr(pt, 'kit_run', lambda *a, **kw: runs.append(a) or (1, 'boom\n', ''))
     for v in ('KIT_TRACKER_TYPE', 'JIRA_BASE_URL', 'JIRA_EMAIL', 'JIRA_API_TOKEN'):
         monkeypatch.delenv(v, raising=False)
     rows[:] = []
@@ -329,7 +328,7 @@ def test_setup_lists_install_gaps_and_hook_faults(tmp_path, mods, monkeypatch):
     assert got['SETUP-HOOKS'][3] == 'gone.py does not exist' and 'exit 1: boom' in got['SETUP-HOOK-FAIL'][3]
     assert sorted(r[2] for r in rows if r[1] == 'SETUP-AUTH') == ['JIRA_API_TOKEN', 'JIRA_BASE_URL', 'JIRA_EMAIL']
     rows[:] = []
-    pt.cmd_setup(str(kit), True)   # --fix runs bossy.py setup once; its failure stays ACT with the reason
+    pt.cmd_setup(str(kit), True)   # a failed --fix stays ACT, reason from stdout
     inst = [r for r in rows if r[1] == 'SETUP-INSTALL'][0]
     assert inst[0] == 'ACT' and 'bossy.py setup failed: boom' in inst[3] and runs[-2][1:] == ('setup',)
 
