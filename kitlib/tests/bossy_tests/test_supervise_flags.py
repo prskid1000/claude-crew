@@ -754,7 +754,7 @@ def test_a_parked_slot_with_nothing_uncommitted_is_released(kit_env, tmp_path):
     (tmp_path / 'nogit').mkdir()   # git cannot read it: nothing was seen, so it stays parked
     jsonio.write_state(os.path.join(paths.kit_path('wt-slots'), 'nogit.json'), {'slot': 'nogit', 'path': str(tmp_path / 'nogit'), 'parked': True, 'parkedAt': '2026-01-01T00:00:00Z'}, 2)
     said = [str(f) for f in supervise_flags.supervise_guard_resources()]
-    assert any('clean parked with no uncommitted file' in s for s in said) and any('dirty parked' in s and 'h:' in s for s in said)
+    assert any('clean parked with no uncommitted file' in s for s in said) and any('dirty parked' in s and 'out of' in s and 'None' not in s.split('action')[-1] for s in said)
     assert any('nogit parked' in s and 'h:' in s for s in said)
 
 
