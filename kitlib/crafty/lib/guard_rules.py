@@ -1,7 +1,7 @@
 """guard_rules.py: the guard's rule groups as _Guard mixins, moved from guard.py (it imports them back): file rules (edits,
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
-Sections: L18-159 helpers · L162-826 file rules · L829-1625 command rules"""
+Sections: L18-159 helpers · L162-826 file rules · L829-1624 command rules"""
 import itertools
 import glob, itertools, os, re, time
 import os.path as osp
@@ -958,8 +958,7 @@ class _CommandRules:
                 target = ws[j]
                 break
             cw = _cli_words(mr_j, mm.start('pre'))
-            cw_h = list(itertools.takewhile(lambda w: w != '--' and w[:1] != '#', cw))
-            if any(w in ('--help', '-h') and (not k or not cw_h[k - 1].startswith('-')) for k, w in enumerate(cw_h)):   # after an option it is that option's value
+            if re.match(r'\s*(?:\d+\s+)?(?:--help|-h)(?=\s*(?:2>&1\s*)?(?:[|;&\r\n]|$))', mr_j[mm.end():]):   # the help call alone
                 continue
             repo, n = _opt_val(cw, ['-R', '--repo']) or next((w[2:].lstrip('=') for w in cw if re.match(r'-R.', w)), None), None
             u = host.mr_url_parts(_s(target))

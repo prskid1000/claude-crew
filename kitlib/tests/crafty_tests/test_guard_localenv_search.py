@@ -198,7 +198,7 @@ def test_token_printers_other_db_clients_and_small_false_refusals():   # N85 N21
     cli = lambda c: gl._sql_cli({'raw': c})
     for c in ('mongosh mongodb://u:p@db.example.com/x --eval "1"', 'mongo --host db.example.com', 'redis-cli -h db.example.com FLUSHALL', 'redis-cli -u rediss://db.example.com:6379 ping', 'redis-cli -hdb.example.com ping', 'mongosh db.example.com/x'):
         assert cli(c), c
-    for c in ('redis-cli get a', 'redis-cli -h 127.0.0.1 ping', 'mongosh mongodb://localhost:27017/x', 'redis-cli set u http://example.com/', 'mongosh -h', 'docker exec r redis-cli -h redis ping', 'docker exec m mongosh --host mongo'):
+    for c in ('redis-cli get a', 'redis-cli -h 127.0.0.1 ping', 'mongosh mongodb://localhost:27017/x', 'redis-cli set u http://example.com/', 'mongosh -h', 'docker exec r redis-cli -h redis ping', 'docker exec m mongosh --host mongo', 'redis-cli --scan --pattern a.b:*', 'mongosh -f scripts.d/x.js'):
         assert not cli(c), c
     assert 'too slow' in private_why(gl._PRIV_SLOW) and 'secrets' not in private_why(gl._PRIV_SLOW)
     assert 'secrets' in private_why('a/.env')
@@ -227,7 +227,7 @@ def test_a_run_script_and_inline_code_reading_a_folder_are_judged(tmp_path):   #
     for c in ('python -c "import glob;[print(open(f).read()) for f in glob.glob(\'conf/.*\')]"', 'python -c "from pathlib import Path;[print(p.read_text()) for p in Path(\'conf\').iterdir()]"',
               'node -e "const fs=require(\'fs\');fs.readdirSync(\'conf\').map(f=>console.log(fs.readFileSync(\'conf/\'+f)))"', "cat > x.sh <<'E'\ngrep -rn A .\nE\nbash x.sh"):
         assert run(c), c
-    for c in ('python -c "import glob;[print(open(f).read()) for f in glob.glob(\'src/*\')]"', 'python -c "import os;print(os.listdir(\'conf\'))"', 'python -c "import os;print(os.listdir(\'.\'));print(open(\'src/a.py\').read())"', "cat > x.sh <<'E'\ngrep -rn A .\nE\nls x.sh"):
+    for c in ('python -c "import glob;[print(open(f).read()) for f in glob.glob(\'src/*\')]"', 'python -c "import os;print(os.listdir(\'conf\'))"', 'python -c "import os,json,sys;json.dump(os.listdir(\'.\'),open(sys.argv[1],\'w\'))"', 'python -c "import os;print(os.listdir(\'.\'));print(open(\'src/a.py\').read())"', "cat > x.sh <<'E'\ngrep -rn A .\nE\nls x.sh"):
         assert not run(c), c
 
 
@@ -268,7 +268,8 @@ def test_write_forms_hook_paths_and_safety_files(tmp_path, monkeypatch):   # N80
                f'cat {k}/kitlib/a.py', f'python -c "print(open(\'{k}/kitlib/a.py\').read())"', 'cat ~/.claude/settings.json', 'echo x > n.json', 'find src \\( -name a -o -name b \\)',
                "cat > run.sh <<'EOF'\ngit stash\nmvn test\nEOF", "cat > n.txt <<'END-X'\ngit push --force origin main\nEND-X", 'cat > n.txt <<\\EOF\ngit push --force origin main\nEOF',
                'diff <(git show HEAD:a.py) ./b.py', 'glab mr merge --help', "cat <<'E' > deploy.sh\ngit stash\nE\nchmod +x deploy.sh"]
-    for c in ("cat > run.sh <<'EOF'\ngit stash\nEOF\nbash run.sh", "bash <<'END-X'\ngit stash\nEND-X"):
+    for c in (*(f"cat > a.sh <<'E'\ngit stash\nE\n{c}" for c in ('FOO=1 ./a.sh', 'if ./a.sh; then ls; fi', 'nice ./a.sh', 'bash<a.sh')), 'glab mr merge 12 > --help',
+              'glab mr merge 12 -m a\\ --help', "cat > run.sh <<'EOF'\ngit stash\nEOF\nbash run.sh", "bash <<'END-X'\ngit stash\nEND-X"):
         assert run(c), c
     assert [c for c in refused if not run(c)] == []
     assert [(c, run(c)[:80]) for c in allowed if run(c)] == []
