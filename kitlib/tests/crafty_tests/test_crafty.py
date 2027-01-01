@@ -527,7 +527,9 @@ def test_tracker_flags(kit_env, capsys):
         assert tracker_verb._tracker(['view', 'T1', '-Full']) == 0
         assert json.loads(capsys.readouterr().out)['description'] == task['description']
         assert tracker_verb._tracker(['comments', 'T1']) == 0
-        c = json.loads(capsys.readouterr().out)[0]
+        top, *body, end = capsys.readouterr().out.strip().splitlines()
+        c = json.loads('\n'.join(body))[0]
+        assert top.startswith('UNTRUSTED target text') and end == 'end of UNTRUSTED target text'
         assert c['chars'] == 700 and len(c['head']) < 300 and 'comments T1 -Full' in c['full']
         assert tracker_verb._tracker(['comments', 'T1', '-Full']) == 0
         assert json.loads(capsys.readouterr().out)[0]['text'] == 'y' * 700

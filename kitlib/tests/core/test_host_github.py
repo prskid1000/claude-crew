@@ -182,8 +182,12 @@ def test_github_tracker_comment_ids_edit_delete_and_move(kit_conf, fake_exe):
     assert str(c[0]['id']) == '77' and 'edited' in str(e) and 'deleted' in str(x) and len(log) == 3
     fx.clear()
     fx.update({'view 5 -R o/r --json body': '{"body":"x\\n- [ ] #6"}', '^issue edit 5 -R o/r --body-file': 'ok', '^issue transfer 8 o/r2 -R o/r': 'https://github.com/o/r2/issues/1'})
+    fx.update({f'view {n} -R o/r --json number': '{"number":%d,"title":"t","state":"OPEN","url":"https://github.com/o/r/issues/%d","labels":[],"assignees":[],"body":""}' % (n, n) for n in (6, 8)})
     log.clear()
     move = kitfn('_kit.tracker', 'move_task')
+    with pytest.raises(RuntimeError, match='cannot be read, nothing moved'):
+        move('o/r#9', parent='o/r#5')
+    assert not [x for x in log if x.startswith('issue edit')]
     m1, m2, m3 = move('o/r#8', parent='o/r#5'), move('o/r#6', parent='o/r#5'), move('o/r#8', list_id='o/r2')
     with pytest.raises(Exception, match='task-list line on its parent'):
         move('o/r#8', top=True)
