@@ -165,6 +165,11 @@ def test_supervise_intest_retries_due_tasks_by_name(kit_env):
     import datetime
     jsonio.set_task_fields('T2', {'inTestDue': (datetime.datetime.now().astimezone() + datetime.timedelta(minutes=3)).isoformat()})
     done[:] = ['SKIP  T1  x', 'SKIP  T2  x']
+    import os.path as osp
+    job = osp.join(paths.kit_path('background', create=True), paths.slug('bossy.py deploy intest') + '.json')
+    jsonio.write_atomic(job, '{"at": "%s"}' % datetime.datetime.now().astimezone().isoformat())   # the finished job began before T2 fell due
+    swf = osp.join(paths.kit_path('deploys'), 'intest-sweep.json')
+    jsonio.write_atomic(swf, json.dumps({**jsonio.read_json(swf), 'dueAt': (datetime.datetime.now().astimezone() + datetime.timedelta(minutes=5)).isoformat()}))   # a start refused since: the job still ran
     deploy_supervise.supervise_flags_deploys(auto_fix=True, sw=sw)
     tk = jsonio.read_tracking()['tasks']
     assert not tk['T1'].get('inTestDue') and tk['T2'].get('inTestDue')   # due after that job began: it says nothing about it
