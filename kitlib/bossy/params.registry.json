@@ -180,6 +180,7 @@
   "pool.parkedWatchHours": "config tier=behaviour fixed=target default=24 unit=h",
   "supervise.waitFreshMinutes": "config tier=behaviour fixed=onesided default=3 unit=min",
   "cleanup.idleDaemonMinutes": "config tier=behaviour fixed=onesided default=10 unit=min",
+  "cleanup.buildCacheMaxMB": "config tier=behaviour default=4096 unit=MB",
   "cleanup.qaRunsMaxMB": "config tier=behaviour default=1024 unit=MB",
   "launch.selfRecordHours": "config tier=behaviour fixed=onesided default=48 unit=h",
   "launch.learnLookbackDays": "config tier=behaviour fixed=onesided default=2 unit=d",
