@@ -1,7 +1,7 @@
 """github: GitHub / GitHub Enterprise (port of kitlib/_kit/vendors/host_github.py) as git host (gh), CI (Actions, check runs,
 commit statuses) and tracker (issues; status = a <tracker.statusLabelPrefix><name> label, closed = a closed issue).
 Registers git-host/github, ci/github, tracker/github at import (host.vendor, tracker.init load it).
-Sections: L16-49 gh · L52-285 tracker · L288-430 git-host · L433-521 ci
+Sections: L16-55 gh · L58-291 tracker · L294-436 git-host · L439-527 ci
 Usage: import _kit.vendors.host_github (no CLI). Exit codes: none (library)."""
 import html, os, re, sys
 
@@ -47,6 +47,12 @@ def gh(args):
     if r.code:
         host._warn(f"githost: gh {' '.join(str(x) for x in args[:2])} failed: {r.err}")
     return r
+
+
+def _gh_fail(what, r):
+    """A failed gh call as host._fail counts it: lost on the network, or refused."""
+    from .. import net
+    host._fail(f'{what}: {_s(r.err).strip()}', r.timed_out or net.transient(_s(r.err)))
 
 
 # ---- tracker: GitHub issues
@@ -349,7 +355,7 @@ def _mr_merge(a, v):
             x += ['--match-head-commit', m['sha']]
     r = gh(x)
     if r.code:   # a refused merge: None + LAST_FAILED, as the other git hosts
-        host._fail(f"gh pr merge {a.get('n')}: {_s(r.err).strip()}")
+        _gh_fail(f"gh pr merge {a.get('n')}", r)
         return None
     return gh_pr(a)
 
@@ -361,7 +367,7 @@ def _unauto(a, v):
         return m
     r = gh(['pr', 'merge', _s(a.get('n')), '-R', a.get('repo'), '--disable-auto'])
     if r.code:
-        host._fail(f"gh pr merge {a.get('n')} --disable-auto: {_s(r.err).strip()}")
+        _gh_fail(f"gh pr merge {a.get('n')} --disable-auto", r)
     return gh_pr(a)
 
 
