@@ -2,7 +2,7 @@
 the unfolded row). One rule per flag form; test_dash_tabs reads every flag the kit's code can raise and fails on one without a rule.
 Usage: imported by dash_tabs; no CLI of its own. Exit codes: none (library).
 
-Sections: L162-166 _n · L169-188 _fill · L191-196 tidy · L199-213 plain"""
+Sections: L180-184 _n · L187-206 _fill · L209-214 tidy · L217-231 plain"""
 import re
 
 KIT, CO, NONE = 'A kit agent repairs it', 'The coordinator handles it', 'Nothing to do'

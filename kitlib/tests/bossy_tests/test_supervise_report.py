@@ -148,3 +148,112 @@ def test_a_held_test_item_is_flagged_until_it_is_published(tmp_path, monkeypatch
     sw.within = lambda name: False
     sv.sec_qa_bugs(sw)
     assert [f['what'] for f in sw.flags if 'HELD' in f['what']] == ['HELD test items of qa-9 never published: T1']
+
+
+def _sweep():
+    from bossy.lib import supervise as sv
+    return sv, sv.Sweep(time.time(), {}, True, 'server')
+
+
+def test_waiting_tracker_writes_are_told_as_long_as_they_wait(kit_env, monkeypatch):
+    from _kit import clock, paths
+    sv, sw = _sweep()
+    box = pathlib.Path(kit_env, 'outbox.jsonl')
+    monkeypatch.setattr(sv.paths, 'kit_path', lambda n, create=False, real=paths.kit_path: str(box) if n == 'outbox' else real(n, create=create))
+    row = lambda m, i: json.dumps({'at': clock.stored(sw.now - m * 60), 'op': 'status', 'id': i, 'arg': 'done', 'tries': 3, 'why': 'HTTP 401'}) + '\n'
+    box.write_text(row(5, 'T2') + row(50, 'T1'), encoding='utf-8')
+    for _ in range(2):   # the second sweep finds as many as the first
+        sw.flags, sw.tool_err, sw.err_run = [], 0, ''
+        sv.sec_anomalies(sw)
+        said = [f['what'] for f in sw.flags]
+        assert len(said) == 1 and '2 write(s) not sent' in said[0] and '50 min' in said[0] and 'status T1: HTTP 401' in said[0], said
+    box.write_text(row(5, 'T2'), encoding='utf-8')
+    sw.flags = []
+    sv.sec_anomalies(sw)
+    assert not sw.flags
+
+
+@pytest.mark.parametrize('err, cut', [('track FAILED: KeyError: x (at track.py:12)', True), ('Traceback (most recent call last):\n  File "a.py"\nValueError: y', True), ('NOTE 3 rows FAILED: see the log', False),
+                                      ('Exception ignored in: <x>\nTraceback (most recent call last):\nOSError: z', False), ('', False),
+                                      ('track FAILED: RuntimeError: git said:\nfatal: bad object (at track.py:12)', True), ('track FAILED: X: y' + 900 * '\n z' + ' (at track.py:12)', True), ('track FAILED: host login expired', True),
+                                      ('Exception in thread Thread-1 (_readerthread):\nTraceback (most recent call last):\nOSError: z', False)])
+def test_a_background_check_that_crashed_half_way_is_told(kit_env, monkeypatch, err, cut):
+    from _kit import paths, proc
+    from bossy.lib import supervise_report as srep
+    base = os.path.join(paths.kit_path('background', create=True), paths.slug('job'))
+    for ext, text in (('.json', json.dumps({'pid': 999999999, 'at': paths.kit_stamp()})), ('.out', 'DONE T1\n'), ('.err', err)):
+        with open(base + ext, 'w', encoding='utf-8') as fh:
+            fh.write(text)
+    monkeypatch.setattr(proc, 'spawn_hidden', lambda *a, **k: types.SimpleNamespace(pid=999999999))
+    out = srep.background_call('job', 'x.py', [])
+    assert out[0] == 'DONE T1' and [x.startswith('WATCH background job failed part way') for x in out[1:]] == [True] * cut and len(''.join(out)) < 1500, out
+
+
+def test_every_caller_of_a_background_check_tells_its_crash(monkeypatch):
+    import inspect
+    from bossy.lib import localenv_supervise as le, supervise as sv, supervise_report as srep
+    monkeypatch.setattr(srep, 'background_call', lambda *a, **k: ['WATCH background x failed: y', '[rm] drop z'])
+    out = []
+    assert le._background('x', 'envy', [], out) == ['[rm] drop z'] and [(f['level'], f['what']) for f in out] == [('WATCH', 'background x failed: y')]
+    calls = [ln.strip() for ln in inspect.getsource(sv).splitlines() if '.bounded(' in ln and 'def ' not in ln]
+    assert len(calls) > 7 and not [ln for ln in calls if 'background_flags(' not in ln and not ln.startswith('for ')], calls   # a loop reads the lines itself
+
+
+def test_no_line_of_a_track_run_that_tells_of_trouble_is_dropped(kit_env):
+    from bossy.lib import flag_words, supervise as sv
+    def said(line):
+        got = []
+        sv.track_flag(types.SimpleNamespace(flag=lambda lvl, what, *a, **k: got.append((lvl, flag_words.plain({'what': what})[2])), entries=[], now=time.time()), line)
+        return got
+    for line in ('DANGLING T1: routed to r9, which no run or task holds: re-route', 'BADREF T1: web is no <repo>!<iid> ref', 're-armed merge-when-green for web!7 (it was dropped): FAILED - check the MR',
+                 "HOLD web!7: its checks are green, the host did not merge it (403)", 'HOLD T1: its change was taken out by web!9: it goes on',
+                 'HOLD web!7: it is in conflict with main: rebase it; not merged', 'MERGE-AFTER T1: web!1 merged -> web!2 : timed out after 900 s',
+                 'MERGE-AFTER T1: web!1 merged -> web!2 : no checkout at D:/x - set repos[].checkout in kit.local.json', 'MERGE-AFTER T1: web!1 merged -> web!2 : HEAD MOVED: x · NOT_MERGED'):
+        assert said(line) == [('ACT', True)], line
+    for line in ('WARNING SHARED T1: x', 'ROLLUP hook failed: x', 'ROLLUP T1: tracker read failed, nothing written', 'ITEMS T1 failed: x', 'DOCLINKS T1: FAILED x', 'NOTE: web!7: its scheduled merge could NOT be cancelled (x)',
+                 'HOLD T1: its only MRs are closed and ignored (bossy.py track remove x)', 'HOLD T1: its status was not read (web!9, which takes its change out): it goes on once it is read',
+                 'HOLD T1: web!4 could not be read, so it may be a revert: asked again next run'):
+        assert said(line) == [('WATCH', True)], line
+    for line in ('merged web!7: its checks are green', 're-armed merge-when-green for web!7 (it was dropped): scheduled', 'ROLLUP T1: 3 failed, 2 passed', 'tracking T1 : web!7', 'MERGE-AFTER T1: web!1 merged -> web!2 : MERGED',
+                 'MERGE-AFTER T1: web!1 merged -> web!2 : merged !2 · MERGED · [cli] x: exit -1: error: timed out after 180 s', 'MERGE-AFTER T1: web!1 merged -> web!2 : SCHEDULED · git fetch in D:/x timed out after 60 s (skipped)'):
+        assert said(line) == [], line
+
+
+def test_an_answered_decision_loop_is_no_open_question(kit_env, monkeypatch):
+    from bossy.lib import flag_words, outcomes, supervise_report
+    wf = pathlib.Path(kit_env, 'wf_1')
+    wf.mkdir()
+    now, ev = time.time(), []
+    for n, i, lab in ((1, 'a1', 'build:web'), (2, 'a2', 'fix:web'), (3, 'a3', 'build:api')):
+        (wf / f'agent-{i}.jsonl').write_text('{}\n', encoding='utf-8')
+        os.utime(wf / f'agent-{i}.jsonl', (now - 3600, now - 3600) if n < 3 else (now, now))   # another area writes on
+        ev += [{'type': 'started', 'agentId': i, 'label': lab}, {'type': 'result', 'agentId': i, 'result': {'needsDecision': [] if n > 2 else [{'decisionId': 'dec-x', 'item': 'web', 'question': 'May I?'}]}}]
+    rows = [{'id': 'dec-x', 'status': 'asked'}]
+    monkeypatch.setattr(outcomes, '_json_files', lambda n: rows)
+    monkeypatch.setattr(supervise_report, 'running_now', lambda st, done: [])
+    one = outcomes.decision_loops(ev, str(wf))
+    assert len(one) == 1 and 'May I?' in one[0]['what'] and not one[0].get('answered') and flag_words.plain(one[0])[2]
+    rows[0]['answeredAt'] = outcomes.paths.kit_stamp('stored', outcomes.datetime.datetime.fromtimestamp(now - 1800).astimezone())
+    one = outcomes.decision_loops(ev, str(wf))
+    assert len(one) == 1 and one[0]['answered'] and one[0]['what'].startswith('Answered, not yet carried out: area web') and 'May I?' not in one[0]['what'] and flag_words.plain(one[0])[2] and not one[0]['again']
+    rows[0]['answeredAt'] = outcomes.paths.kit_stamp('stored', outcomes.datetime.datetime.fromtimestamp(now - 3660).astimezone())   # asked again after the answer
+    one = outcomes.decision_loops(ev, str(wf))
+    assert one[0]['answered'] and one[0]['again'] and 'never reached' in one[0]['action'] and 'May I?' not in one[0]['what']
+
+
+def test_a_crashed_agent_counts_as_failed(kit_env):
+    import datetime
+    from _kit import paths
+    from bossy.lib import supervise_resources as sr
+    now = datetime.datetime.now().astimezone()
+    day = now.strftime('%Y-%m-%d')
+    os.makedirs(os.path.join(paths.kit_path('audit'), day), exist_ok=True)
+    with open(os.path.join(paths.kit_path('audit'), day, 'calls.jsonl'), 'w', encoding='utf-8') as fh:
+        for pid, ag, st in ((1, 'devy-a', 'done'), (2, 'devy-b', 'failed')):
+            for x in ({'event': 'start', 'args': f'-Status {st}'}, {'event': 'end', 'rc': 0, 'run': 'r', 'agent': ag}):
+                fh.write(json.dumps({'verb': 'board leave', 'pid': pid, **x}, separators=(',', ':')) + '\n')
+    os.makedirs(paths.kit_path('board'), exist_ok=True)
+    for ag in ('devy-b', 'devy-c'):   # b is counted by its leave already
+        with open(os.path.join(paths.kit_path('board'), f'{ag}.json'), 'w', encoding='utf-8') as fh:
+            json.dump({'agent': ag, 'run': 'r', 'type': 'devy', 'session': ag, 'status': 'left', 'crashed': paths.kit_stamp()}, fh)
+    assert [(d['failed'], d['left']) for d in sr.supervise_days([], now, days=1)] == [(2, 2)]
