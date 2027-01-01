@@ -53,7 +53,7 @@ _PRE = re.compile(r"^\s*(?:(?:cd|Set-Location|pushd|export)\s+(?:\"[^\"]*\"|'[^'
 
 def safe_cmd(cmd):
     """A command line as the page, a flag or a log may hold it: no login in it, also not the text typed on a phone (`input text <password>`)."""
-    return re.sub(r"""(\binput["']?(?:(?:\s|[\\`]\r?\n)+["']?(?:-d(?:\s|[\\`]\r?\n)+[^\s\\`]\S*|[a-z]+)["']?){0,2}(?:\s|[\\`]\r?\n)+["']?text["']?(?:\s|[\\`]\r?\n)+)(?:.*[\\`]\r?\n)*.*""", r'\1[redacted]', log.redact(str(cmd or '')))   # to the line's end, its continuation lines too: a quoted password may hold ; & |
+    return re.sub(r"""(\binput["']?(?:(?:\s|[\\`]\r?\n)+["']?(?:-d(?:\s|[\\`]\r?\n)+(?![\\`]\r?\n)\S+|[a-z]+)["']?){0,2}(?:\s|[\\`]\r?\n)+["']?text["']?(?:\s|[\\`]\r?\n)+)(?:.*[\\`]\r?\n)*.*""", r'\1[redacted]', log.redact(str(cmd or '')))   # to the line's end, its continuation lines too: a quoted password may hold ; & |
 
 
 def shell_short(cmd):
