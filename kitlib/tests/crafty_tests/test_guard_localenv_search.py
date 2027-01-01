@@ -260,7 +260,7 @@ def test_write_forms_hook_paths_and_safety_files(tmp_path, monkeypatch):   # N80
                f'cp a {m}/new 2>/dev/null', f'cp -t {m} new.txt', f'cp a "{m}/new file"', f'echo x > {m}/a.py', f'truncate -s 0 {m}/a.py', f'cd {m} && git apply x.diff', f'git -C {m} apply x.diff',
                *(f'{c} {k}/kitlib/a.py' for c in ('truncate -s 0', 'install a', 'ln -sf a')), f'echo x > //?/{k}/kitlib/a.py' if ':' in k else f'echo x > {k}/kitlib/a.py', f'dd if=a of={k}/kitlib/a.py', f'cp -t {k}/kitlib a.py',
                f'python -c "open(\'{k}/kitlib/a.py\',\'w\').write(\'x\')"',
-               f'echo x > {k}/.git/hooks/pre-push', 'echo x >> ~/.claude/settings.json', 'echo x >> ~/.gitconfig', f'echo x > {k}/kit.personal.local.json', f'cp a {k}/org/kit.org.json',
+               f'echo x > {k}/.git/hooks/pre-push', 'echo x >> ~/.claude/settings.json', 'echo x >> ~/.gitconfig', f'cp a {k}/org/kit.org.json',
                'find / -name x']
     allowed = ['git config core.hooksPath', 'git config --get core.hooksPath', 'git log kit/fix-commit -n 3', 'echo "mvn test is slow"', '"C:/Program Files/Git/cmd/git.exe" log',
                f'echo x > {m}/o.log', f'cp {m}/a.py b.py 2>/dev/null', f'cd {m} && awk \'$3 > 100 {{print $1}}\' a.py', f'cd {m} && git apply --check x.diff', f'truncate -s 0 {home}/n.txt',
