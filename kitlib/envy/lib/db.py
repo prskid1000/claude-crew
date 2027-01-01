@@ -3,7 +3,7 @@ Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)
 
 Module-level state: SHELL_OUT, HOOK_OUT (last shell/hook output lines), SCOPE_WARN, RESTORE_FALLBACK, SEED_BAD,
 GONE_MARKS, MISCONFIGURED, MARK_MAX (computed on first use). Helpers return status strings/lines so callers print them.
-Sections: L26-91 base · L94-217 hooks · L220-569 marks · L572-711 seed"""
+Sections: L26-91 base · L94-217 hooks · L220-582 marks · L585-724 seed"""
 import datetime, json, os, re, subprocess, time, uuid
 import os.path as osp
 
@@ -430,6 +430,17 @@ def _qt(t):
     return '`' + '`.`'.join(str(t).split('.', 1)) + '`'
 
 
+def _events_here(e, ev):
+    """The (schema, event) pairs of ev the server still has (a restore drops jobs made after its mark); all when it cannot be read."""
+    if not ev:
+        return []
+    try:
+        here = {(str(r[0]).lower(), str(r[1]).lower()) for r in db_presets.db_sql(e, 'SELECT EVENT_SCHEMA, EVENT_NAME FROM information_schema.EVENTS') or []}
+    except Exception:
+        return list(ev)
+    return [x for x in ev if (str(x[0]).lower(), str(x[1]).lower()) in here]
+
+
 def resume_events(e, ev=None):
     """Switch scheduled jobs on again, by default those a killed restore left off (state pausedEvents); one that fails stays listed -> the lines to say."""
     ev = _x(state.read_state(e).get('pausedEvents')) if ev is None else ev
@@ -441,8 +452,10 @@ def resume_events(e, ev=None):
             db_presets.db_sql(e, f'ALTER EVENT `{x[0]}`.`{x[1]}` ENABLE')
         except Exception:
             left.append([x[0], x[1]])
+    on = len(ev) - len(left)
+    left = _events_here(e, left)
     state.update_state(e, lambda s: s.update(pausedEvents=left))
-    return [f'{len(ev) - len(left)} scheduled job(s) on again'] if len(left) < len(ev) else []
+    return [f'{on} scheduled job(s) on again'] if on else []
 
 
 def restore_db(e, m, schemas, plan, use_tool=False):
@@ -463,7 +476,7 @@ def restore_db(e, m, schemas, plan, use_tool=False):
         ev = list(db_presets.db_sql(e, f"SELECT EVENT_SCHEMA, EVENT_NAME FROM information_schema.EVENTS WHERE STATUS = 'ENABLED' AND EVENT_SCHEMA IN ({inl})") or [])
     except Exception as ex:
         return f'its events cannot be read, the DB is unchanged by the kit: {first_line(ex)}'
-    ev = list(dict.fromkeys((x[0], x[1]) for x in [*ev, *_x(st.get('pausedEvents'))]))   # with those a killed restore left off
+    ev = list(dict.fromkeys((x[0], x[1]) for x in [*ev, *_events_here(e, _x(st.get('pausedEvents')))]))   # with those a killed restore left off
     if ev:
         state.update_state(e, lambda s: s.update(pausedEvents=[list(x) for x in ev]))   # on disk before the first is off
     try:

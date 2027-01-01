@@ -1,5 +1,6 @@
 """envy starts and releases: a start called off, the lane a release ends, a late git, a silent service in the smoke check, a start
 that died, healths side by side, the build before a dead switch-over. Usage: python -X utf8 kitlib/tests/kit_tests.py --area envy-starts. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import os.path as osp
 import types
 
 import pytest
@@ -457,9 +458,13 @@ def test_a_killed_restore_leaves_no_scheduled_job_off(monkeypatch, tmp_path):
     from envy.lib import config, db, db_presets, procs, state
     said = []
 
+    here = [['s', 'job'], ['s', 'left']]
+
     def sql(e, q, *a):
         if 'information_schema.EVENTS' in q:
-            return [['s', 'job']]
+            return [['s', 'job']] if 'ENABLED' in q else here
+        if q.endswith('ENABLE') and '`gone`' in q:
+            raise RuntimeError('Unknown event')
         if q.startswith('ALTER EVENT'):
             said.append((q.split()[-1], state.read_state(e).get('pausedEvents')))
         return []
@@ -472,5 +477,68 @@ def test_a_killed_restore_leaves_no_scheduled_job_off(monkeypatch, tmp_path):
     assert said == [('DISABLE', [['s', 'job']]), ('ENABLE', [['s', 'job']])] and state.read_state('shop')['pausedEvents'] == []
     said.clear()
     state.update_state('shop', lambda s: s.update(pausedEvents=[['s', 'left']]))   # a kill between the two
+    assert procs.db_chores('shop', {**state.read_state('shop'), 'train': {'id': 't1'}}, {}) == [] and said == []   # a restore runs: its jobs stay off
     assert procs.db_chores('shop', state.read_state('shop'), {}) == ['1 scheduled job(s) on again']
     assert [x[0] for x in said] == ['ENABLE'] and state.read_state('shop')['pausedEvents'] == []
+
+
+def test_a_job_the_server_dropped_leaves_the_paused_list(monkeypatch, tmp_path):   # else every later restore is refused
+    from envy.lib import config, db, db_presets, state
+    monkeypatch.setattr(state, 'state_file', lambda e: str(tmp_path / 'st.json'))
+    monkeypatch.setattr(config, 'event', lambda *a, **k: None)
+
+    def sql(e, q, *a):
+        if 'information_schema.EVENTS' in q:
+            return [['s', 'job']]
+        if '`gone`' in q:
+            raise RuntimeError('Unknown event')
+        return []
+    monkeypatch.setattr(db_presets, 'db_sql', sql)
+    assert db.resume_events('shop', [['s', 'job'], ['s', 'gone']]) == ['1 scheduled job(s) on again']
+    assert state.read_state('shop')['pausedEvents'] == []
+
+
+@pytest.mark.parametrize('wait, why', [('mem', '1 gated build(s) waiting for RAM'), ('disk', None), ('parallel', None), ('', None)])
+def test_only_a_memory_wait_of_a_build_is_pressure(monkeypatch, tmp_path, wait, why):
+    import json, os, time
+    from _kit import proc
+    from envy.lib import config, procs
+    (tmp_path / 'queue').mkdir()
+    q = tmp_path / 'queue' / 't.json'
+    q.write_text(json.dumps({'pid': os.getpid(), 'start': proc.pid_start(os.getpid()), 'wait': wait}), encoding='utf-8')
+    os.utime(q, (time.time() - 120,) * 2)
+    monkeypatch.setattr(procs, 'keep_free_gb', lambda: 1.0)
+    monkeypatch.setattr(procs.gate, 'sys_mem', dict)
+    monkeypatch.setattr(procs.gate, 'gate_avail_gb', lambda *a: 100.0)
+    monkeypatch.setattr(procs.paths, 'kit_path', lambda *a, **k: str(tmp_path))
+    monkeypatch.setattr(config, 'env_names', lambda: [])
+    assert procs.pressure() == why
+
+
+def test_the_task_script_keeps_an_umlaut(kit_env, monkeypatch, tmp_path):
+    import os
+    from envy.lib import code, config, lane_standard, verbs
+    if os.name != 'nt':
+        pytest.skip('a .cmd file: Windows only')
+    (tmp_path / '.git').mkdir()
+    st = {'leases': {}, 'train': None, 'release': {}, 'requests': []}
+    ran = []
+    for o, n, v in ((verbs.state, 'AGENT', 'a'), (verbs.state, 'prune', lambda x, e: None), (verbs.state, 'wake_deferred', lambda *a, **k: None),
+                    (verbs.state, 'read_state', lambda e: st), (verbs.state, 'update_state', lambda e, f: f(st)),
+                    (config, 'get_env_cfg', lambda e: {'tasks': {'t': {'cmd': 'echo x'}}}), (config, 'repo_of', lambda e, t: 'r'), (config, 'env_repos', lambda e: {'r': {'wt': str(tmp_path)}}),
+                    (config, 'svc_dir', lambda e, t: str(tmp_path)), (config, 'expand_placeholders', lambda *a: 'echo Bj\u00f6rn'), (config, 'env_vars', lambda e, t: {}),
+                    (lane_standard, 'sync_dep_links', lambda e, r: None), (code, 'mig_root', lambda e: str(tmp_path)),
+                    (verbs.subprocess, 'run', lambda a, **k: ran.append(a) or types.SimpleNamespace(returncode=0))):
+        monkeypatch.setattr(o, n, v)
+    verbs._v_task({'e': 'shop', 'task': 't', 'session': ''})
+    bat = osp.join(paths.kit_path('localenv'), 'run', 'shop-task-t.cmd')
+    with open(bat, encoding='utf-8', newline='') as fh:
+        assert fh.read() == '@echo off\r\n@chcp 65001 >nul\r\necho Bj\u00f6rn\r\n'
+
+
+def test_a_new_virtual_device_keeps_an_umlaut_in_its_paths(kit_env, tmp_path):
+    from phoney.lib import avd
+    sdk, home = tmp_path / 'sdk', tmp_path / 'Bj\u00f6rn'
+    (sdk / 'system-images' / 'android-34' / 'google_apis' / 'x86_64').mkdir(parents=True)
+    avd._new_avd({'avd': {'tag': 'google_apis', 'abi': 'x86_64', 'api': 'android-34', 'device': 'pixel_7'}, 'lanes': []}, str(sdk), str(home), 'lane1')
+    assert str(home) in (home / 'lane1.ini').read_text(encoding='utf-8') and 'lane1' in (home / 'lane1.avd' / 'config.ini').read_text(encoding='utf-8')

@@ -799,7 +799,7 @@ def db_chores(e, st, at):
     out = []
     if db.db_svc_down(e):
         return out
-    if st.get('pausedEvents'):   # a restore that was killed: its scheduled jobs are still off (this loop runs every restore, so none runs now)
+    if st.get('pausedEvents') and not st.get('train'):   # a killed restore left its scheduled jobs off; a running one (its own worker) keeps them off
         try:
             out += db.resume_events(e)
         except Exception as ex:

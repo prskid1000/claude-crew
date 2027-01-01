@@ -999,3 +999,30 @@ def test_a_run_of_seconds_does_not_count_against_its_owner():
     ev = [{'event': e, 'owner': o, 'sec': n} for e, o, n in (('start', 'a', 0), ('end', 'a', 5), ('start', 'a', 0), ('end', 'a', 90), ('start', 'b', 0), ('end', 'c', 3))]
     assert recent_starts(ev) == {'a': 1, 'b': 1}
 
+
+@pytest.mark.real
+@pytest.mark.parametrize('why', ['disk', 'mem', 'parallel'])
+def test_a_gate_ticket_says_which_limit_holds_it(kit_env, monkeypatch, tmp_path, why):
+    """envy stops idle services for a memory wait only, so the ticket names the limit."""
+    import glob
+    from _kit import proc
+    from crafty.lib import gate as g
+    monkeypatch.setenv('CLAUDE_GATE_KEEP_FREE_GB', '100000' if why == 'mem' else '-1000')
+    monkeypatch.setattr(gate, 'disk_hold', lambda *a, **k: {'root': 'x'} if why == 'disk' else None)
+    monkeypatch.setattr(gate, 'hold_text', lambda dh: 'disk hold')
+    if why == 'parallel':   # one build already runs: this process
+        os.makedirs(gate.gate_ledger(), exist_ok=True)
+        with open(osp.join(gate.gate_ledger(), f'{os.getpid()}.json'), 'w', encoding='utf-8') as fh:
+            json.dump({'pid': os.getpid(), 'start': proc.pid_start(os.getpid()), 'gate': os.getpid(), 'owner': 'x', 'need': 0.1, 'kind': 'x', 'cmd': 'x', 'dir': str(tmp_path), 'started': ''}, fh)
+
+    class Seen(Exception):
+        pass
+
+    def say(text, *a, **k):
+        if '[gate] waiting' in text:
+            got = [jsonio.read_json(f).get('wait') for f in glob.glob(osp.join(gate.gate_ledger(), 'queue', '*.json'))]
+            raise Seen(got)
+    monkeypatch.setattr(g, '_say', say)
+    with pytest.raises(Seen) as seen:
+        g.gate('echo x', dir=str(tmp_path), max_parallel=1 if why == 'parallel' else 0, wait_minutes=1)
+    assert seen.value.args[0] == [why]
