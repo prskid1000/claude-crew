@@ -352,7 +352,7 @@ def test_tools_write_idempotent(kit):
 
 @pytest.mark.smoke
 @pytest.mark.real
-def test_precommit_stages_regenerated_tools(git_kit, fake_exe, monkeypatch):
+def test_precommit_stages_regenerated_tools(git_kit, fake_exe, monkeypatch, capsys):
     """pre-commit in-process on a git kit: `tools --write` and git run real; its whole-kit lint is faked (its call asserted; lint's own
     run: scaffold test_bundle)."""
     import importlib, _kit.paths, _kit.proc
@@ -401,9 +401,13 @@ def test_precommit_stages_regenerated_tools(git_kit, fake_exe, monkeypatch):
     kit_admin.precommit()
     assert git(kc, 'diff', '--cached', '--name-only').stdout.split() == ['SETUP.md']
     assert kit_admin.new_undefined('import os\nos.sep\nglob.glob\nown\n', 'own\n') == ['glob']   # own: undefined on main already
+    Path(kc, 'kitbag_x.py').write_text('print(KIT_DIR)\n', encoding='utf-8')   # a part: its host defines the names
+    git(kc, 'add', '--', 'kitbag_x.py')
+    capsys.readouterr()
+    assert kit_admin.precommit() == 0 and 'warning: undefined name in kitbag_x.py' in capsys.readouterr().out
     Path(kc, 'x.py').write_text('print(nope)\n', encoding='utf-8')
     git(kc, 'add', '--', 'x.py')
-    assert kit_admin.precommit() == 1
+    assert kit_admin.precommit() == 1 and 'undefined name in x.py: nope' in capsys.readouterr().out
 
 
 @pytest.mark.real

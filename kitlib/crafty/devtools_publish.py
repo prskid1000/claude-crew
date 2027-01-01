@@ -1036,7 +1036,7 @@ def _render(key, rec, title, rounds, runs, parent=None):
     with open(out, 'w', encoding='utf-8', newline='') as fh:
         fh.write(text)
     own = {'markdown': out, 'html': os.path.splitext(out)[0] + '.doc.html'}.get(REPORT_TYPE)   # kept types: one file per key, never per title
-    url = make_doc(title, out, parent, rec.get('url') or rec.get('unshared') or own, tg, rec.get('tags') or (), **({'reshare': True} if rec.get('unshared') else {}))
+    url = make_doc(title, out, parent, rec.get('unshared') or rec.get('url') or own, tg, rec.get('tags') or (), **({'reshare': True} if rec.get('unshared') else {}))
     rec['tags'] = tg   # the caller writes rec: the next publish nulls tags gone since
     if rec.get('url') and url != rec['url']:
         print(f'[publish] {key}: reports.type {REPORT_TYPE} could not update {rec["url"]} in place: new link {url}', file=sys.stderr)

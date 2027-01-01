@@ -398,6 +398,13 @@ def test_a_killed_task_runs_lease_and_an_expired_snapshot_marks_folder_go(monkey
     assert [p.name for p in tmp_path.iterdir()] == ['snaps']   # it holds every mark's snapshot files
 
 
+def test_a_text_keep_free_falls_to_the_next_source(monkeypatch):
+    from envy.lib import procs
+    monkeypatch.setenv('CLAUDE_GATE_KEEP_FREE_GB', 'six')
+    monkeypatch.setattr(procs.kc, 'setting', lambda k, d=None, *a: {'localEnv.keepFreeGB': 'six', 'gate.keepFreeGB': 7}.get(k, d))
+    assert procs.get_keep_free() == {'gb': 7.0, 'why': 'fixed (keepFreeGB)'}
+
+
 def test_client_traffic_keeps_no_lease_a_train_waits_on(monkeypatch):
     from envy.lib import daemon
     st = {'leases': {'main': {'services': ['api']}, 'ag': {'services': ['web']}}, 'train': {'blockServices': ['api']}, 'services': {n: {'status': 'up'} for n in ('api', 'web')}}

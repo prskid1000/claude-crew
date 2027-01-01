@@ -781,3 +781,7 @@ def test_a_subagents_lease_names_its_agent():
     c = 'python -X utf8 "D:/k/kitlib/envy/envy.py" use -Env local-hm -Services api'
     assert denied(c, agent_id='a1') and denied(f'cd d && {c}; echo -Agent', agent_id='a1')
     assert not denied(f'{c} -Agent devy-1', agent_id='a1') and not denied(c) and not denied(f'git commit -m "{c[:6]} envy.py use"', agent_id='a1')
+    for ok in (f'{c} \\\n  -Agent devy-1', f'{c} -agent devy-1', c.split(' -Env')[0] + ' -h', c.split(' -Env')[0] + ' --help'):
+        assert not denied(ok, agent_id='a1'), ok
+    for bad in (f'X=1 {c}', f'timeout 60 {c}', f'if true; then {c}; fi', 'python -u "D:/a b/envy.py" localenv use -Env a'):
+        assert denied(bad, agent_id='a1'), bad

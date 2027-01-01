@@ -357,5 +357,5 @@ def conf(kit=None):
                    tracker_repos=as_list('trackerRepos', [], kit), repo_aliases=value('repoAliases', None, kit),
                    protected_branches=as_list('protectedBranches', [], kit), tracker_type=tt,
                    tracker_tag=str(setting('tracker.branchTag', ((vocab(kit).get('trackers') or {}).get(tt) or {}).get('branchTag') or '', kit)),
-                   report_type=report_type(kit), max_browser_profiles=int(setting('cleanup.maxBrowserProfiles', 4, kit)),
+                   report_type=report_type(kit), max_browser_profiles=int(n) if str(n := setting('cleanup.maxBrowserProfiles', 4, kit)).isdigit() else 4,   # a text: the default
                    claude_project_dir=claude_project_dir(k))
