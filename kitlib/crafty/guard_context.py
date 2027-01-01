@@ -2,7 +2,7 @@
 filled agents' context). guard_client.context() runs this file in a module bound to the running client as `gc`: its
 state (HOOK, KIT, REWRITE) and the names tests patch (param, deny, cache_dir, _in_repo) stay one copy, never a second import.
 Usage: none (guard_client.py loads it; guard_client.<name> resolves its names). Exit codes: none (library).
-Sections: L13-305 read · L308-387 search · L390-413 repos
+Sections: L13-307 read · L310-389 search · L392-415 repos
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -115,6 +115,8 @@ def _files():
 
 def private_why(f, tier='values'):
     """The refusal of every tool: who may read it, and the route for this file."""
+    if 'git did not answer in time' in f:
+        return 'kit guard: git was too slow to check this call for private files (rule private-file): send it again, or name a folder in it. Nothing was found.'
     env = f"python -X utf8 {gc.KIT.replace(chr(92), '/')}/kitlib/crafty/crafty.py env"
     mark = ' This session was started from an agent shell (KIT_PRIVATE_READER is set): start it from your own terminal.' if 'KIT_PRIVATE_READER' in os.environ else ''
     if tier == 'store':
@@ -327,7 +329,7 @@ def grep_rule(j):
 GREP_NODES = 20000   # names one Grep's private-file look walks (~0.2 s); a larger tree: git's list, outside a repo private names are left out by pattern
 _ANY = ['.env*', '*.env', '*.env.*', '.netrc', '.npmrc', '.pypirc', '.pgpass', '.my.cnf', '.git-credentials', '.htpasswd', '.dockercfg', '.claude.json', '*.pem', '*.key', '*.pfx', '*.p12', '*.p8', '*.ppk', '*.jks',
         '*.keystore', 'id_rsa*', 'id_dsa*', 'id_ecdsa*', 'id_ed25519*', 'credentials', 'credentials.*', '*.local.*', '{*[-_],}local.{json,yml,yaml,properties,txt,env,ini,conf,cfg,toml,xml,config,bat}', '*token.json', '*tokens.json', '*mcp*.json',
-        '*{secret,credential}*.{json,yml,yaml,properties,txt,env,ini,conf,cfg,toml,csv}', '**/.aws/**', '**/.kube/**', '**/.docker/**', '**/.ssh/**', '**/.gnupg/**']
+        '*{secret,credential}*.{json,yml,yaml,properties,txt,env,ini,conf,cfg,toml,csv}', '**/.aws/**', '**/.kube/**', '**/.docker/**', '**/.ssh/**', '**/.gnupg/**', 'environ', '*secret', '*secrets', '*credential']
 
 
 def _git_files(p):
@@ -372,7 +374,7 @@ def private_grep(j):
     asked = [g for g in globs if private_name(re.sub(r'[*?]+', 'x', g.rsplit('/', 1)[-1]))]
     more = ''
     if left < 0:
-        out = [re.sub('[a-z]', lambda m: f'[{m.group(0)}{m.group(0).upper()}]', g) for g in _ANY]   # the tool's globs mind the case
+        out = [re.sub('[a-z]', lambda m: f'[{m.group(0)}{m.group(0).upper()}]', g) for g in _ANY + [s.rsplit('/', 1)[-1] for s in stores]]   # the tool's globs mind the case
         more = 'kit guard: private-named files (.env*, *.local.*, secrets, keys) are left out of this large tree: name one as path, its masked view is searched (rule private-file)'
     else:
         held = [f for f in found if private_tier(f)]

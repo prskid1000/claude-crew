@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L21-30 helpers · L33-75 deployed-env · L77-151 large-writes · L153-254 secrets · L257-294 private files ·
-  L297-430 path words · L433-2076 private reads · L2079-2114 full-tests"""
+Sections: L21-30 helpers · L33-75 deployed-env · L77-172 large-writes · L174-277 secrets · L280-317 private files ·
+  L320-453 path words · L456-2130 private reads · L2133-2168 full-tests"""
 import functools
 import os
 import re
@@ -92,12 +92,33 @@ _LW_COPY = re.compile(r'(\bcp\s+-\w*[rR]|\bCopy-Item\b(?=[^|;&\r\n]*\s-Recurse\b
 _LW_ARCHIVE = re.compile(r'\bgit\b(?:\s+(?:-[Cc]\s+\S+|--[\w-]+(?:=\S+)?))*\s+archive\b([^|;&<>\r\n]*)', re.I)
 
 
+def _lw_data(text):
+    """The command without the text it only holds: a quoted-delimiter here-doc written into a .md / .txt file the call does not name again, and, in a
+    call with no pipe, redirect, substitution or shell, the quoted words of echo, printf, a search and git commit / log."""
+    def doc(m):
+        return m.group(0) if m.group(2).rpartition('/')[2] in text[:m.start()] + text[m.end():] else m.group(1)
+    text = re.sub(r"""(?ms)^([ \t]*cat[ \t]*>>?[ \t]*([\w./:~-]+\.(?:md|txt))[ \t]*<<-?[ \t]*(['"])(\w+)\3)[ \t]*\r?\n.*?^[ \t]*\4[ \t]*\r?$""", doc, text)
+    if re.search(r'[|<>`]|\$\(|(?<![\w.-])(?:(?:ba|z|da)?sh|eval|source|cmd|powershell|pwsh|ssh|wsl)(?![\w-])', text):   # ref-ok: what runs quoted text
+        return text
+    out, head = [], ''
+    for t in re.findall(r""""(?:[^"\\]|\\.)*"|'[^']*'|[;&\n]+|[^"';&\n]+|.""", text, re.S):
+        if t[0] in ';&\n':
+            head = ''
+        elif t[0] not in '"\'':
+            head = head or t
+        elif re.match(r'\s*(?:echo|printf|grep|rg|git\s+(?:-C\s+\S+\s+)?(?:grep|commit|log))\b', head):
+            t = '""'
+        out.append(t)
+    return ''.join(out)
+
+
 def check_large_writes(a, verb=None):
     """Guard adapter blocking bulk row generation past data.maxRows, scratch schemas, big imports, dumps, or tree copies."""
     lw = str(a.get('raw') or '')
     # cheap first: no trigger word, no rule; a lone envy.py call (its own SQL) passes
     if not lw or not _LW_TRIG.search(lw) or (_LW_ENVY.search(lw) and not re.search(r'[;&|]', lw)):
         return None
+    lw = _lw_data(lw)
     lw_rows = _int('data.maxRows')
     lw_mb = pnum('data.maxMB')
 
@@ -197,19 +218,21 @@ _SEC_MSG = [
 
 # owner 2026-12-22: staging / prod queries ran mysql -p<password> -h <remote>: a SQL client with a password on its command line or a
 # non-local host is denied; remote SQL goes through the read-only SQL MCP tool (envy and kit scripts pass MYSQL_PWD in the child env)
+_TOKEN_PRINT = re.compile(r'(?:^|[;&|(`\n]|\$\()\s*(?:&\s*)?(?:(?:\w+=\S*|timeout\s+\S+|command|exec|sudo|env|winpty|time)\s+)*(?:(?:gh|glab)(?:\.exe)?\s+auth\s+(?:token\b|status\b[^;&|\n]*\s(?:--show-token\b|-t\b))'
+                          r'|git(?:\.exe)?\s+credential(?:-[\w-]+)?\s+(?:fill|get)\b|gws(?:\.exe)?\s+auth\s+export\b)')
 _SQL_CLI = ([a + b for a in ('^', r'[;&|(`\n]\s*') for b in (r'&\s*', '')],   # run_matches: a command's start, its launch words, the client and its arguments
             {0: [(r'\w+=\S*\s+', 0), (r'(?:timeout\s+\S+|nohup|sudo|exec|command|time|winpty|wsl|start(?:-process)?|cmd(?:\.exe)?\s+/[ck])\s+', 0),
                  (r'(?:env|xargs)(?=\s)', 'options'), (r'(?:ssh|docker\s+(?:exec|run))(?=\s)', 'host'), (r'kubectl\s+exec\s', 'pod')],
              'options': [(r'\s+-\S+', 'options'), (r'\s+', 0)], 'host': [(r'\s+-\S+', 'host'), (r'\s+\S+\s+', 0)],
              'pod': [(r'[^;&|\n]*?--(?=\s)', 'pod --')], 'pod --': [(r'\s+', 0), ('', 'pod')]},
-            r'(?:\S*[\\/])?(mysql\w*|mariadb(?:-\w+)?|psql|pg_dump(?:all)?|pg_restore|sqlcmd)(?:\.exe)?(?=\s|$)([^;&|\n]*)')
+            r'(?:\S*[\\/])?(mysql\w*|mariadb(?:-\w+)?|psql|pg_dump(?:all)?|pg_restore|sqlcmd|mongosh|mongo|redis-cli)(?:\.exe)?(?=\s|$)([^;&|\n]*)')
 _SQL_PWVAR = r'\b(MYSQL_PWD|PGPASSWORD|SQLCMDPASSWORD)=(?!["\']{2}|\s|$)'   # an empty value is no password
 _SQL_PWSET = re.compile(r'(?:\bexport\s+|\$env:|\bset\s+)(MYSQL_PWD|PGPASSWORD|SQLCMDPASSWORD)\s*=\s*(?!["\']{2}|\s|$)', re.I)
 # case-sensitive: mysql -p and sqlcmd -P are passwords, mysql -P and psql -p ports, sqlcmd -h headers
 # mysql takes any unique option prefix: --ho=x is --host, --pass=x --password
-_SQL_PW = {'my': re.compile(r'\s(-p\S|--pas(?:s|sw|swo|swor|sword)?=)|\w:[^@\s/]+@'), 'pg': re.compile(r'\w:[^@\s/]+@|\bpassword=\S'), 'ms': re.compile(r'\s-P\s*\S')}
+_SQL_PW = {'no': re.compile(r'(?!)'), 'my': re.compile(r'\s(-p\S|--pas(?:s|sw|swo|swor|sword)?=)|\w:[^@\s/]+@'), 'pg': re.compile(r'\w:[^@\s/]+@|\bpassword=\S'), 'ms': re.compile(r'\s-P\s*\S')}
 # mysqlsh user@host (never @@var); sqlcmd -S tcp:host,port or host\instance; psql host= / a URI
-_SQL_HOST = {'my': re.compile(r'\s(?:-h\s*|--ho(?:st?)?[= ]\s*)([^\s:]+)|\s[\w.%-]+(?::[^@\s]*)?@([\w.-]+)'), 'ms': re.compile(r'\s-S\s*(\S+)'),
+_SQL_HOST = {'no': re.compile(r'\s(?:-h|--host)(?:\s+|=)([^\s:]+)|\b(?:mongodb(?:\+srv)?|rediss?)://(?:[^@/\s]*@)?([^/:\s?,]+)'), 'my': re.compile(r'\s(?:-h\s*|--ho(?:st?)?[= ]\s*)([^\s:]+)|\s[\w.%-]+(?::[^@\s]*)?@([\w.-]+)'), 'ms': re.compile(r'\s-S\s*(\S+)'),
              'pg': re.compile(r'\s(?:-h\s*|--host[= ]\s*)([^\s:]+)|\bhost=([^\s]+)|://(?:[^@/\s]*@)?([^/:\s?]+)')}
 _SQL_HOSTVAR = re.compile(r'\b(?:PGHOST|MYSQL_HOST)\s*=\s*([^\s;]+)', re.I)
 _SQL_LOGIN = re.compile(r'\s--login-p(?:a(?:th?)?)?[= ]\s*([^\s;&|]+)')   # a saved mysql login: its host and password are out of sight
@@ -233,7 +256,7 @@ def _sql_cli(a, depth=0):
     names = {str(k).lower() for k in le.get('envs') or {}} if isinstance(le.get('envs'), dict) else set()   # a saved login named after a local env
     for at, m in run_matches(bare, *_SQL_CLI, re.I):
         cli, call = m.group(1).lower(), bare[at:m.end()]
-        kind, args = 'ms' if cli == 'sqlcmd' else 'pg' if cli.startswith(('psql', 'pg_')) else 'my', ' ' + m.group(2)
+        kind, args = 'no' if cli.startswith(('mongo', 'redis')) else 'ms' if cli == 'sqlcmd' else 'pg' if cli.startswith(('psql', 'pg_')) else 'my', ' ' + m.group(2)
         why = None
         if re.search(_SQL_PWVAR, call, re.I) or _SQL_PWSET.search(raw) or _SQL_PW[kind].search(args):
             why = 'a password on the command line'
@@ -276,7 +299,7 @@ _KIT_ENV = re.compile(rf"""(?:(?<=^)|(?<=[;&|\n]))[ \t]*(?:git(?:\s+-C\s+[\w./:~
 _PRIV_SPLIT = re.compile(r'''[\s'"`=@<>;,()|&{}!+]+|(?<![A-Za-z]):|(?<=[A-Za-z]{2}):|:(?![\\/])''')
 _PRIV_URL = re.compile(r'''(?i)\b(?!file:)[a-z][a-z0-9+.-]+://[^\s'"]*''')
 _PRIV_TREE = re.compile(r'''(?<![\w.-])(?:rgrep\b|[ef]?grep\b(?=[^;&|\n]{0,4000}\s["']?(?:-[a-zA-Z0-9]*[rR]|-[a-zA-Z0-9]*d\s*["']?rec|--rec|--deref|--di))|git\b[^;&|\n]{0,4000}(?:--no-index|\sarchive\b)|(?<!mr )(?<!\.py )diff\b(?!-tree\s[^;&|<>()`$\n]*--name-only[^;&|<>()`$\n]*(?:[;&\n](?![^\x00]*\b(?:cat-file|xargs)\b)|\Z))(?=[^;&|\n]{0,4000}\s(?:(?-i:-[a-zA-Z]*r)|--rec))'''
-                        r'''|(?:rg|ag|ack)\b(?=[^;&|\n]{0,4000}\s\S)|tar\b(?=\s+(?-i:(?:-(?!-))?\w*[cru])|[^;&|\n]{0,4000}\s(?:(?-i:-(?!-)\w*[cru]\w*)|--create|--append|--update)\b)|(?:zip|7z|scp)\b(?=[^;&|\n]{0,4000}\s(?:-\w*r|a\s))|rsync\b|(?:cp|copy-item)\b(?=[^;&|\n]{0,4000}\s(?:(?-i:-[a-zA-Z]*[rRa])|--rec|--arch))|robocopy\b|compress-archive\b|findstr\b(?=[^;&|\n]{0,4000}\s/s))[^;&|\n]*''', re.I)
+                        r'''|(?:rg|ag|ack)\b(?=[^;&|\n]{0,4000}\s\S)|tar\b(?=\s+(?-i:(?:-(?!-))?\w*[cru])|[^;&|\n]{0,4000}\s(?:(?-i:-(?!-)\w*[cru]\w*)|--create|--append|--update)\b)|(?:zip|7z|scp)\b(?=[^;&|\n]{0,4000}\s(?:-\w*r|a\s))|rsync\b|cp\b(?=[^;&|\n]{0,4000}\s(?:(?-i:-[a-zA-Z]*[rRa])|--rec|--arch))|copy-item\b(?=[^;&|\n]{0,4000}\s-r(?:e(?:c(?:u(?:r(?:se?)?)?)?)?)?(?![a-z]))|robocopy\b|compress-archive\b|findstr\b(?=[^;&|\n]{0,4000}\s/s))[^;&|\n]*''', re.I)
 # quoted text first, then what is dropped: a kit call's message and its lint --org-terms file, the key ssh logs in with (used, never printed)
 _PRIV_WORDS = re.compile(r'''("(?:[^"\\]|\\.)*"|'[^']*'|\\.)|(?<=\s)(?:-(?:Text|Body|Notes|Title|Why|Reason)\s+(?:"[^"$`]*"|'[^']*')|--org-terms\s+[\w./:~-]+)(?=\s|$)'''
                          r'''|((?:^|[;&|(\n]|\bdo\b)\s*(?:ssh|scp|sftp)\s(?:-[A-Za-z]+(?:\s+[^\s'"-][^\s'";&|]*)?\s+)*?)-i\s+(?:"[^"\s]+"|'[^'\s]+'|[^\s'";&|<>()$`]+)(?=\s)''')
@@ -291,7 +314,7 @@ _PRIV_AGENT = r"""(?:\s*export\s+CLAUDE_AGENT=(?:'[\w.:-]*'|"[\w.:-]*"|[\w.:-]*)
 _PRIV_SHELL = re.compile(r'''(?i)(?:^|[\s;&|(/\\'"])(?:(?:ba|z|da|k)?sh|eval|cmd|powershell|pwsh|wsl|busybox)(?:\.exe)?(?=\s|$)''')   # ref-ok: shells expand a pattern quoted for them
 _PRIV_CD = r'(?<![\w.%-])(?:cd|pushd|chdir|sl|set-location|push-location)(?:(?![\w.-])|(?=\.\.))'   # with re.I; cd.. is one word there; ref-ok: typed commands
 _GREP_PLAIN = re.compile(r'-[rRnHhiIlLowcsaxvEFGPT]+|--(?:include|exclude|exclude-dir|colou?r)=.*|--(?:recursive|line-number|ignore-case|no-messages|colou?r)')   # options that take no word of their own
-_PRIV_DOC = re.compile(r'''(?<!<)<<-?\s*(['"]?)(\w+)\1''')
+_PRIV_DOC = re.compile(r'''(?<!<)<<-?\s*\\?(['"]?)(\w[\w.-]*)\1''')
 
 
 # ---- path words: the one reading of a folder word (cd, git -C, a fetch's source) as Windows and as Git Bash take it
@@ -946,7 +969,7 @@ def _stays_out(text, cwd, bases, full, left):
     """True when no command of the text, run after a cd to another folder, goes back to cwd. One cd, no '..', no env -C: as ever. More: every command only looks
     (_only_looks), and each later cd names in plain words a folder that is here and neither is cwd nor holds it."""
     moves = list(re.finditer(_PRIV_CD + r"""(?:[ \t]+("[^"$`\n]+"|'[^'$`\n]+'|[^\s;&|()"'$`*?\[{~\\-][^\s;&|()"'$`*?\[{\\]*)(?=\s*(?:[;&|)\n]|$)))?""", text, re.I))
-    if not moves and '..' not in text and not re.search(r'(?i)\bpopd\b|\bpop-location\b|(?<![\w.=-])env(?:\.exe)?["\']?(?:\s+(?:-|-[i0v]+|-u\s*\w+|--unset[=\s]\w+|--ignore-environment)(?=\s))*\s+(?!(?:-|-[i0v]+|-u\s*\w+|--unset[=\s]\w+|--ignore-environment)(?:\s|$))["\'\\]*-', text):
+    if not moves and '..' not in text and not re.search(r'(?i)\bpopd\b|\bpop-location\b|(?<![\w.=-])(?:(?<!venv )(?<!virtualenv )(?<!run -n )(?<!run )(?<!set )(?<!--rm )(?<!vercel )(?<!\.py )(?<!use )|(?=env["\']?\s+["\'\\]*(?:-[A-Za-z0-9]*[CS]|--[cs])))env(?:\.exe)?["\']?(?:\s+(?:-|-[i0v]+|-u\s*\w+|--unset[=\s]\w+|--ignore-environment)(?=\s))*\s+(?!(?:-|-[i0v]+|-u\s*\w+|--unset[=\s]\w+|--ignore-environment)(?:\s|$))["\'\\]*-', text):
         return True
     if any(_PARENT.search(w) and re.search(r'[$`*?\[{\\~)]', w) for w in text.split()) or re.search(r'(?i)\bpopd\b|\bpop-location\b|\bOLDPWD\b|\bCDPATH\b|~[-+]', text) or len(moves) > 8:
         return False
@@ -965,12 +988,21 @@ def _stays_out(text, cwd, bases, full, left):
     return True
 
 
+def _heads(text):
+    """The text with each quoted string that holds a separator blanked (one that runs commands stays), then the quotes dropped: where a command starts."""
+    out = re.sub(r"""(?s)"((?:\\.|[^"\\])*)"|'([^']*)'""", lambda m: m[0] if re.search(r'\$\(|`', m[0]) or not re.search(r'[\s;&|(=]', m[0]) else ' _ ', text)
+    return re.sub(r"""["'\\]""", '', out)
+
+
 def _private_in(text, cwd, stores, left, mixed, most, wide, skips=None):
     drive, rooted = _g('drive_path'), _g('is_rooted')
     docs = []
 
     def program(line, m, body, rest):   # a program on stdin: its words count, its * is no pattern
         if _PRIV_SHELL.search(line) or not m.group(1) and re.search(r'\$\(|`', body):
+            return f'{line}\n{body}\n{m.group(2)}'
+        to = re.search(r"""(?<![<\d])>\s*["']?([\w./~-]+)""", line)
+        if to and re.search(rf"""(?:(?<![\w.-])(?:(?:ba|z|da)?sh|source|\.)[ \t]+(?:-\S+[ \t]+)*["']?(?:\./)?|(?<![\w.-])\./){re.escape(to.group(1).removeprefix('./'))}(?![\w.-])""", rest()):
             return f'{line}\n{body}\n{m.group(2)}'
         docs.append(body)
         return _no_targets(line) if re.match(r'\s*(?:cat|tee)\b[^;&|`$]*$', line) else line
@@ -1116,7 +1148,7 @@ def _private_in(text, cwd, stores, left, mixed, most, wide, skips=None):
     for _ in range(3):   # bash -c in bash -c
         scripts += nested
         nested = [plain(m.group(0)[1:-1]) for s in nested[:40] for m in re.finditer(_g('QUOTED_RX'), s)]
-    typed = not shell and not re.search(r'(?s)(?i:\bgit\.exe)|\b(?!git\b)(?i:git)\b.*\bgrep\b|(?:^|[;&|(\n{!=]|\bxargs\b[^;&|\n]*\s)\s*(?!git\b)(?i:git)\b', re.sub(r'''["'\\]''', '', text)) and not any(re.search(r"'[^']*`[^']*\bgit\b[^']*'", t) for t in (text, re.sub(r'["\\]', '', text))) and not re.search(r'\bgit\b', re.sub(r"""["'\\]""", '', ''.join(re.findall(r'(?s)\\`(.*)\\`', text))))   # git is the word a shell function reaches; not from the backticks of a quoted program
+    typed = not shell and not re.search(r'(?s)(?i:\bgit\.exe)|\b(?!git\b)(?i:git)\b.*\bgrep\b', re.sub(r'''["'\\]''', '', text)) and not re.search(r'(?:^|[;&|(\n{!=]|\bxargs\b[^;&|\n]*\s)\s*(?!git\b)(?i:git)\b', _heads(text)) and not any(re.search(r"'[^']*`[^']*\bgit\b[^']*'", t) for t in (text, re.sub(r'["\\]', '', text))) and not re.search(r'\bgit\b', re.sub(r"""["'\\]""", '', ''.join(re.findall(r'(?s)\\`(.*)\\`', text))))   # git is the word a shell function reaches; not from the backticks of a quoted program
     if any(_fetched(s, at, full, left) for s in dict.fromkeys([bare, *(_bare(s) for s in scripts[1:41])])):
         odd = 'a private file a fetched commit may hold (fetch in a call of its own, then search)'
     for s in dict.fromkeys([*scripts, *re.findall(r'\$\(([^()]*)\)|`([^`]*)`', text)]):
@@ -2004,6 +2036,9 @@ def check_secrets(a, verb=None):
         return why
     if guard_client.private_reader(a.get('hook')):
         return None
+    if _TOKEN_PRINT.search(str(a.get('cmd') or '')):
+        return ('kit guard: this prints a login token: only the coordinator and kitty see it (rule private-file). Check the login without it: gh auth status, glab auth status, '
+                'gws auth status; git and the CLIs use the saved login themselves')
     raw, cwd = str(a.get('raw') or ''), str((a.get('hook') or {}).get('cwd') or '')
     skips = None if (a.get('hook') or {}).get('tool_name') == 'PowerShell' or _own(raw) else set()   # ref-ok: the other shell takes no bash function
     if why := private_command(raw, cwd, skips):
@@ -2018,6 +2053,23 @@ def check_secrets(a, verb=None):
                 'why': 'the search leaves out files that hold secrets by name (.env, keys, *secret*, *credential*, *.local.*; a code file so named too: search '
                        'it in a call of its own)'}
     return None
+
+
+_INLINE_LIST = re.compile(r"""\bPath\(\s*(['"])([\w./~-]+)\1\s*\)\s*\.\s*(?:r?glob\(\s*(['"])([\w.*?/-]+)\3|(iterdir)\()|(?:\bi?glob|\bglob\.i?glob)\(\s*(['"])([\w./~*?-]+)\6|"""
+                          r"""\b(?:listdir|scandir|readdirSync)\(\s*(['"])([\w./~-]+)\8""")
+
+
+def _inline_reads(raw):
+    """`cat` of what the inline Python or Node of a call lists and reads: 'cat d/* ...', else ''."""
+    if not re.search(r'(?<![\w.-])(?:python3?|node)(?:\.exe)?(?![\w-])', raw) or not re.search(r'\bopen\(|\bread_(?:text|bytes)\(|\breadFileSync\(|\.read(?:lines)?\(', raw):
+        return ''
+    found = []
+    for m in _INLINE_LIST.finditer(raw):
+        d, p = (m[2], '*' if m[5] else m[4]) if m[2] else ('', m[7]) if m[7] else (m[9], '*')
+        found.append(f'{d.rstrip("/")}/{p}' if d else p)
+        if not m[7] and p == '*':   # listdir and pathlib give dot files too
+            found.append(f'{d.rstrip("/")}/.*')
+    return 'cat ' + ' '.join(found[:20]) if found else ''
 
 
 def private_command(raw, cwd='', skips=None):
@@ -2051,6 +2103,8 @@ def private_command(raw, cwd='', skips=None):
     why = lambda hit: private_why(hit, 'store' if private_files.leaf_of(hit).lower() in leaves.replace('\\', '').lower().split('|') else 'values') + unread
     if hit := private_read(sec_cmd, cwd or os.getcwd(), skips=skips):
         return why(hit) + _way(hit, sec_cmd)
+    if (listed := _inline_reads(raw)) and (hit := private_read(listed, cwd or os.getcwd())):
+        return why(hit)
     if hit := _script_read(sec_cmd, cwd or os.getcwd()):
         script, line, f = hit
         if private_files.leaf_of(f).lower() in {re.split(r'[\\/]', p.rstrip('\\/'))[-1].lower() for p in sp}:
