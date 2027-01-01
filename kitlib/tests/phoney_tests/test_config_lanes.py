@@ -213,7 +213,7 @@ def test_slim_mark_and_reverse_report_only_what_happened(monkeypatch):   # N229 
     monkeypatch.setattr(phone, 'exe_all', lambda path, args=(), timeout=120, cwd=None: (['error: closed'], 1) if 'tcp:81' in args else ([], 0))
     assert phone._reverse({'adb': 'adb'}, 's', [80, 81]) == [80]
     said = []
-    for packages, marked in (([], False), (['package:com.android.vending'], True)):
+    for packages, marked in (([], False), (["cmd: Can't find service: package"], False), (['package:com.android.vending'], True)):
         calls = []
         monkeypatch.setattr(slim, 'exe_all', lambda path, args=(), timeout=120, cwd=None: (calls.append(' '.join(args)) or (packages if 'list packages' in ' '.join(args) else []), 0))
         monkeypatch.setattr(slim, 'say', said.append)

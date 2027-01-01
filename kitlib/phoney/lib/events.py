@@ -1,7 +1,7 @@
 """phoney events: capture lane input taps and UI accessibility events for recording sidecars (swarm.config.json events: true).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L17-59 convert · L62-103 events"""
-import math, os, re, time
+Sections: L17-59 convert · L62-115 events"""
+import contextlib, math, os, re, time
 import os.path as osp
 from typing import Literal
 
@@ -60,6 +60,14 @@ def convert_to_lane_events(input_lines, ui_events, uptime, at, size, mx):
 
 
 # ---- events: start (capture taps + ui events in the background) | stop (write <Out>.events.json)
+def _is_adb(pid):
+    import psutil
+    try:
+        return psutil.Process(int(pid)).name().lower().startswith('adb')
+    except (psutil.Error, ValueError, TypeError):
+        return False
+
+
 @throws('Events')
 def events(action: Literal['start', 'stop'], *, serial, out=''):
     """Start or stop lane event capture for serial, writing <out>.events.json on stop."""
@@ -74,7 +82,8 @@ def events(action: Literal['start', 'stop'], *, serial, out=''):
         old = read_json(osp.join(st, 'state.json'))
         old = old if isinstance(old, dict) else {}
         for pid in as_list(old.get('pids')):   # a capture left running: ended, and its first tap setting is kept
-            stop_process(pid)
+            if _is_adb(pid):   # after a crash or reboot the number may be another program's
+                stop_process(pid)
         up = float((' '.join(exe(adb, ['-s', serial, 'shell', 'cat', '/proc/uptime'])).split(' ') or ['0'])[0] or 0)
         at = int(time.time() * 1000)
         wm = re.search(r'(\d+)x(\d+)', ' '.join(exe(adb, ['-s', serial, 'shell', 'wm', 'size'])))
@@ -95,9 +104,12 @@ def events(action: Literal['start', 'stop'], *, serial, out=''):
     s0 = read_json(osp.join(st, 'state.json'))
     s0 = s0 if isinstance(s0, dict) else {}
     for pid in as_list(s0.get('pids')):
-        stop_process(pid)
+        if _is_adb(pid):
+            stop_process(pid)
     exe(adb, ['-s', serial, 'shell', 'settings', 'put', 'system', 'show_touches', '1' if str(s0.get('touch')) == '1' else '0'])
     lines = lambda n: (read_text(osp.join(st, n)) or '').splitlines()
     ev = convert_to_lane_events(lines('touch.txt'), lines('ui.txt'), float(s0.get('uptime') or 0), int(s0.get('at') or 0), s0.get('size'), s0.get('max'))
+    with contextlib.suppress(OSError):   # a finished capture leaves no pids or tap setting behind
+        os.remove(osp.join(st, 'state.json'))
     write_atomic(f'{out}.events.json', dumps({'source': 'lane', 'start': None, 'size': as_list(s0.get('size')), 'events': ev}))
     say(f'events: {len(ev)} actions -> {out}.events.json')

@@ -1,7 +1,6 @@
 """phoney slim: disable heavy Google packages once per device and apply automation settings (run by up).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L17-40 slim"""
-import re
+Sections: L16-39 slim"""
 
 from .common import exe_all, say, throws
 from .config import lane_cap, lane_serial, swarm_config
@@ -23,7 +22,7 @@ def slim(*, serial):
     # the Play Store goes too (it updates apps on every boot), except on a play lane: Play services modules install through it
     lane = next((l for l in c['lanes'] if lane_serial(l) == serial), None)
     disable = ([] if lane_cap(lane, 'play') else ['com.android.vending']) + [f'com.google.android.{p}' for p in _GOOGLE]
-    installed = [re.sub(r'^package:', '', x) for x in a('pm', 'list', 'packages')]
+    installed = [x[len('package:'):].strip() for x in a('pm', 'list', 'packages') if x.startswith('package:')]
     done = []
     for p in disable:
         if p in installed and any('disabled' in x for x in a('pm', 'disable-user', '--user', '0', p)):
