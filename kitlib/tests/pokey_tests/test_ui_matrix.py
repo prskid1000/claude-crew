@@ -228,12 +228,12 @@ def test_phone_actions_quote_text_and_raise_on_failure(monkeypatch):
     import types
     from pokey.lib import ui_android as ua
     sent, ans = [], {'code': 0, 'out': '', 'err': ''}
-    monkeypatch.setattr(ua, 'adb', lambda *a, **k: sent.append(a) or types.SimpleNamespace(**ans))
+    monkeypatch.setattr(ua, 'adb', lambda *a, **k: sent.append(a + ((k['stdin'],) if k.get('stdin') else ())) or types.SimpleNamespace(**ans))
     monkeypatch.setenv('ANDROID_SERIAL', '192.168.1.3:40001')
     assert ua.tag() == '192.168.1.3_40001'
     say = []
     assert ua.run('type', ["it's *", '', '', ''], say.append) == 0 == ua.run('openurl', ['http://h/a?b=1&c=2', '', '', ''], say.append)
-    assert sent[0][-1] == """'it'"'"'s%s*'""" and sent[1][-1] == "'http://h/a?b=1&c=2'"
+    assert """input text 'it'"'"'s%s*'\n""" in sent[0][-1] and "it'" not in ' '.join(sent[0][:-1]) and sent[1][-1] == "'http://h/a?b=1&c=2'"
     for bad in ({'code': 1, 'out': '', 'err': 'error: device offline'}, {'code': 0, 'out': 'Starting: Intent\nError: Activity not started, unable to resolve Intent', 'err': ''}):
         ans.update(bad)
         with pytest.raises(RuntimeError, match='device offline|unable to resolve'):

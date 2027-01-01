@@ -1,6 +1,6 @@
 """tracker-azure (_kit/vendors/tracker_azure.py): Azure Boards work items (tracker.type azure; REST 7.1; tracker.org +
 tracker.project, AZURE_DEVOPS_EXT_PAT); list = area path; texts are HTML (Markdown converted both ways).
-Sections: L15-43 rest · L46-107 html · L110-356 tracker
+Sections: L15-43 rest · L46-107 html · L110-357 tracker
 Usage: imported by _kit.tracker.init when tracker.type is azure (registers itself). Exit codes: none (library)."""
 import html as H
 import os, re
@@ -262,6 +262,7 @@ def list_(a, v=''):
     ids = [str(x['id']) for x in (w.get('workItems') or [] if isinstance(w, dict) else []) if x.get('id')]
     if not ids:
         return []
+    T.cut(200, len(ids) >= 200)
     r = az('GET', f"wit/workitems?ids={','.join(ids)}&fields=System.Title,System.AssignedTo") or {}
     out = []
     for x in r.get('value') or []:

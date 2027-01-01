@@ -1,6 +1,6 @@
 """tracker-linear (_kit/vendors/tracker_linear.py): Linear through GraphQL (tracker.type linear; LINEAR_API_KEY); ids =
 identifiers (ENG-12), list = team key, status = workflow state name; texts are Markdown as is.
-Sections: L13-63 graphql · L66-277 tracker
+Sections: L13-64 graphql · L67-281 tracker
 Usage: imported by _kit.tracker.init when tracker.type is linear (registers itself). Exit codes: none (library)."""
 import os, re
 
@@ -15,7 +15,8 @@ def lin(q, v=None):
     """__TrLin: one GraphQL call -> data; errors raise."""
     if not T.DRY and not os.environ.get('LINEAR_API_KEY'):
         raise RuntimeError('tracker (linear): set LINEAR_API_KEY')
-    r = R.http('POST', 'https://api.linear.app/graphql', {'query': q, 'variables': v or {}}, {'Authorization': os.environ.get('LINEAR_API_KEY', '')})
+    r = R.http('POST', 'https://api.linear.app/graphql', {'query': q, 'variables': v or {}}, {'Authorization': os.environ.get('LINEAR_API_KEY', '')},
+               **({'again': True} if q.lstrip().startswith('query') else {}))
     if isinstance(r, dict) and r.get('errors'):
         raise RuntimeError(f"tracker (linear): {r['errors'][0].get('message')}")
     return (r.get('data') if isinstance(r, dict) else None) or {}
@@ -157,6 +158,8 @@ def create(a, v=''):
         inp['parentId'] = lin_id(a['parent'])   # an unknown parent raises, never a silent top-level issue
     if a.get('assignee'):
         inp['assigneeId'] = a['assignee'] if re.fullmatch(r'[0-9a-f-]{36}', str(a['assignee'])) else lin_user(a['assignee'])
+        if not inp['assigneeId'] and not T.DRY:
+            raise RuntimeError(f"tracker (linear) create: no user '{a['assignee']}', nothing created")
     if re.fullmatch(r'[1-4]', str(a.get('priority') or '')):
         inp['priority'] = int(a['priority'])   # Linear 1 urgent .. 4 low, as the kit
     i = _g(lin('mutation($in: IssueCreateInput!) { issueCreate(input: $in) { issue { identifier url } } }', {'in': inp}), 'issueCreate', 'issue')
@@ -221,6 +224,7 @@ def list_(a, v=''):
     if a.get('list'):
         f['team'] = {'key': {'eq': a['list']}}
     nodes = _g(lin('query($f: IssueFilter) { issues(filter: $f, first: 200) { nodes { identifier title assignee { id name } } } }', {'f': f}), 'issues', 'nodes') or []
+    T.cut(200, len(nodes) >= 200)
     return [{'id': x.get('identifier'), 'name': str(x.get('title') or ''), 'status': a.get('status'),
              'assignees': [T.tr_who(x['assignee'].get('id'), x['assignee'].get('name'))] if x.get('assignee') else []} for x in nodes if x]
 

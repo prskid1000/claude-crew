@@ -21,7 +21,7 @@ Readers: datay, devy (test data, migrations), coordinator (owner verbs), kitty.
   lease or hold; seed and `clean` checks green). Marks need ROW binlog, FULL row image and metadata; they expire with the
   binlog (`marks.keepDays` 30, `marks.max` 60). A release that failed after its migrations and runs again keeps its first
   `release-<n>`, until a restore to it passes.
-- `restore -Mark <n> | -Release <n> [-DryRun]` (owner / coordinator only): pauses holders, builds the mark's code, puts
+- `restore -Mark <n> | -Release <n> [-DryRun]` (owner, coordinator or datay): pauses holders, builds the mark's code, puts
   each touched table, object definition and row back, restarts, says "restore done". Tables it cannot restore exactly fall
   back to their `seed` items, named in the summary. A running train holds the DB service: `down` leaves it up, `restart`
   refuses.

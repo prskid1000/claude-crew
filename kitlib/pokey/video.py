@@ -20,8 +20,8 @@
 In: kit.local.json `media` (pokey media.md), yt-dlp, ffmpeg + ffprobe, OpenCV, python -X utf8 (lib/media_grab.py: headless grabs), gws,
 env JIRA_*, CLAUDE_AGENT. Out: text, JSON, files under <runtime>/cache/media/<key>/. Exit codes: 0 ok · 1 problem (unreadable
 link, busy, stage failed) · 2 usage.
-Sections: L42-127 config · L129-420 fetchers · L422-445 probe · L447-453 parts · L455-579 transcribe · L581-693 vision ·
-  L695-821 index · L823-903 read · L905-1037 verbs · L1039-1191 cli
+Sections: L42-127 config · L129-428 fetchers · L430-453 probe · L455-461 parts · L463-591 transcribe · L593-705 vision ·
+  L707-833 index · L835-918 read · L920-1052 verbs · L1054-1207 cli
 """
 import base64, contextlib, hashlib, http.client, importlib.machinery, json, math, os, re, shutil, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 import os.path as osp
@@ -190,6 +190,14 @@ def http_get(url, dest=None, headers=None, timeout=60):
         return ctype, r.read()
 
 def kind_of_file(p, ctype=''):
+    if re.search(r'(?i)\.(gif|webp)$', p) and osp.isfile(p):   # a moving one is a recording
+        try:
+            from PIL import Image
+            with Image.open(p) as im:
+                if getattr(im, 'n_frames', 1) > 1:
+                    return 'video'
+        except (ImportError, OSError):
+            pass
     if re.search(r'(?i)^image/', ctype) or re.search(r'(?i)\.(png|jpe?g|gif|webp|bmp)$', p):
         return 'image'
     return 'video'
@@ -456,19 +464,23 @@ _part('detect')
 def parse_vtt(p):
     """Parse WebVTT caption file p into deduplicated [{t, t_end, text, source}] segments."""
     segs, cur = [], None
-    for line in open(p, encoding='utf-8', errors='replace'):
+    lines = list(open(p, encoding='utf-8', errors='replace'))
+    for line, after in zip(lines, lines[1:] + ['']):
         m = re.match(r'\s*((?:\d+:)?\d+:\d+[.,]\d+)\s*-->\s*((?:\d+:)?\d+:\d+[.,]\d+)', line)
         if m:
             cur = {'t': parse_time(m.group(1).replace(',', '.')), 't_end': parse_time(m.group(2).replace(',', '.')), 'text': '', 'source': 'vtt'}
             segs.append(cur)
-        elif cur is not None and line.strip() and not line.strip().isdigit():
+        elif cur is not None and line.strip() and not (line.strip().isdigit() and '-->' in after):   # a cue's number
             txt = re.sub(r'<[^>]+>', '', line.strip())
             if txt and not cur['text'].endswith(txt):
                 cur['text'] = (cur['text'] + ' ' + txt).strip()
-    out = []
-    for s in segs:   # auto-subs repeat the previous line: keep only new words
-        if s['text'] and (not out or s['text'] != out[-1]['text']):
-            out.append(s)
+    out, before = [], []
+    for s in segs:   # rolling auto-subs repeat the end of the line before: keep only new words
+        words = s['text'].split()
+        n = next((n for n in range(min(len(before), len(words)), 2, -1) if before[-n:] == words[:n]), len(words) if words == before else 0)
+        before = words or before
+        if words[n:]:
+            out.append({**s, 'text': ' '.join(words[n:])})
     return out
 
 def parse_jam_transcript(p):
@@ -540,8 +552,8 @@ def transcribe(path, info, fj, out_dir):
             return {'source': 'jam', 'segments': segs}
     src = osp.join(key_dir(fj['key']), 'src')   # never the tester's own folder (a file link)
     vtts = [osp.join(src, f) for f in os.listdir(src) if f.endswith('.vtt')] if osp.isdir(src) else []
-    if vtts:
-        return {'source': 'vtt', 'segments': parse_vtt(vtts[0])}
+    if vtts and (segs := parse_vtt(vtts[0])):   # an unreadable file: the speech server below
+        return {'source': 'vtt', 'segments': segs}
     if not info.get('audio'):
         return {'source': 'none', 'reason': 'silent audio track (no mic)' if info.get('silent') else 'no audio track', 'segments': []}
     c = CFG['stt']
@@ -864,7 +876,10 @@ def read(key, start=None, end=None, at=None, win=None, around_error=False, frame
     out = out or osp.join(kd, 'reads')
     os.makedirs(out, exist_ok=True)
     if fj['kind'] == 'image':
-        p = save_jpeg(imread(fj['file']), osp.join(out, f'{key}-image.jpg'), size)
+        img = imread(fj['file'])
+        if img is None:
+            return [f"{key}: image unreadable: {fj['file']}"]
+        p = save_jpeg(img, osp.join(out, f'{key}-image.jpg'), size)
         return [f'image {key}: {p}'] + [f"screen: {x['text']}" for x in vi.get('items', [])] + [f"unread image: {x['file']} (run vidy)" for x in vi.get('pending') or []]
     wins = error_windows(ixj, det, win) if around_error else [window(start, end, at, win, dur)]
     if around_error and not wins:
@@ -1000,12 +1015,12 @@ def v_index(link):
     log('media-index', {'key': key, 'fetcher': f['fetcher'], 'tokenCount': b['tokens'], 'sec': int(time.time() - t0)})
     if '--json' in sys.argv:
         print(json.dumps({'key': key, 'fetcher': f['fetcher'], 'index': b['index'], 'tokens': b['tokens'], 'chunks': b['chunks'], 'times': times, 'notes': notes}, ensure_ascii=False))
-        return 0
+        return int('failed' in times.values())
     print(f"index {key} ({f['fetcher']}): {b['chunks']} chunks, ~{b['tokens']} tokens, {b['index']} · " + ' · '.join(f'{k} {v}' for k, v in times.items()))
     print('\n'.join(notes + ['']))
     with open(b['index'], encoding='utf-8') as fh:
         print(fh.read())
-    return 0
+    return int('failed' in times.values())
 
 def v_write_vision(key):
     """CLI handler for `evidence write-vision <key> --file <items.json>`: persist read keyframes."""
@@ -1081,7 +1096,8 @@ def needs(key, name):
     old = load_json(osp.join(ix, f'{name}.json') if ix else '')
     if not fj or (old is not None and not old.get('degraded') and '--refresh' not in sys.argv):
         return False
-    if fj.get('kind') != 'video' or (fj.get('sidecars') or {}).get('transcript') or not CFG['stt'].get('baseUrl'):
+    given = (fj.get('sidecars') or {}).get('transcript')
+    if fj.get('kind') != 'video' or given and osp.isfile(given) and parse_jam_transcript(given) or not CFG['stt'].get('baseUrl'):
         return False
     src = osp.join(key_dir(key), 'src')
     if osp.isdir(src) and any(f.endswith('.vtt') for f in os.listdir(src)):

@@ -5,8 +5,10 @@
 # Pre-commit blocks only on kitbag.py lint problems (unreached files, budgets: trim first,
 # then kitbag.py budget raise, file cap, conventions). Logic: kitlib/bossy/bossy.py precommit. Exit 1 = blocked.
 root="$(git rev-parse --show-toplevel)"
-if command -v python >/dev/null 2>&1; then
-  exec python -X utf8 "$root/kitlib/bossy/bossy.py" precommit
-fi
+for p in python python3 py; do
+  if command -v "$p" >/dev/null 2>&1 && "$p" -c '' >/dev/null 2>&1; then   # a store stub is on PATH but does not run
+    exec "$p" -X utf8 "$root/kitlib/bossy/bossy.py" precommit
+  fi
+done
 echo "pre-commit: Python 3 is not installed, so the kit's graph / lint checks cannot run. Install Python 3, then commit again." >&2
 exit 1

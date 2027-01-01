@@ -1,7 +1,7 @@
 """kitlog (mask, log_file, who, write_log, read_log, ALL): write/read masked structured JSON lines without raising.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L12-41 patterns · L44-263 named · L266-287 mask, redact · L290-424 log lines"""
+Sections: L12-41 patterns · L44-263 named · L266-287 mask, redact · L290-426 log lines"""
 import functools, datetime, json, os, re, time
 import os.path as osp
 
@@ -324,9 +324,11 @@ def who(named=None):
     if not b and not w['agent'] and d and osp.isdir(bd):
         for name in os.listdir(bd):
             p = osp.join(bd, name)
-            if not name.endswith('.json') or time.time() - osp.getmtime(p) > 86400:
+            if not name.endswith('.json'):
                 continue
             try:
+                if time.time() - osp.getmtime(p) > 86400:
+                    continue
                 with open(p, encoding='utf-8-sig') as fh:
                     e = json.load(fh)
             except (OSError, ValueError):

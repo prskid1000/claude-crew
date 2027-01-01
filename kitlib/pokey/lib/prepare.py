@@ -1,7 +1,7 @@
 """pokey prepare: create a test-only run directory from a job (run.json, lead-notes.md skeleton, Left out); -RunDir: name it;
 -Wait: detached once per job text. Usage: verb `prepare` (pokey.py VERBS). Last line RUN <summary JSON: runDir, file, counts>.
 Exit codes: 0 ok · 1 crash · 2 usage · 4 WAITING (-Wait: run it again).
-Sections: L15-130 guide doc · L133-508 deploy rows · L511-548 wait"""
+Sections: L15-130 guide doc · L133-509 deploy rows · L512-551 wait"""
 import json, os, os.path as osp, re, shutil, subprocess, sys, time
 
 from _kit import cli, paths
@@ -323,13 +323,14 @@ def _prepare(job, job_file, job_base):
         if why:
             left.append({'id': tid, 'name': nm, 'reason': why, 'fix': left_out_fix(tid, why)})
             continue
-        if doc in by_doc:   # tasks sharing a doc = one item
-            by_doc[doc]['subtasks'].append(it['subtasks'][0])
+        share = (doc, it.get('target'), it.get('localEnv'))
+        if share in by_doc:   # tasks sharing a doc and its environment = one item
+            by_doc[share]['subtasks'].append(it['subtasks'][0])
             continue
         it['code'] = f'T{len(items) + 1}'
         _add_guide(it, f"{d}/guides/{it['code']}.md", tk, doc, g_spec)
         items.append(it)
-        by_doc[doc] = it
+        by_doc[share] = it
     # 5. run.json + lead-notes.md; title: 25 words at most
     rs = jb.get('runSettings') if isinstance(jb.get('runSettings'), dict) else {}
     run = {'name': str(jb.get('name') or ''), 'label': _run_label(items), 'started': paths.kit_stamp(),
@@ -521,7 +522,9 @@ def wait_prepare(job, base, seconds):
             old_dir = str(json.loads(re.sub(r'^RUN ', '', read_text(out_f) or '')).get('runDir') or '')
         except (ValueError, AttributeError):
             old_dir = ''
-        if time.time() - osp.getmtime(out_f) > 7200 or not (old_dir and osp.exists(osp.join(old_dir, 'run.json'))):   # param-ok: 2 h old = another run of the job
+        old = (read_json(osp.join(old_dir, 'run.json')) or {}).get('items') or [] if old_dir else []
+        done = bool(old) and all(any(osp.isfile(osp.join(old_dir, str(i.get('code')), n)) for n in ('finalize.json', 'held.json')) for i in old)   # no item open: choose again
+        if done or time.time() - osp.getmtime(out_f) > 7200 or not (old_dir and osp.exists(osp.join(old_dir, 'run.json'))):   # param-ok: 2 h old = another run of the job
             for f in (out_f, pid_f):   # an older run of the same job, or its folder gone: select again
                 if osp.exists(f):
                     os.remove(f)

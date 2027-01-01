@@ -17,7 +17,7 @@ tasks, QA Items, new [Bug]s -> bugfix wave), the person testing by hand (H1-H3).
 | `lib/*`, `video*.py` | used by the `pokey.py` / `lib/browser.py` verb that needs them |
 | `<kit>/skills/vidy/references/media.md` | step 4: task videos (`pokey.py evidence`) |
 | `<kit>/skills/checky/references/lead.md` | L0-L3, H0-H3: `checky` lead, the coordinator (a test-only run, Selection) |
-| `package.json` | L0: `npm install` in this folder (puppeteer-core) |
+| `<kit>/kitlib/pokey/package.json` | L0: `npm install` in `<kit>/kitlib/pokey` (puppeteer-core) |
 
 ## Tester / verifier steps (test environment only, never production)
 0. `kitbag.py note inject --role pokey`; [Bug] / task: `crafty.py prior` (FOUND: tracker scope); read each file (the guide,

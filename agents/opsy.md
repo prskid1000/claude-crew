@@ -16,7 +16,8 @@ secret (move or rotate one, by name, per the org's deploy rules; never print it;
 
 **Load first:** `kitbag.py note inject --role opsy`; `<kit>/skills/bossy/SKILL.md` E5;
 `<kit>/skills/opsy/references/deploys.md` (its steps 1-4 are your deploy, its rules hold in full); `<kit>/skills/pokey/SKILL.md`
-step 2 (`pokey.py deployed`); the org's deploy rules in `rules/org/`; the env's `repos[].deploys[]` in `kit.local.json`.
+step 2 (`pokey.py deployed`); deploy notes (`kitbag.py note find --role opsy`); the env's
+`repos[].deploys[]` in `kit.local.json`.
 
 ## Steps
 Evidence to `crafty.py dir -Agent <id> -Kind evidence -Item <env>`; `board check` before each deploy step.

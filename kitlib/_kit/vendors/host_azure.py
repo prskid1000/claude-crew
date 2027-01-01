@@ -1,7 +1,7 @@
 """azure: Azure DevOps Repos git host + Azure Pipelines CI (port of kitlib/_kit/vendors/host_azure.py; gitHostType / ci
 azure): REST 7.1, repo = org/project/repo, env AZURE_DEVOPS_EXT_PAT (basic); no auto merge (host.no_auto).
 Registers git-host/azure, ci/azure at import.
-Sections: L14-173 git-host · L176-256 ci
+Sections: L14-180 git-host · L183-263 ci
 Usage: import _kit.vendors.host_azure (no CLI). Exit codes: none (library)."""
 import json, re
 
@@ -49,9 +49,17 @@ def _pr(a, tail=''):
     return f"git/repositories/{{repo}}/pullrequests/{a.get('n')}{tail}"
 
 
+def _mr_labels(a, v):
+    n = host.fails()
+    for l in _list(a.get('labels')):
+        az(a.get('repo'), _pr(a, '/labels').replace('pullrequests', 'pullRequests'), 'POST', {'name': l})
+    return {'labels': _list(a.get('labels'))} if host.fails() == n else None   # refused: the caller writes the Tags line
+
+
 def _mr_list(a, v):
     st = {'opened': 'active', 'merged': 'completed', 'closed': 'abandoned'}.get(_s(a.get('state')), 'all')
     q = (f"searchCriteria.status={st}&$top={a.get('per_page') or 100}"
+         f"{('&$skip=' + str((int(a['page']) - 1) * int(a.get('per_page') or 100))) if int(a.get('page') or 1) > 1 else ''}"
          f"{('&searchCriteria.sourceRefName=refs/heads/' + enc(a['source_branch'])) if a.get('source_branch') else ''}"
          f"{('&searchCriteria.targetRefName=refs/heads/' + enc(a['target_branch'])) if a.get('target_branch') else ''}")
     out = []
@@ -156,8 +164,7 @@ adapters.register('git-host', 'azure', {
     'mr.create': lambda a, v: az_mr(az(a.get('repo'), 'git/repositories/{repo}/pullrequests', 'POST', {'sourceRefName': f"refs/heads/{a.get('source')}",
                                                                                                      'targetRefName': f"refs/heads/{a.get('target')}",
                                                                                                      'title': a.get('title'), 'description': a.get('body')})),
-    'mr.labels': lambda a, v: ([az(a.get('repo'), _pr(a, '/labels').replace('pullrequests', 'pullRequests'), 'POST', {'name': l}) for l in _list(a.get('labels'))],
-                               {'labels': _list(a.get('labels'))})[1],
+    'mr.labels': _mr_labels,
     'mr.note': lambda a, v: {'note': (az(a.get('repo'), _pr(a, '/threads').replace('pullrequests', 'pullRequests'), 'POST',
                                          {'comments': [{'parentCommentId': 0, 'content': a.get('body'), 'commentType': 1}], 'status': 'active'}) or {}).get('id')},
     'mr.merge': _merge,

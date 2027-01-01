@@ -1,9 +1,9 @@
 """github: GitHub / GitHub Enterprise (port of kitlib/_kit/vendors/host_github.py) as git host (gh), CI (Actions, check runs,
 commit statuses) and tracker (issues; status = a <tracker.statusLabelPrefix><name> label, closed = a closed issue).
 Registers git-host/github, ci/github, tracker/github at import (host.vendor, tracker.init load it).
-Sections: L16-49 gh · L52-280 tracker · L283-415 git-host · L418-506 ci
+Sections: L16-49 gh · L52-285 tracker · L288-430 git-host · L433-521 ci
 Usage: import _kit.vendors.host_github (no CLI). Exit codes: none (library)."""
-import html, os, re
+import html, os, re, sys
 
 from .. import adapters, host, tracker
 from ..clock import MIN, parse
@@ -151,9 +151,14 @@ def _create(a, v):
     else:
         return None
     if a.get('parent'):   # task-list line = subtask
-        pn = re.sub(r'^.*#', '', _s(a['parent']))
-        b = _s((tracker.tr_json(gh_cli(['issue', 'view', pn, '-R', r, '--json', 'body'])) or {}).get('body')).rstrip()
-        tr_body(['issue', 'edit', pn, '-R', r], b + f'\n- [ ] #{num}')
+        m = re.match(r'^(?P<r>[^#]+)#\d+$', _s(a['parent']))
+        pn, pr = re.sub(r'^.*#', '', _s(a['parent'])), m['r'] if m else r   # a parent in another project: its project
+        ref = f'#{num}' if pr == r else f'{r}#{num}'
+        got = tracker.tr_json(gh_cli(['issue', 'view', pn, '-R', pr, '--json', 'body']))
+        if got is None and not tracker.DRY:   # an edit now would replace the parent's text by one line
+            print(f'WARNING: tracker (github): {ref} created; parent {pr}#{pn} was not read: add its task-list line by hand', file=sys.stderr)
+        else:
+            tr_body(['issue', 'edit', pn, '-R', pr], _s((got or {}).get('body')).rstrip() + f'\n- [ ] {ref}')
     u = re.search(r'(https://\S+/issues/\d+)', out)
     return {'id': str(num), 'url': u.group(1) if u else tracker.url(f'{r}#{num}')}
 
@@ -286,6 +291,12 @@ def gh_pr(a):
     return host.gh_mr(gh_api(f"repos/{a.get('repo')}/pulls/{a.get('n')}"))
 
 
+def _mr_labels(a, v):
+    n = host.fails()
+    gh_api(f"repos/{a.get('repo')}/issues/{a.get('n')}/labels", 'POST', {'labels': _list(a.get('labels'))}, json_=True)
+    return {'labels': _list(a.get('labels'))} if host.fails() == n else None   # refused: the caller writes the Tags line
+
+
 def _mr_list(a, v):
     stt = {'opened': 'open', 'merged': 'closed', 'closed': 'closed'}.get(_s(a.get('state')), 'all')
     if a.get('search'):
@@ -299,6 +310,10 @@ def _mr_list(a, v):
     else:
         sb = _s(a.get('source_branch'))
         base = f"repos/{a.get('repo')}/pulls?state={stt}&per_page={a.get('per_page') or 100}{('&base=' + enc(a['target_branch'])) if a.get('target_branch') else ''}"
+        if a.get('order_by') == 'updated_at':
+            base += '&sort=updated&direction=desc'
+        if int(a.get('page') or 1) > 1:
+            base += f"&page={a['page']}"
         own = f"{_s(a.get('repo')).split('/')[0]}:{sb}" if sb and ':' not in sb else sb   # head=<owner>:<branch>: the server filters past page 1
         prs = host.mr_rows(gh_api(base + (f'&head={enc(own)}' if own else '')))
         if not prs and own != sb:   # a fork's PR (head owner = the fork): the unfiltered page, filtered below
@@ -400,7 +415,7 @@ adapters.register('git-host', 'github', {
     'mr.changes': lambda a, v: host.changed(host.files(host.mr_rows(gh_api(f"repos/{a.get('repo')}/pulls/{a.get('n')}/files?per_page=100")))),
     'mr.create': lambda a, v: host.gh_mr(gh_api(f"repos/{a.get('repo')}/pulls", 'POST', {'head': a.get('source'), 'base': a.get('target'), 'title': a.get('title'), 'body': a.get('body')}, json_=True)),
     'mr.update': lambda a, v: host.gh_mr(gh_api(f"repos/{a.get('repo')}/pulls/{a.get('n')}", 'PATCH', {'title': a.get('title'), 'body': a.get('body')}, json_=True)),
-    'mr.labels': lambda a, v: (gh_api(f"repos/{a.get('repo')}/issues/{a.get('n')}/labels", 'POST', {'labels': _list(a.get('labels'))}, json_=True), {'labels': _list(a.get('labels'))})[1],
+    'mr.labels': _mr_labels,
     'mr.note': lambda a, v: {'note': (gh_api(f"repos/{a.get('repo')}/issues/{a.get('n')}/comments", 'POST', {'body': a.get('body')}, json_=True) or {}).get('id')},
     'mr.merge': _mr_merge,
     'mr.unauto': _unauto,

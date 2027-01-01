@@ -1,6 +1,6 @@
 """pokey ui on a leased Android phone (uiautomator + adb; ANDROID_SERIAL) (lib/ui_android.py; the laneApk deploy kind: lib/deployed.py).
 Usage: pokey.lib.ui calls run(action, [arg, arg2, arg3, arg4], emit). Exit codes: run's return (0 ok · 1 NOT FOUND / TIMEOUT / failed · 2 usage).
-Sections: L15-170 device · L173-253 mic"""
+Sections: L15-173 device · L176-256 mic"""
 import glob, os, re, shlex, sys, tempfile, time
 import os.path as osp
 import xml.etree.ElementTree as ET
@@ -21,13 +21,16 @@ def adb_path():
     return osp.join(sdk, 'platform-tools', 'adb.exe' if os.name == 'nt' else 'adb')
 
 
-def adb(*args, timeout=120):
-    return run_exe(adb_path(), [str(x) for x in args], timeout=timeout)
+def adb(*args, timeout=120, stdin=None):
+    return run_exe(adb_path(), [str(x) for x in args], timeout=timeout, stdin=stdin)
 
 
 def act(*args):
     """One phone action: adb shell <args>, raising when adb or the phone's command fails (am start: exit 0 with an Error line)."""
-    r = adb('shell', *args)
+    if args[:2] == ('input', 'text'):   # a password: on the shell's input, never on a command line
+        r = adb('shell', stdin=f"input text {args[2]}\nexit $?\n")
+    else:
+        r = adb('shell', *args)
     bad = re.search(r'(?m)^(Error|Exception|java\.\S+Exception)\b.*', f'{r.out}\n{r.err}')
     if r.code or bad:
         raise RuntimeError(f"phone {tag()}: {args[0]} {args[1]} failed: {bad.group(0) if bad else (r.err or r.out).strip()[-200:] or f'exit {r.code}'}")

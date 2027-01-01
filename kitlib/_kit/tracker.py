@@ -7,8 +7,8 @@ crafty.lib.process_gates once area crafty ports it; until then a neutral default
 Vendors init() loads: kitlib/_kit/vendors/tracker_local.py (command, none; always), kitlib/_kit/vendors/tracker_clickup.py,
 kitlib/_kit/vendors/tracker_jira.py (jira, jira-server), kitlib/_kit/vendors/tracker_azure.py, kitlib/_kit/vendors/tracker_linear.py,
 kitlib/_kit/vendors/tracker_youtrack.py (the last four share kitlib/_kit/vendors/tracker_rest.py), github / gitlab: host_<kind>.py
-Sections: L35-84 hooks · L87-177 setup · L180-438 helpers · L441-654 reads · L657-1465 writes · L1468-1578 prior ·
-  L1581-1590 moved
+Sections: L35-84 hooks · L87-177 setup · L180-447 helpers · L450-663 reads · L666-1486 writes · L1489-1599 prior ·
+  L1602-1611 moved
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import collections, contextlib, difflib, html, importlib, json, os, re, sys, time, uuid
 import os.path as osp
@@ -251,7 +251,7 @@ def tr_json(out):
     if not ix:
         return None
     try:
-        return json.loads(out[min(ix):])
+        return json.JSONDecoder().raw_decode(out[min(ix):])[0]   # a notice line after the answer is no part of it
     except ValueError:
         return None
 
@@ -318,7 +318,16 @@ def tr_part_of(a):
 
 def tr_note(a):
     if a.get('text'):
-        return add_comment(a['id'], f"{a['text']} (attached: {a.get('leaf')})")
+        try:
+            return add_comment(a['id'], f"{a['text']} (attached: {a.get('leaf')})")
+        except Exception as ex:   # the file is up: a refused comment is not a refused attachment
+            print(f"WARNING: tracker: {a.get('leaf')} is attached to {a['id']}, its comment was not added: {ex}", file=sys.stderr)
+
+
+def cut(cap, more):
+    """A task list that stopped at its cap says so: never taken as complete."""
+    if more:
+        print(f'WARNING: tracker list: cut at {cap} tasks, there may be more', file=sys.stderr)
 
 
 def tr_ref(i):
@@ -850,13 +859,14 @@ def _given_up(f, e):
 def _comment_there(i, text, at=None):
     """The task already has this comment, written since it was queued at `at` (no date: it counts) (its letters and digits: trackers rewrite the markup): the call that queued it, or a cut replay, had sent it.
     A read that fails raises: unknown is not "not there"."""
-    from .markdown import letters
+    from .markdown import letters, md_to_plain
     clear_memo(i)
-    want, cs = letters(tr_text(text)), get_comments(i, strict=True)
+    forms = lambda t: (letters(t), letters(md_to_plain(t)))   # a link whose text is its address is posted as the address
+    want, cs = forms(tr_text(text)), get_comments(i, strict=True)
     age = minutes_since(at) if at else None
     utc = lambda d: f'{d}Z' if re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d', str(d or '')) else d   # tr_date: UTC without a zone
     since = lambda c: age is None or (a := minutes_since(utc(c.get('date')))) is None or a <= age + 5   # param-ok: clock slack
-    return bool(want) and any(letters(str(c.get('text') or '')) == want and since(c) for c in cs if isinstance(c, dict))
+    return bool(want[0]) and any(set(forms(str(c.get('text') or ''))) & set(want) and since(c) for c in cs if isinstance(c, dict))
 
 
 def _set_status_raw(i, status, scope=''):
@@ -996,7 +1006,7 @@ def _set_kit_comment(task_id, kind, body):
                 raise
             write_log('calls', 'comment-index-stale', {'task': task_id, 'kind': kind, 'error': str(e)})
     cs = get_comments(task_id, strict=True) if tr_can('comments') else []
-    olds = [c for c in cs if c.get('id') and (re.search(r'(?i)\\?\[kit:' + re.escape(kind) + r'\\?\]\s*$', str(c.get('text') or '')) or (last and comment_sig(c.get('text')) == last))]
+    olds = [c for c in cs if c.get('id') and (re.search(r'(?i)\\?\[kit:' + re.escape(kind) + r'\\?\]\s*$', str(c.get('text') or '')) or (not known and comment_sig(c.get('text')) == (last or sig)))]   # no kept id: a run that died after the post
     old = olds[-1] if olds else None
     if old and edit:
         clear_memo(task_id)
@@ -1219,6 +1229,10 @@ def set_desc_section(desc, name, body, after=''):
     j = d.find(e, i) if i >= 0 else -1
     if i >= 0 and j > i:
         return d[:i] + block + d[j + len(e):]
+    if s in d or e in d:   # one mark was deleted by hand: where the old section ends is not known
+        print(f'WARNING: tracker: kit section {name}: one of its two marks is missing; the new section is added, remove the old text by hand',
+              file=sys.stderr)
+        d = d.replace(s, '').replace(e, '')
     ae = f'<!-- /kit:{after} -->'
     k = d.find(ae) if after else -1
     if k >= 0:
@@ -1336,9 +1350,11 @@ def move_task(task_id, parent='', list_id='', top=False):
         raise ValueError('tracker move: -Parent or -NoParent, not both')
     clear_memo(task_id)
     try:
-        t0 = get_task(task_id) or {}
-    except Exception:
-        t0 = {}
+        t0, why = get_task(task_id) or {}, ''
+    except Exception as ex:
+        t0, why = {}, f': {ex}'
+    if not (t0.get('name') or DRY):   # the old parent would be unknown: its table and this task's parent line stay old
+        raise RuntimeError(f'tracker move: {task_id} cannot be read, nothing moved{why}')
     old = str(t0.get('parent') or '')
     mv = tr_a('move', {'id': task_id, 'parent': parent, 'list': list_id, 'top': bool(top)})
     clear_memo(task_id)
@@ -1445,11 +1461,16 @@ def attach_or_link(task_id, path, text='', kind='comment', link='', native=True,
         return {'how': 'text', 'why': dwhy,
                 'out': add_comment(task_id, f"{say}\n\nThe report file could not be linked (the Drive upload failed): {link or 'kept with the run'}", kind)}
     if native and tr_can('attach'):
+        one = kind == 'qa-result'   # one result comment per task: edited, never one more per result
         try:
-            return {'how': 'attached', 'out': add_attachment(task_id, path, text), 'why': ''}
+            out = add_attachment(task_id, path, '' if one else text)
         except Exception as e:
             m = tr_short(str(e))
             why = 'tracker storage full or file too large' if re.search(_FULL_RX, m) else 'the tracker refused the attachment'
+        else:
+            if one:
+                out = set_comment(task_id, kind, f'{text} (attached: {leaf})'.strip())
+            return {'how': 'attached', 'out': out, 'why': ''}
     url, dwhy = _drive_link(task_id, path, kind, key)   # key: one upload shared by every task that posts the same file
     if not native and not url:   # docs.codeSink drive: a config gap, not an attach failure
         raise RuntimeError(f'tracker attach: {leaf} not on Drive: {dwhy}')

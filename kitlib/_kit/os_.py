@@ -2,8 +2,8 @@
 dir links, node_modules, tools, prose, detached starts, auth. Processes by pid: proc.py (pid_start, pid_alive, kill_tree, holder).
 Process rows keep the old keys (Id, ParentId, Name, CommandLine, Path, WorkingSet, Created, Private, Cpu) so callers read
 the same names. Each def names its old function.
-Sections: L20-115 files · L118-199 watch · L202-369 processes · L372-437 spend · L440-596 links · L599-673 tools · L676-717 env ·
-  L720-787 flagged
+Sections: L20-115 files · L118-199 watch · L202-375 processes · L378-443 spend · L446-602 links · L605-679 tools · L682-723 env ·
+  L726-795 flagged
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, datetime, json, os, re, subprocess, sys, time   # base64, hashlib, shutil, uuid: where used, the hooks load this file
 import os.path as osp
@@ -348,14 +348,20 @@ def tree_gb(root, snap=None):
 
 
 def tcp_rows():
-    """Parse Windows IPv4+IPv6 TCP connections from `netstat -ano` -> [{LocalPort, RemoteAddress, RemotePort, State, OwningProcess}]."""
-    out = []
-    for l in run_exe('netstat', ['-ano'], 30).out.splitlines():
-        f = l.strip().split()
-        if len(f) == 5 and f[0] == 'TCP' and f[4].isdigit() and (m := re.fullmatch(r'\[?(.*?)\]?:(\d+)', f[2])):
-            out.append({'LocalPort': int(re.sub(r'^.*:', '', f[1])), 'RemoteAddress': m.group(1), 'RemotePort': int(m.group(2)),
-                        'State': f[3], 'OwningProcess': int(f[4])})
-    return out
+    """TCP connections by psutil (netstat's state words are translated, Mac has none) -> [{LocalPort, RemoteAddress, RemotePort,
+    State ('LISTENING', 'ESTABLISHED', ...), OwningProcess}]."""
+    import socket
+    import psutil
+    try:
+        cons = [(c, c.pid) for c in psutil.net_connections(kind='tcp')]
+    except psutil.AccessDenied:   # macOS without root: the processes this user may read
+        cons = []
+        for p in psutil.process_iter():
+            with contextlib.suppress(psutil.Error):
+                cons += [(c, p.pid) for c in p.net_connections(kind='tcp')]
+    return [{'LocalPort': c.laddr.port, 'RemoteAddress': c.raddr.ip if c.raddr else ('::' if c.family == socket.AF_INET6 else '0.0.0.0'),
+             'RemotePort': c.raddr.port if c.raddr else 0, 'State': 'LISTENING' if c.status == psutil.CONN_LISTEN else str(c.status),
+             'OwningProcess': int(pid or 0)} for c, pid in cons if c.laddr]
 
 
 def stop_process(pid):
@@ -737,7 +743,9 @@ def link_files(src, to, release=False, move=False):
                 mp[rel] = h
                 if not osp.exists(s):
                     os.makedirs(store, exist_ok=True)
-                    (shutil.move if move else shutil.copyfile)(f, s)
+                    part = f'{s}.{os.getpid()}.tmp'   # a killed build never leaves a cut file under the final name
+                    (shutil.move if move else shutil.copyfile)(f, part)
+                    os.replace(part, s)
             try:
                 os.link(s, dst)
             except OSError:

@@ -45,8 +45,8 @@ an answer; decision and ENV-FIX notes append below.
   JSON are extra.
 - H3. Apply the result rule (SKILL.md) with a comment per result (check ids, what you saw, evidence). Through `crafty.py
   tracker`, set `status <task> closed|failedTesting`. A defect with no subtask: in the same feature, `scope -Task <task> -Add
-  'QA<n> (QA findings): <screen> · steps · saw · evidence'`; otherwise `bug -Key qa-<defect> -Name "<screen>"` (no -Task /
-  -Parent) and put its URL on the task.
+  'QA<n> (QA findings): <screen> · steps · saw · evidence'`; otherwise `bug -Key qa-<defect> -Name "<screen>" -File <md: steps, saw,
+  evidence>` (no -Task / -Parent) and put its URL on the task.
 
 ## Note audit (checky verify, testy.js)
 - PASS_WITH_NOTE holds only for the four classes in pokey SKILL.md step 5: (a) guide text outdated by later intended work,

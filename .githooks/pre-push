@@ -4,8 +4,10 @@
 # receipt areas have no green kitlib/tests/kit_tests.py run of that tree; the agent runs them (no full suite here, owner 2026-11-19). Logic: kitlib/bossy/bossy.py prepush (python). Exit 1 = blocked.
 # The kit is this hook's own checkout.
 root="$(cd "$(dirname "$0")/.." && pwd)"
-if command -v python >/dev/null 2>&1; then
-  exec python -X utf8 "$root/kitlib/bossy/bossy.py" prepush "$@"
-fi
+for p in python python3 py; do
+  if command -v "$p" >/dev/null 2>&1 && "$p" -c '' >/dev/null 2>&1; then   # a store stub is on PATH but does not run
+    exec "$p" -X utf8 "$root/kitlib/bossy/bossy.py" prepush "$@"
+  fi
+done
 echo "pre-push: Python 3 is not installed, so the kit's org-term / local-file checks cannot run. Install Python 3, then push again." >&2
 exit 1

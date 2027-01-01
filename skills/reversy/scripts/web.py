@@ -3,8 +3,8 @@ Usage: python -X utf8 <kit>/skills/reversy/scripts/reversy.py web <file|folder> 
 Engines: @babel/parser with error recovery (node, installed into the tools folder on first need; regex fallback), our asar
   reader, our wasm name reader (show: wasm2wat). --source: score local source files against the source map (digest 100 · path 70 ·
   exact name 60 · suffix 40 · basename 20; under 20 dropped). Exit codes: as reversy.py.
-Sections: L20-25 args · L27-112 ast · L114-171 collect · L173-245 sourcemaps · L247-271 electron · L273-348 wasm-har ·
-  L350-416 run · L418-443 show
+Sections: L20-25 args · L27-115 ast · L117-179 collect · L181-253 sourcemaps · L255-279 electron · L281-356 wasm-har ·
+  L358-424 run · L426-451 show
 """
 import base64
 import hashlib
@@ -109,6 +109,9 @@ def ast_pass(files, cache, lims):
     rows = [json.loads(l) for l in txt.splitlines() if l.startswith('{')]
     if cut or len(rows) < len(files):
         lims.append(f'AST pass read {len(rows)} of {len(files)} files (exit {code})')
+    bad = [osp.basename(r['file']) for r in rows if r.get('fatal')]
+    if bad:
+        lims.append(f'{len(bad)} files the parser could not read: ' + ', '.join(bad[:5]))
     return rows
 
 # ---- collect: the files of a target (folder walk, asar extraction), capped
@@ -119,11 +122,11 @@ def asar_extract(path, dest):
     budget, total = max(256 << 20, 5 * len(b)), [0]   # bytes written: one offset listed 20k times cannot fill the disk
     jlen, = struct.unpack_from('<I', b, 12)
     header = json.loads(b[16:16 + jlen].decode('utf-8'))
-    base, seen, n, refused = 8 + hsize, set(), 0, []
+    base, seen, n, refused, left = 8 + hsize, set(), 0, [], 0
     os.makedirs(dest, exist_ok=True)
 
     def walk(node, prefix):
-        nonlocal n
+        nonlocal n, left
         for name, e in node.get('files', {}).items():
             rel = lib.safe_name(f'{prefix}/{name}' if prefix else name)
             if not rel:
@@ -131,7 +134,10 @@ def asar_extract(path, dest):
                 continue
             if 'files' in e:
                 walk(e, rel)
-            elif not e.get('unpacked') and 'offset' in e and n < 20000 and total[0] < budget:
+            elif not e.get('unpacked') and 'offset' in e:
+                if n >= 20000 or total[0] >= budget:
+                    left += 1
+                    continue
                 off, size = base + int(e['offset']), max(0, int(e.get('size', 0)))
                 if off < base or off + size > len(b):
                     refused.append(name)
@@ -140,9 +146,9 @@ def asar_extract(path, dest):
                     total[0] += size
                     n += 1
     walk(header, '')
-    return n, refused
+    return n, refused, left
 
-def collect(path, cache, out):
+def collect(path, cache, out, lims):
     files, exes, others = [], [], []
     roots = [path]
 
@@ -150,6 +156,8 @@ def collect(path, cache, out):
         d, got = lib.made(osp.join(cache, name), lambda d: (True, asar_extract(p, d)))
         if got:
             out.add(f'asar {osp.basename(p)}: {got[0]} files extracted to {d}' + (f' · refused {got[1][:5]}' if got[1] else ''))
+            if got[2]:
+                lims.append(f'asar {osp.basename(p)}: {got[2]} files not extracted (20000-file or size limit)')
         return d
     if osp.isfile(path) and path.endswith('.asar'):
         roots = [unpack(path, 'asar')]
@@ -162,7 +170,7 @@ def collect(path, cache, out):
             for f in fs:
                 p = osp.join(d, f)
                 if f.endswith('.asar'):
-                    for have, more in zip((files, exes, others), collect(unpack(p, 'asar-' + hashlib.sha256(p.encode()).hexdigest()[:8]), cache, out)):
+                    for have, more in zip((files, exes, others), collect(unpack(p, 'asar-' + hashlib.sha256(p.encode()).hexdigest()[:8]), cache, out, lims)):
                         have += more
                 elif f.endswith(JS_EXT):
                     files.append(p)
@@ -353,9 +361,9 @@ def run(a, out):
     lib.set_last(subj, 'web')
     cache = lib.cache_dir(subj['sha256'])
     out.add(f'reversy web: {subj["name"]} · {"folder" if subj["dir"] else lib.fmt_size(subj["size"])} · sha256 {subj["sha256"][:16]}')
-    found, exes, others = collect(a.path, cache, out)
-    files = [f for f in found if os.path.getsize(f) <= 32 << 20][:3000]
     lims, recs = [], []
+    found, exes, others = collect(a.path, cache, out, lims)
+    files = [f for f in found if os.path.getsize(f) <= 32 << 20][:3000]
     if len(files) < len(found):
         lims.append(f'{len(found) - len(files)} of {len(found)} JS files not read (over 32 MiB, or past the first 3000)')
     rows = ast_pass(files, cache, lims)

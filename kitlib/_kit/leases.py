@@ -1,7 +1,7 @@
 """Leases, holders, pauses, beats (config idle). Gate, GPU and lock state: gate.py; status
 rows: status.py; params: params.py; markdown: markdown.py; decisions: decisions.py; net + exe: net.py; OS: os_.py; time: clock.py; value text: fmt.py.
 holder = {agent, session, pid, pidStart, holderPid, holderStart}. Each def names its old function.
-Sections: L22-25 time · L28-75 holders · L78-437 leases
+Sections: L22-25 time · L28-75 holders · L78-440 leases
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, datetime, json, os, re, sys, time
 import os.path as osp
@@ -158,7 +158,7 @@ def live(l):
     if re.fullmatch(r'main|coordinator', a):
         s = read_json(paths.kit_path('supervise-state')) or {}
         ca = _dt(s.get('coordAt')) if isinstance(s, dict) else None
-        if ca and _minutes(now, ca) < max(bm, beat_minutes() + 5):
+        if ca and _minutes(now, ca) < max(bm, beat_minutes() + 5, 130):   # the coordinator signs every 120 min only
             return True   # its heartbeat's mark (the file's mtime is the server's sweep too)
         if holder_alive(live_cached('coordinator-wait', lambda: read_json(osp.join(paths.kit_path('wake'), '.wait-coordinator.lock.json')))):
             return True   # between two heartbeats: the session whose `bossy.py wake wait` ran last lives
@@ -376,16 +376,19 @@ def write_lease_log(event, kind, name, lease=None, reason=''):
     f = {'kind': kind, 'name': name, 'branch': str(lease.get('branch') or ''), 'agent': str(lease.get('agent') or ''),
          'session': str(lease.get('session') or ''), 'holder': str(lease.get('holder') or ''), 'run': str(lease.get('run') or ''),
          'since': iso(lease.get('at') or lease.get('since')), 'seen': iso(lease.get('seen')), 'reason': reason, 'by': by}
-    write_log('leases', event, {k: v for k, v in f.items() if v})
+    row, wrote = {k: v for k, v in f.items() if v}, False
     try:
-        lf = log_file('leases')
-        if osp.getsize(lf) > LEASE_LOG_MAX:
-            with locked(lf):
+        lf = log_file('leases', create=True)
+        with locked(lf):   # the append too: a line written while the file is cut was lost
+            write_log('leases', event, row)
+            wrote = True
+            if osp.getsize(lf) > LEASE_LOG_MAX:
                 with open(lf, encoding='utf-8') as fh:
                     ls = fh.read().splitlines()
                 write_atomic(lf, '\n'.join(ls[len(ls) - int(len(ls) / 2):]) + '\n')
     except Exception:
-        pass
+        if not wrote:
+            write_log('leases', event, row)
 
 
 @contextlib.contextmanager

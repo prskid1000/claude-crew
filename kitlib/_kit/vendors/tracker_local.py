@@ -3,7 +3,7 @@
 Usage: imported by _kit.tracker (registers itself). Exit codes: none (library).
 
 Sections: L19-21 _commands · L24-26 _cmd_caps · L29-37 _cmd · L43-44 _url · L47-52 _view · L55-57 _set · L60-73 _create ·
-  L76-79 _edit_comment · L82-84 _labels · L87-93 _move · L96-98 _list"""
+  L76-81 _edit_comment · L84-86 _labels · L89-95 _move · L98-100 _list"""
 import json, os, re
 import os.path as osp
 
@@ -74,9 +74,11 @@ def _create(a, v=''):
 
 
 def _edit_comment(o, a):
-    for c in o.get('comments') or []:
-        if c.get('id') == a['comment']:
-            c['text'] = a['text']
+    hit = [c for c in o.get('comments') or [] if c.get('id') == a['comment']]
+    if not hit:
+        raise RuntimeError(f"tracker (none) comment-edit: no comment {a['comment']} on {a['id']}")   # the caller writes a new one
+    for c in hit:
+        c['text'] = a['text']
 
 
 def _labels(o, a):
