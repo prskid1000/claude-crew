@@ -731,3 +731,10 @@ def test_a_new_round_starts_without_the_old_pictures(tmp_path, monkeypatch):
     assert not (d / 'shots').exists() and [p.read_text(encoding='utf-8') for p in d.glob('round*/shots/*.png')] == ['old']
     lost = _gather(str(d), str(tmp_path), 'A', {'checks': [{'id': 'C1', 'evidence': ['A-C1_01_x.png']}]}, True, 'results.json')[2]
     assert [n for _, n in lost] == ['A-C1_01_x.png']   # cited by the new round, not taken from the old one
+
+
+@pytest.mark.parametrize('result', ['PASS', 'FAIL'])
+def test_a_task_put_on_hold_since_the_test_keeps_its_status(pub, result):
+    pub.status['S1'] = 'onHold'
+    r = pub.publish(_run('r1', A=['S1']), 'A', [_row('C1', 'S1', result)])['subtasks'][0]
+    assert pub.status == {'S1': 'onHold'} and 'moved to onHold' in r['keptOpen'] and pub.texts['S1'], r

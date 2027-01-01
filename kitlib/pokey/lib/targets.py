@@ -1,7 +1,7 @@
 """pokey targets: QA lanes, targets.local.json, local-env lane targets, user recipes and templates, and login pairs.
 Usage: import from pokey.lib modules (no CLI). Exit codes: none (library).
-Sections: L14-32 lanes · L35-139 targets file · L142-262 lane targets · L265-316 recipes ·
-  L319-372 login pairs (parity.json login)"""
+Sections: L14-32 lanes · L35-140 targets file · L143-263 lane targets · L266-317 recipes ·
+  L320-373 login pairs (parity.json login)"""
 import copy, fnmatch, json, os, os.path as osp, re, secrets
 from urllib.parse import urlsplit
 
@@ -101,6 +101,7 @@ def browser_net(t, targets):
     prod -= test | own | {''}   # one address for both: a test env uses it today
     domains, block = set(), set()
     for h in prod | near:
+        h = re.sub(r'\{\w+\}', '*', h)   # {tenant}: any
         d = '.'.join(h.split('.')[-3 if re.search(r'\.(com?|org|net|gov|ac)\.\w\w$', h) else -2:])   # the registered domain, however deep the host
         if re.fullmatch(r'[\d.]+', h) or any(h.endswith('.' + x) for x in HOSTING):
             block.add(h)

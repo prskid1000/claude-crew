@@ -7,8 +7,8 @@ webkit (lib/engine_playwright.py; the last two only where no production host is 
   b.save_net(s, f) (s.net['failed']; console errors: s.net['console'], kitCaused = the kit's own); stop = b.record(s, 'x.mp4'); stop(); b.matrix(s, fn); s.done(); waits <= 20 s, no sleeps
 CLI (supervise, bossy release): python -X utf8 <kit>/kitlib/pokey/lib/browser.py sweep [<agent>] -> the count of tabs closed ·
 kill <port> -> a login's browser closed. Exit codes: 0 ok · 1 crash · 2 usage.
-Sections: L24-59 config · L62-262 login · L265-360 browsers · L363-571 tabs · L574-709 session · L712-843 actions ·
-  L846-860 ui checks · L863-981 evidence · L984-1001 cli"""
+Sections: L24-59 config · L62-262 login · L265-360 browsers · L363-577 tabs · L580-715 session · L718-849 actions ·
+  L852-866 ui checks · L869-990 evidence · L993-1010 cli"""
 import atexit, base64, contextlib, datetime as dt, json, os, os.path as osp, re, shutil, subprocess, sys, threading, time, weakref
 
 SKILLS = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
@@ -486,7 +486,13 @@ def open_tab(browser, key, agent=None, wait_ms=TAB_WAIT_MS, ctx=None, own_window
     def take():
         if sweep(browser, key)['live'] >= MAX_TABS:
             return None
-        p, f = own_window_page(browser, ctx) if own_window else ctx.new_page(), _tabs_file(key)
+        new = lambda: own_window_page(browser, ctx) if own_window else ctx.new_page()
+        try:
+            p = new()
+        except Exception:   # a new tab can die at its start: once more
+            time.sleep(1)
+            p = new()
+        f = _tabs_file(key)
         reg = _read_json(f, {}) or {}
         reg[tab_id(p)] = {'agent': agent, 'pid': os.getpid(), 'at': int(time.time() * 1000)}
         reg['_key'] = key
@@ -626,7 +632,7 @@ def session(target=None, tenant=None, as_=None, path=None):
     t0 = ptg.resolve_target(cfg()['targets'], tn) or target_of(tn)
     as_ = as_ or default_user(t0, tn)
     tenant = tenant_of(t0, as_, tenant)
-    t = {**t0, 'web': fill(t0.get('web') or '', '', '', tenant), 'webLogin': wl.web_login_of(t0, as_)}
+    t = {**t0, 'web': fill(t0.get('web') or '', '', '', tenant), 'api': fill(t0.get('api') or '', '', '', tenant), 'webLogin': wl.web_login_of(t0, as_)}
     bo = browser_opts(t0)
     eng = os.environ.get('KIT_BROWSER_ENGINE') or bo['engine']
     rules = ptg.browser_net(t, {**cfg()['targets'], tn: t})   # before any browser: no rules, no session
@@ -954,6 +960,9 @@ def record(s, file):
         end = time.time()   # the screencast sends a frame per change: the last one stood until now
         _quiet_call(cdp.send, 'Page.stopScreencast')
         _quiet_call(cdp.detach)
+        if not frames:
+            shutil.rmtree(d, ignore_errors=True)
+            raise RuntimeError(f'record: no picture came, no video made: {file}')
         if frames:
             lst = osp.join(d, 'frames.txt')
             with open(lst, 'w', encoding='utf-8') as h:
