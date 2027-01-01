@@ -442,7 +442,8 @@ def test_rescued_work_someone_took_up_again_is_no_orphan(kit_env, tmp_path, monk
 @pytest.mark.real
 def test_work_in_other_hands_is_no_orphan(kit_env, tmp_path, monkeypatch, origin_clone):
     """A finished agent's branch leaves the flags once a live agent's branch has its commits (one solved by hand too), its tip was handed over to a live
-    agent, or a process of its agent lives; back on a new commit, a dirty file or the taker's end. All on main, changed there: WATCH."""
+    agent, or a process of its agent lives; back on a new or amended commit, a dirty file, more in its checkpoint copy or the taker's end. All on main,
+    changed there: WATCH."""
     from bossy.lib import supervise_report
     _, kc = origin_clone(seed=True)
     monkeypatch.setattr(orphans.paths, 'KIT_DIR', str(kc))
@@ -477,10 +478,25 @@ def test_work_in_other_hands_is_no_orphan(kit_env, tmp_path, monkeypatch, origin
         assert len(flag(taker)) == n, (kind, text)
     say('handoff', f'ready: kit/done head {tip}')
     assert flag({**taker, 'status': 'left'}) == ['ACT'] and flag({**taker, 'agent': 'coordinator', 'type': 'coordinator'}) == ['ACT']
+    wip = git(kc, 'commit-tree', 'origin/main^{tree}', '-p', tip, '-m', 'wip').stdout.strip()
+
+    def copied(on):   # the checkpoint copy holds work the branch does not
+        git(kc, 'update-ref', *(['refs/remotes/origin/wip/kit/done', wip] if on else ['-d', 'refs/remotes/origin/wip/kit/done']))
+        return flag(taker)
+    assert copied(True) == ['ACT'] and copied(False) == []
     os.remove(box)
+    git(join, 'reset', '-q', '--hard', tip)   # goes on from its tip, no commit of its own yet
+    assert flag(taker) == []
+    git(join, 'reset', '-q', '--hard', 'origin/main')
     commit(join, 'mine, joined by hand', 'fix: one', '2026-01-01T09:00:00Z')   # another content and sha: no git proof
     assert flag(taker) == [] and orphans.health_lines_orphans(str(kc)) is None   # session start reads what the sweep proved
     assert flag({**taker, 'status': 'left'}) == ['ACT'] and 'done-.claude' in orphans.health_lines_orphans(str(kc))
+    assert copied(True) == ['ACT'] and copied(False) == []
+    monkeypatch.setenv('GIT_COMMITTER_DATE', '2099-01-01T00:00:00Z')
+    git(done, 'commit', '-q', '--amend', '--no-edit')
+    monkeypatch.delenv('GIT_COMMITTER_DATE')
+    assert flag(taker) == ['ACT']   # remade after it was taken
+    git(done, 'reset', '-q', '--hard', tip)
     git(join, 'push', '-q', 'origin', 'HEAD:main')
     git(kc, 'fetch', '-q', 'origin')
     assert flag() == ['WATCH'] and 'orphan done -Name done-.claude' in orphans.supervise_flags_orphans(kit=str(kc), board=[])[0]['action']
