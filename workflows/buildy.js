@@ -883,7 +883,7 @@ const results = await pipeline(
    if (soft.length && !fp) x = { ...x, followUps: await followUps(a, x.report, soft) }
    const failures = await ciGate(a, x.report, fp && fp.cmd ? fp : undefined)
    if (fp) x = { ...x, followUps: fp.out }
-   if (failures.length || !failures.unknown) for (const f of ciFails) solved.add(f)
+   for (const f of ciFails) if (!failures.unknown || failures.some((o) => o.mr === f.mr)) solved.add(f)
    if (failures.length) { say(a, `pipelines still failing after the fix round - left open`); return { ...x, fixed: false, findings: [...listed(), ...failures] } }
   } else if (sf.length) x = { ...x, followUps: await followUps(a, r, sf) }
   // steps.dev.reviewPerson: a person reviews the MRs after the agent review, before merge
