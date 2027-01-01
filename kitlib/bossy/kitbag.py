@@ -2475,7 +2475,7 @@ def steps_lint(k, bad):
     leaves_lint(k, reg, steps, bad)
 
 
-LEAF_CALL = r"(?:\bstep|\bstep_on|\bstep_gate|\bstepOn|\bstepOf|\bget_step|\brepo_step)\(\s*f?['\"`]{}"   # a gate site asks the one resolver
+LEAF_CALL = r"(?:\bstep|\bstep_on|\bstep_gate|\bstepOn|\bstepOf|\bget_step|\brepo_step|\b_mode)\(\s*f?['\"`]{}"   # a gate site asks the one resolver
 LEAF_RAW = re.compile(r"(?:\bsetting|\bcfg_at|\bcfg|\b_dot|CFG\.get)\(\s*(?:[\w.()]+,\s*)?['\"]((?:steps|ask|testing|docs|deploy)\.[\w.-]+)['\"]")
 LEAF_ARG = re.compile(r'\b[AR]\.(verify|learn|envFixCycles)\b(?!\s*[:,])')   # a launch arg standing in for a leaf key
 

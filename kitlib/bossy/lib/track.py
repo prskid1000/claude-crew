@@ -1065,11 +1065,11 @@ class _Track:
             if not o.get('done') or only and tk not in only:
                 continue
             und = []
-            find_task_mrs(tk, recent=True, partial=True, undone=und)   # the repos' shared newest lists: no search per task
+            back = find_task_mrs(tk, recent=True, partial=True, undone=und) or []   # the repos' shared newest lists: no search per task
             if new := [r for r in und if r not in (o.get('reverts') or [])]:
                 o['reverts'] = [*(o.get('reverts') or []), *new]
                 self.save(o, run=True)
-            if o.get('reverts') and (rv := taken_out(o, ig))[0] and rv[1] and not tracker.status_is(self.task_status(tk), 'closed'):
+            if o.get('reverts') and (rv := taken_out({**o, 'mrs': _uniq([*(o.get('mrs') or []), *back])}, ig))[0] and rv[1] and not tracker.status_is(self.task_status(tk), 'closed'):
                 self.say(f"HOLD {tk}: released, and its change was taken out by {rv[0]}: bring it back with a new MR (bossy.py track add "
                          f"-Task {tk} -Mrs <it>); no revert of this task: bossy.py track remove -Task {tk} -Mrs {rv[0]}")
 
