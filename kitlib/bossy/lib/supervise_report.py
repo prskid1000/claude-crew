@@ -2,7 +2,7 @@
 file; board messages; transcript tails and the board's Doing · next; the supervise sweep; status rows. Each def names its PS function.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library). Times: naive local datetimes (_kit.status).
 Sections: L21-47 helpers · L50-126 report · L129-287 flags · L290-392 board messages · L395-404 inbox · L407-482 supervise out ·
-  L485-596 transcripts · L599-641 doing · L644-708 sweep · L711-1023 status rows
+  L485-596 transcripts · L599-641 doing · L644-710 sweep · L713-1025 status rows
 """
 import contextlib, datetime as dt, fnmatch, importlib, json, os, os.path as osp, re, subprocess, sys
 
@@ -680,9 +680,11 @@ def background_call(name, script, a, on_seconds=None, cost=0.0, start=True):
         since = _mins(dt.datetime.now(), (run or {}).get('late')) if late and run.get('late') else None
         if late and since is None:   # the clock ran on while the machine slept: a second look, 5 minutes later, decides
             write_atomic(base + '.json', json.dumps({**run, 'late': paths.kit_stamp()}, separators=(',', ':')))
-        elif late and since >= 5:
+        elif late and since >= 5 and start is not None:   # a look leaves a hung job to the next start
             kill_tree(int(run['pid']))   # the launcher, its job and the job's children
             busy, out = False, [f'WATCH background {name} hung {int(age)} min: stopped, started again']
+        elif run and not busy and (run.get('read') == 'look' or start is None and not osp.exists(base + '.out')):
+            pass   # a look read it already, or the next start reports the failed launch
         elif run and not busy and not osp.exists(base + '.out'):
             out = [f'WATCH background {name} ended without output (launch failed): started again']
         elif run and not busy:
@@ -694,7 +696,7 @@ def background_call(name, script, a, on_seconds=None, cost=0.0, start=True):
                 out.append(f"WATCH background {name} failed part way, what it checks after that was not checked: {cut}")
             if not run.get('read') and on_seconds:
                 on_seconds((dt.datetime.fromtimestamp(osp.getmtime(base + '.out')) - _dt(run.get('at'))).total_seconds())
-            run['read'] = True
+            run['read'] = 'look' if start is None else True
             write_atomic(base + '.json', json.dumps(run, separators=(',', ':')))
         if not busy and start is not None and (start or not out or any(x.startswith('WATCH background ') for x in out)):   # a failed job always starts again
             for x in ('.out', '.err'):

@@ -3,7 +3,7 @@ supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (du
 Deploy words: auto_word, proceed_word, deploy_word_kind, deploy_condition (decide, deploy run and deploy merge read them; deploys.py re-exports these names).
 Usage: import from a lib module (no CLI). Exit codes: none (library).
 
-Sections: L16-685 supervise"""
+Sections: L16-687 supervise"""
 import contextlib, datetime, functools, json, re, subprocess
 import os.path as osp
 
@@ -560,8 +560,10 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
             lines = bounded('bossy', ['deploy', 'intest'], start=None)
         named = {ln.split()[1] for ln in lines if re.match(r'^(MARKED|MARK|KEPT|HELD|SKIP|LIVE|GONE|STALE)\s+\S+', ln)}
         waiting = {ln.split()[1] for ln in lines if re.match(r'^(WAIT\s+\S+|SKIP\s+\S+\s+not checked)', ln)}
+        began = max(util.parse_at(swj.get(x)) or clock.MIN for x in ('at', 'dueAt'))   # the finished job's start
+        since = {i: util.parse_at((t or {}).get('inTestDue')) for i, t in jsonio.read_tracking()['tasks'].items()}
         for t1 in due:
-            if t1 in named and t1 not in waiting:   # an outcome that names it; not live yet: due until deploy.inTestDueHours
+            if t1 in named and t1 not in waiting and (k or since[t1] <= began):   # an outcome that names it; not live yet: due until deploy.inTestDueHours
                 jsonio.set_task_fields(t1, {'inTestDue': None})
         for l2 in lines:
             if l2.startswith('WATCH '):
