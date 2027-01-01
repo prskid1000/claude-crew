@@ -66,7 +66,7 @@ Lint names the fix of each `[CODE]`.
    plain `kit_tests.py` once, on the final sha; before it `--failed` / `--test` (testing.md "Test policy"); a full run: idle, or
    the coordinator's `--ask-full`; `kitbag.py cost` before (live clone, never a kit copy) and after; a page generator: "Dashboard".
 2. **Review:** one `revy` (kind kit; its prompt names `<run>`) on the branch and sha.
-3. **Ship,** your last act: `$O land finish` (bare: its flags; `-After <branch>`: a producer first). A split (`-Alone`) or an owner's skip: `$O land board`.
+3. **Ship,** your last act: `$O land finish` (bare: its flags; `-After <branch>`: a producer first). A split (`-Alone`) or an owner's skip: `$O land board` (both refuse a sha no kit review passes).
    No live-clone pull; solo `land take` only on the coordinator's word, after
    `kit_tests.py --area <changed areas> --smoke <the same>` on the final sha (the push gate reads no smoke).
 - pre-commit regenerates staged `Sections:` maps and Character / tools lines, blocks on lint (`flow: <reason>`:

@@ -59,7 +59,7 @@ def retest(*, run_dir, task, code, title='', mrs='', only: list = None, lane='')
     tgt = next((i['target'] for i in r.get('items') or [] if i.get('target') and any(s.get('id') == task for s in i.get('subtasks') or [])), None)   # a deploy target, never the job's group
     r['items'] = [i for i in (r.get('items') or []) if i.get('code') != code] + [
         {'code': code, 'lane': lane, 'title': title, 'guideFile': gf, 'retest': True, 'added': kit_stamp(), 'only': only, **({'target': tgt} if tgt else {}),
-         'subtasks': [{'id': task, 'name': t['name'], 'mrs': mrs}]}]
+         'subtasks': [{'id': task, 'name': t['name'], 'mrs': mrs, 'status': t.get('status') or ''}]}]
     write_atomic(f'{run_dir}/run.json', json.dumps(r, indent=2, ensure_ascii=False))
     rd = run_dir.replace('\\', '\\\\')
     out.append(f"added {code} (retest of {task}, checks {', '.join(only)}) to {run_dir}/run.json - launch: Workflow testy {{ runDir: '{rd}', only: ['{code}'], instance: 'w<next>' }}")

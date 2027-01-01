@@ -2,7 +2,7 @@
 clickup; tracker.list = the list id of new tasks; tracker.statuses = the list's status names; tracker.workspace = the workspace
 id for a list move, else the CLI's config). REST v2/v3 for what the CLI lacks, with the CLI's stored token (never printed).
 HTTP 429: net.retry (CLI) and net.http (REST) wait it out.
-Sections: L18-154 helpers · L157-497 tracker
+Sections: L18-154 helpers · L157-503 tracker
 Usage: imported by _kit.tracker.init when tracker.type is clickup (registers itself). Exit codes: none (library)."""
 import os, re, sys
 import os.path as osp
@@ -156,7 +156,7 @@ def _view_json(i):
 
 # ---- tracker: the adapter verbs
 def dependencies(a, v=''):
-    """REST v2 dependency: task_id waits on depends_on; on = ids to add (missing only) -> what it waits on now."""
+    """REST v2 dependency: task_id waits on depends_on; on = ids to add (missing only), off = ids to remove -> what it waits on now."""
     have = [str(d.get('depends_on')) for d in (_view_json(a['id']).get('dependencies') or []) if str(d.get('task_id')) == a['id']]
     for on in [x for x in a.get('on') or [] if x and x not in have]:
         if T.DRY:
@@ -164,6 +164,12 @@ def dependencies(a, v=''):
             continue
         rest('POST', f"{API}/task/{a['id']}/dependency", {'depends_on': on}, f"dependency {a['id']} -> {on}")
         have.append(on)
+    for off in [x for x in a.get('off') or [] if x in have]:
+        if T.DRY:
+            print(f"DRYRUN: DELETE {API}/task/{a['id']}/dependency depends_on={off}")
+            continue
+        rest('DELETE', f"{API}/task/{a['id']}/dependency?depends_on={quote(str(off), safe='')}", None, f"dependency {a['id']} -x {off}")
+        have.remove(off)
     return have
 
 

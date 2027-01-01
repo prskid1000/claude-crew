@@ -836,8 +836,8 @@ def test_a_conductor_whose_place_is_gone_takes_it_again(kit_env, monkeypatch):
 
 
 @pytest.mark.real
-def test_land_board_refuses_a_merge_and_says_not_reviewed(kit_env, origin_clone, monkeypatch, capsys):
-    """N491, N657: the notice comes on a stopped train too."""
+def test_land_board_refuses_a_merge_and_an_unreviewed_head(kit_env, origin_clone, monkeypatch, capsys):
+    """N491, N657: no kit review of this sha, no boarding (as land finish); a reviewed head boards, on a stopped train too."""
     from bossy.lib import land_train as lt
     _, d = origin_clone(seed=True)
     g = lambda *a: git(d, *a).stdout.strip()
@@ -846,15 +846,14 @@ def test_land_board_refuses_a_merge_and_says_not_reviewed(kit_env, origin_clone,
     monkeypatch.setattr(lt, 'lander_red', lambda *a: ([], []))
     monkeypatch.setattr(lt, 'ensure_conductor', lambda: '')
     lt.train_state(lambda s: s.update(stopped={'why': 'x'}))
-    assert lt.land_board('kitty-1', '', str(d), 'kit/a', [], False) == 3
-    out = capsys.readouterr().out
-    assert 'NOT REVIEWED' in out and 'STOPPED train' in out
+    assert lt.land_board('kitty-1', '', str(d), 'kit/a', [], False) == 1 and not lt.train_state().get('boarded')
+    assert 'no kit review' in capsys.readouterr().out
     head, rd = g('rev-parse', 'HEAD'), osp.join(lt.main_path('agents'), 'revy-1')
     os.makedirs(rd, exist_ok=True)
     with open(osp.join(rd, f'review-{head}.json'), 'w', encoding='utf-8') as fh:
         json.dump(dict(role='revy', agent='revy-1', kind='kit', sha=head, verdict='pass', findings=[], at='2026-01-01T10:00:00Z'), fh)
     assert lt.land_board('kitty-1', '', str(d), 'kit/a', [], False) == 3
-    assert 'NOT REVIEWED' not in capsys.readouterr().out
+    assert 'STOPPED train' in capsys.readouterr().out
     g('checkout', '-q', '-b', 'side', 'HEAD~1'), g('commit', '-q', '--allow-empty', '-m', 'two')
     g('checkout', '-q', 'kit/a'), g('merge', '-q', '--no-ff', '--no-edit', 'side')
     assert lt.land_board('kitty-1', '', str(d), 'kit/a', [], False) == 1 and lt.MERGED in capsys.readouterr().out

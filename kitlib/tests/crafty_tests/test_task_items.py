@@ -289,3 +289,21 @@ def test_a_spec_written_meanwhile_stays(live_text, monkeypatch):
     monkeypatch.setattr(ti, 'move_task', lambda *a: None)
     ti.task_group(task, ['T-9'], None)
     assert 'B-2' in stored()
+
+
+def test_a_waits_on_link_can_be_taken_off(kit_env, monkeypatch):
+    """N166: off removes the native link and the description line; the other links stay; a link the tracker keeps is named."""
+    import _kit.tracker as T
+    from crafty.lib import task_files as tf
+    links, desc = ['A', 'B', 'S'], ['Text\n\n<!-- kit:order -->\n**Waits on:** B\n<!-- /kit:order -->']
+
+    def tr_a(verb, a):
+        links[:] = [x for x in links if x == 'S' or x not in (a.get('off') or [])]
+        return list(links)
+    monkeypatch.setattr(T, 'tr_can', lambda c: c == 'dependencies')
+    monkeypatch.setattr(T, 'tr_a', tr_a)
+    _patch_all(monkeypatch, T, 'get_task', lambda i, fresh=False: {'id': i, 'name': 'n', 'description': desc[-1]})
+    monkeypatch.setattr(T, 'set_description', lambda i, d: desc.append(d))
+    out = tf.set_task_order('T1', [], '', ['B', 'S'])
+    assert links == ['A', 'S'] and tf.task_waits_on('T1')['waitsOn'] == ['A', 'S'] and 'Waits on' not in desc[-1] and desc[-1].startswith('Text')
+    assert out.endswith('remove by hand in the tracker: S'), out

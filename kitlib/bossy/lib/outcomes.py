@@ -8,8 +8,8 @@ launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), tr
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L24-153 helpers · L156-454 outcomes · L457-765 summary · L768-803 retro due · L806-836 collisions · L839-931 decisions ·
-  L934-1106 run end · L1109-1710 decision loops · L1713-1820 params · L1823-1928 ci tasks · L1931-1995 planned · L1998-2043 qa ·
-  L2046-2159 step results · L2162-2184 moved
+  L934-1106 run end · L1109-1710 decision loops · L1713-1820 params · L1823-1931 ci tasks · L1934-1998 planned · L2001-2046 qa ·
+  L2049-2162 step results · L2165-2187 moved
 """
 import contextlib, datetime, functools, glob, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -1916,6 +1916,9 @@ def close_ci_task(task, ci, mrs):
     if cj['state'] != 'pass':
         return {'state': cj['state'], 'why': f"CI task not closed: {cj['why']}"}
     try:
+        tracker.clear_memo(task)
+        if tracker.status_is(_s((tracker.get_task(task) or {}).get('status')), ['onHold']):   # a person's hold outlives a passed job
+            return {'state': 'wait', 'why': 'CI task not closed: it is on hold'}
         if _s(tracker.set_status(task, 'closed')).startswith('SKIPPED'):
             return {'state': 'wait', 'why': 'CI task not closed: it follows its open subtasks'}
     except Exception as ex:
