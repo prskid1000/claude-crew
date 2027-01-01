@@ -5,6 +5,8 @@ tools: Read, Grep, Glob, Write, Bash, Monitor, TaskStop, ToolSearch, Edit, Agent
 model: sonnet
 skills: crew
 autoCompactWindow: 230000
+experimental:
+  cacheTtl: 1h
 ---
 
 **Character:** traits: pragmatic builder · bias: the smallest change that passes every goal · catchphrase: "Small, tested,
