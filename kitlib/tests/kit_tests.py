@@ -457,7 +457,7 @@ SAVE_ENV_NOT = ('KIT_AGENT', 'KIT_RUN', 'KIT_TRANSCRIPT')   # who, not what
 class Saves:
     """The areas a run passed so far (<check-logs>/<kit folder>-kit-tests-saved.json, jsonio.write_safe), each written as it ends, so a cut run goes on
     with the rest. A pass counts for the same key only (key_now); a failure is never saved; a broken file or its older copy counts as not run.
-    No gate reads this file: an area reaches the receipt only when a run ends, after its folder's smokes (row smoke: they were still open).
+    No gate reads this file: an area reaches the receipt when a run ends, after its folder's smokes, or by hand_over (row smoke: they were still open).
     Row cov: a full / set run's raw hits folder ('': capture off), None for a run that never captures."""
 
     def __init__(self, tree, slow, kit=KIT):
@@ -519,7 +519,7 @@ class Saves:
         of = data.get('of') if state == 'ok' and isinstance(data, dict) else None
         if of and tree and of['tree'] != tree:
             if rows := {a: 'pass' for a, r in data['areas'].items() if r.get('smoke') is False}:
-                write_receipt(logs, of['tree'], of['clean'], of['branch'], rows, sha=of['sha'])
+                write_receipt(logs, of['tree'], of['clean'], of['branch'], rows, sha=of['sha'], new=of.get('new') or ())
             for f in (self.file, self.file + '.bak'):
                 with contextlib.suppress(OSError):
                     os.remove(f)
@@ -766,7 +766,7 @@ def _run(argv, out):
     saves = Saves(tree, o.slow)
     if not (o.no_reuse or markers or param_overrides()):
         saves.hand_over(tree, logs_dir())
-        saves.of = {'tree': tree, 'clean': clean, 'branch': branch, 'sha': sha}
+        saves.of = {'tree': tree, 'clean': clean, 'branch': branch, 'sha': sha, 'new': new}
     narrow = kind in ('pick', 'area')   # the idle run's wide runs run every area to its end; its essential set skips exact repeats only
     reused = {} if o.no_reuse or o.slow or param_overrides() else reusable(tree, areas) if narrow else {a: f'tree {tree[:9]}' for a in same_tree_passes(tree, areas)} if kind == 'set' else {}
     for x in reused_lines(reused):
@@ -827,7 +827,7 @@ def _run(argv, out):
     cov = cov_start(kind, rt, out)
     env = pytest_env(rt, slots, tree, cov)
     saves.change(drop=areas)   # a pass never stands while its area runs again
-    saves.start(osp.join(rt, 'done.txt'), {a: have[a] for a in areas}, smoke_areas([i for ids in smokes.values() for i in ids], areas, have), cov if wide_cov else None)
+    saves.start(osp.join(rt, 'done.txt'), {a: have[a] for a in areas}, [*smoke_areas([i for ids in smokes.values() for i in ids], areas, have), *o.smoke_red.split(',')], cov if wide_cov else None)
     try:
         proc = run_pytest(pytest_args(files + [i for ids in smokes.values() for i in ids], markers, o.slow, junit, first_fail=first, basetemp=osp.join(rt, 'tmp'), workers=len(slots.dirs) if slots and os.environ.get('KIT_TESTS_WORKERS') != '0' else 0), out, cwd=KIT, env=env)
     finally:
