@@ -261,10 +261,12 @@ def test_tests_ran_needs_a_fresh_report_of_the_module_or_one_below(tmp_path):
     assert ct.classes_not_run(str(tmp_path), 0, ['SuiteTest']) == []
     subprocess.run(['git', 'init', '-q', str(tmp_path)], check=True)
     for n, text in (('BaseTest', 'public abstract class BaseTest {}'), ('BugTest', '@Tag("open-bug") class BugTest {}'), ('PlainTest', 'class PlainTest {}'),
-                    ('MixedTest', 'class MixedTest { @Tag("open-bug") @Test void a() {} @Test void b() {} }  // not an abstract class MixedTest')):
+                    ('MixedTest', 'class MixedTest { @Tag("open-bug") @Test void a() {} @Test void b() {} }  // not an abstract class MixedTest'),
+                    ('TaggedTest', '@Tag("open-bug") class TaggedTest { @Test void a() {} @Test void b() {} }'),
+                    ('EachTest', 'class EachTest { @Tag("open-bug") @Test void a() {} @Tag("open-bug") @Test void b() {} }')):
         (tmp_path / f'{n}.java').write_text(text, encoding='utf-8')
     cmd = 'mvn test -DexcludedGroups=open-bug'
-    assert [ct.skipped_by_design(str(tmp_path), n, cmd) for n in ('p.BaseTest', 'BugTest', 'PlainTest', 'NoTest', 'MixedTest')] == [True, True, False, False, False]
+    assert [ct.skipped_by_design(str(tmp_path), n, cmd) for n in ('p.BaseTest', 'BugTest', 'PlainTest', 'NoTest', 'MixedTest', 'TaggedTest', 'EachTest')] == [True, True, False, False, False, True, True]
 
 
 def test_reactor_between_keeps_a_changed_module_whatever_its_slashes():

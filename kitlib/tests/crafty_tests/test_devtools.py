@@ -542,7 +542,7 @@ def test_a_refused_body_update_is_not_reported_as_written(monkeypatch, capsys):
     monkeypatch.setattr(d, '_mr_task', lambda *a: 'T1')
     monkeypatch.setattr(d, 'with_doc_lines', lambda body, tid: (body + ' Testing doc: https://d', []))
     refused = lambda: d._merge_docs({'title': 't'}, 'g/r', '5', lambda v, **a: {'raw': 'error: 403'}, 'tracker/t/T1')
-    assert refused().endswith('NOT_MERGED') and 'lines written' not in capsys.readouterr().err
+    assert refused().endswith('NOT_MERGED') and 'doc lines written' not in capsys.readouterr().out
     monkeypatch.setattr(d, 'NO_DOCS', 'x')
     monkeypatch.setattr(d, 'kitlog', lambda *a: None)
-    assert refused() == '' and 'lines written' not in capsys.readouterr().err
+    assert refused() == '' and 'doc lines written' not in capsys.readouterr().out
