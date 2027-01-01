@@ -1,6 +1,6 @@
 """phoney events: capture lane input taps and UI accessibility events for recording sidecars (swarm.config.json events: true).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L17-59 convert · L62-98 events"""
+Sections: L17-59 convert · L62-103 events"""
 import math, os, re, time
 import os.path as osp
 from typing import Literal
@@ -71,6 +71,10 @@ def events(action: Literal['start', 'stop'], *, serial, out=''):
     st = osp.join(c['out'], 'events-' + re.sub(r'\W', '_', serial))
     if action == 'start':
         os.makedirs(st, exist_ok=True)
+        old = read_json(osp.join(st, 'state.json'))
+        old = old if isinstance(old, dict) else {}
+        for pid in as_list(old.get('pids')):   # a capture left running: ended, and its first tap setting is kept
+            stop_process(pid)
         up = float((' '.join(exe(adb, ['-s', serial, 'shell', 'cat', '/proc/uptime'])).split(' ') or ['0'])[0] or 0)
         at = int(time.time() * 1000)
         wm = re.search(r'(\d+)x(\d+)', ' '.join(exe(adb, ['-s', serial, 'shell', 'wm', 'size'])))
@@ -78,6 +82,7 @@ def events(action: Literal['start', 'stop'], *, serial, out=''):
         lp = '\n'.join(exe(adb, ['-s', serial, 'shell', 'get' + 'event', '-lp']))
         mx = [int(m.group(1)) if (m := re.search(rf'ABS_MT_POSITION_{ax}\s*:.*?max (\d+)', lp, re.I)) else 0 for ax in ('X', 'Y')]
         touch = ' '.join(exe(adb, ['-s', serial, 'shell', 'settings', 'get', 'system', 'show_touches'])).strip()
+        touch = str(old.get('touch', touch))
         exe(adb, ['-s', serial, 'shell', 'settings', 'put', 'system', 'show_touches', '1'])   # taps show in the video too
         with open(osp.join(st, 'touch.txt'), 'w') as tf, open(osp.join(st, 'ui.txt'), 'w') as uf:
             ge = start_detached(adb, ['-s', serial, 'shell', 'get' + 'event', '-lt'], None, stdout=tf, breakaway=True)

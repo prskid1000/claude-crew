@@ -219,7 +219,7 @@ def ddl_of(sql, db):
         m = re.match(rx, s, re.S)
         if not m: continue
         if re.match(r'(?i)^(CREATE|DROP)\s+TEMPORARY\b', s): return []
-        if kind == 'drop': return [dict(zip(('schema', 'table'), split_name(x, db)), kind='drop') for x in m.group(1).split(',')]
+        if kind == 'drop': return [dict(zip(('schema', 'table'), split_name(x, db)), kind='drop') for x in re.sub(r'(?i)\s+(CASCADE|RESTRICT)\s*;?\s*$', '', m.group(1)).split(',')]
         if kind == 'rename':
             out = []
             for pair in m.group(1).split(','):

@@ -1,6 +1,6 @@
 """phoney slim: disable heavy Google packages once per device and apply automation settings (run by up).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L17-39 slim"""
+Sections: L17-40 slim"""
 import re
 
 from .common import exe_all, say, throws
@@ -35,5 +35,6 @@ def slim(*, serial):
     a('locksettings', 'set-disabled', 'true')
     a('svc', 'bluetooth', 'disable')
     a('settings', 'put', 'secure', 'location_mode', '3')   # high accuracy (GPS + network)
-    a('echo slimmed > /sdcard/.qa-slimmed')
+    if installed:   # no package list: nothing was looked at, the next `up` tries again
+        a('echo slimmed > /sdcard/.qa-slimmed')
     say(f"{serial} slimmed: disabled {len(done)} packages ({', '.join(done)})")

@@ -116,7 +116,7 @@ def get_lane_standard_rows(e):
         for a in [a for a in get_lane_path_args(str(s.get('start') or '')) if a['key'] in ('path.data', 'datadir', 'data-dir', 'data_dir')]:
             for o in [n for n in names if n != e]:
                 os_ = next((x for x in config.env_services(o) if x.get('name') == s.get('name') and x.get('start')), None)
-                if os_ and [b for b in get_lane_path_args(str(os_['start'])) if b['key'] == a['key'] and b['path'].lower() == a['path'].lower()]:
+                if os_ and [b for b in get_lane_path_args(str(os_['start'])) if b['key'] == a['key'] and b['path'].replace('{env}', o).lower() == a['path'].replace('{env}', e).lower()]:
                     row(f"service {s.get('name')} of {e} shares {a['key']} {a['path']} with {o}: one folder per lane (use {{lane}} and the env name)")
     return out
 
@@ -409,7 +409,7 @@ def sync_lane_shared(e, r):
     d = r['wt']
     root = osp.join(paths.kit_path('localenv'), 'shared')
     for w in get_lane_shared_files(e, r):
-        oid = _git(d, 'rev-parse', f'HEAD:{w}').out.strip()
+        oid = _git(d, 'rev-parse', '-q', '--verify', f'HEAD:{w}').out.strip()   # without --verify a missing path prints itself
         if not oid:
             continue   # not in this commit
         lf = osp.join(d, w)
