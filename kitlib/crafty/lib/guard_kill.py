@@ -1,7 +1,7 @@
 """Guard rule base-tools, class kill: a command, its inline code or the agent's own script it runs may end only a process it started itself
 (12-23: a clean-up by the pattern *r.sh* ended another session's test run). Text only: nothing here lists or ends a process.
 Usage: from crafty.lib.guard_kill import kill_why, KILL_HOW. Exit codes: none (library).
-Sections: L15-70 helpers · L73-762 shell"""
+Sections: L15-70 helpers · L73-765 shell"""
 import ast, os, re, tempfile, textwrap, warnings
 
 from _kit import paths
@@ -166,9 +166,12 @@ class _Call:
             for name in m[2].split():
                 self.binds.setdefault(name, []).append('?')
         for m in re.finditer(r'\bread\s+(?:-r\s+)?(\w+)\s*<\s*([^\s;&|<()]+)', text):   # read P < pidfile: as P=$(cat pidfile)
+            if '?' not in self.binds.get(m[1], ()):   # quoted text, a comment: no read of this call
+                continue
             n = len(self.subs)
             self.subs[n] = f'cat {m[2]}'
-            self.binds[m[1]] = [v for v in self.binds[m[1]] if v != '?'] + [f'\x01{n}\x01']
+            self.binds[m[1]].remove('?')   # its own one: another read of the name stays unknown
+            self.binds[m[1]].append(f'\x01{n}\x01')
         funcs = set(re.findall(r'(?:^|[\s;&])([\w-]+)\s*\(\)\s*\{', flat) + re.findall(r'\bfunction\s+([\w-]+)', flat))
         for m in re.finditer(r'(?:^|[;&|({\n!]|\b(?:then|do|else|if|elif|while|until|time)\b)(?=[ \t]*([\w-]+)[ \t]+([^;&|)\n{(]+))', text) if funcs else ():
             if m[1] in funcs:

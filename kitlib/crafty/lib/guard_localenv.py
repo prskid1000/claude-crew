@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L21-30 helpers · L33-75 deployed-env · L77-172 large-writes · L174-277 secrets · L280-317 private files ·
-  L320-453 path words · L456-2130 private reads · L2133-2168 full-tests"""
+Sections: L21-30 helpers · L33-75 deployed-env · L77-175 large-writes · L177-282 secrets · L285-322 private files ·
+  L325-458 path words · L461-2135 private reads · L2138-2173 full-tests"""
 import functools
 import os
 import re
@@ -96,9 +96,12 @@ def _lw_data(text):
     """The command without the text it only holds: a quoted-delimiter here-doc written into a .md / .txt file the call does not name again, and, in a
     call with no pipe, redirect, substitution or shell, the quoted words of echo, printf, a search and git commit / log."""
     def doc(m):
-        return m.group(0) if m.group(2).rpartition('/')[2] in text[:m.start()] + text[m.end():] else m.group(1)
+        rest = text[:m.start()] + text[m.end():]
+        return m.group(0) if m.group(2).rpartition('/')[2] in rest or re.search(r'(?<![\w.-])(?:(?:ba|z|da|k)?sh|eval|source|cmd|powershell|pwsh|xargs)(?![\w-])|(?:^|[;&|\n])\s*\.\s', rest) else m.group(1)   # ref-ok: what runs a file
     text = re.sub(r"""(?ms)^([ \t]*cat[ \t]*>>?[ \t]*([\w./:~-]+\.(?:md|txt))[ \t]*<<-?[ \t]*(['"])(\w+)\3)[ \t]*\r?\n.*?^[ \t]*\4[ \t]*\r?$""", doc, text)
     if re.search(r'[|<>`]|\$\(|(?<![\w.-])(?:(?:ba|z|da)?sh|eval|source|cmd|powershell|pwsh|ssh|wsl)(?![\w-])', text):   # ref-ok: what runs quoted text
+        return text
+    if re.search(r'#|\\["\']|\$\'', text):   # a comment's or an escaped quote pairs with no other: where a string ends is not sure
         return text
     out, head = [], ''
     for t in re.findall(r""""(?:[^"\\]|\\.)*"|'[^']*'|[;&\n]+|[^"';&\n]+|.""", text, re.S):
@@ -218,7 +221,7 @@ _SEC_MSG = [
 
 # owner 2026-12-22: staging / prod queries ran mysql -p<password> -h <remote>: a SQL client with a password on its command line or a
 # non-local host is denied; remote SQL goes through the read-only SQL MCP tool (envy and kit scripts pass MYSQL_PWD in the child env)
-_TOKEN_PRINT = re.compile(r'(?:^|[;&|(`\n]|\$\()\s*(?:&\s*)?(?:(?:\w+=\S*|timeout\s+\S+|command|exec|sudo|env|winpty|time)\s+)*(?:(?:gh|glab)(?:\.exe)?\s+auth\s+(?:token\b|status\b[^;&|\n]*\s(?:--show-token\b|-t\b))'
+_TOKEN_PRINT = re.compile(r'(?:^|[;&|(`\n{=]|\$\()\s*(?:&\s*)?(?:(?:\w+=\S*|timeout\s+\S+|command|exec|sudo|env|winpty|time|nohup|xargs|do|then|else|if|while|until|!)\s+)*(?:[^\s;&|"\']*[\\/])?(?:(?:gh|glab)(?:\.exe)?\s+auth\s+(?:token\b|status\b[^;&|\n]*\s(?:--show-token\b|-t\b))'
                           r'|git(?:\.exe)?\s+credential(?:-[\w-]+)?\s+(?:fill|get)\b|gws(?:\.exe)?\s+auth\s+export\b)')
 _SQL_CLI = ([a + b for a in ('^', r'[;&|(`\n]\s*') for b in (r'&\s*', '')],   # run_matches: a command's start, its launch words, the client and its arguments
             {0: [(r'\w+=\S*\s+', 0), (r'(?:timeout\s+\S+|nohup|sudo|exec|command|time|winpty|wsl|start(?:-process)?|cmd(?:\.exe)?\s+/[ck])\s+', 0),
@@ -232,7 +235,7 @@ _SQL_PWSET = re.compile(r'(?:\bexport\s+|\$env:|\bset\s+)(MYSQL_PWD|PGPASSWORD|S
 # mysql takes any unique option prefix: --ho=x is --host, --pass=x --password
 _SQL_PW = {'no': re.compile(r'(?!)'), 'my': re.compile(r'\s(-p\S|--pas(?:s|sw|swo|swor|sword)?=)|\w:[^@\s/]+@'), 'pg': re.compile(r'\w:[^@\s/]+@|\bpassword=\S'), 'ms': re.compile(r'\s-P\s*\S')}
 # mysqlsh user@host (never @@var); sqlcmd -S tcp:host,port or host\instance; psql host= / a URI
-_SQL_HOST = {'no': re.compile(r'\s(?:-h|--host)(?:\s+|=)([^\s:]+)|\b(?:mongodb(?:\+srv)?|rediss?)://(?:[^@/\s]*@)?([^/:\s?,]+)'), 'my': re.compile(r'\s(?:-h\s*|--ho(?:st?)?[= ]\s*)([^\s:]+)|\s[\w.%-]+(?::[^@\s]*)?@([\w.-]+)'), 'ms': re.compile(r'\s-S\s*(\S+)'),
+_SQL_HOST = {'no': re.compile(r'\s(?:-h\s*(?!elp\b)|--host[=\s]\s*)([^\s:=-][^\s:]*)|^\s+(?:-\S+\s+)*([\w-]+(?:\.[\w-]+)+(?=[:/]))|\b(?:mongodb(?:\+srv)?|rediss?)://(?:[^@/\s]*@)?([^/:\s?,]+)'), 'my': re.compile(r'\s(?:-h\s*|--ho(?:st?)?[= ]\s*)([^\s:]+)|\s[\w.%-]+(?::[^@\s]*)?@([\w.-]+)'), 'ms': re.compile(r'\s-S\s*(\S+)'),
              'pg': re.compile(r'\s(?:-h\s*|--host[= ]\s*)([^\s:]+)|\bhost=([^\s]+)|://(?:[^@/\s]*@)?([^/:\s?]+)')}
 _SQL_HOSTVAR = re.compile(r'\b(?:PGHOST|MYSQL_HOST)\s*=\s*([^\s;]+)', re.I)
 _SQL_LOGIN = re.compile(r'\s--login-p(?:a(?:th?)?)?[= ]\s*([^\s;&|]+)')   # a saved mysql login: its host and password are out of sight
@@ -265,6 +268,8 @@ def _sql_cli(a, depth=0):
             lp = _SQL_LOGIN.search(args) if kind == 'my' else None
             if lp and not hosts and lp.group(1).lower() not in names:   # a typed host wins over the saved one
                 why = f'saved login --login-path={lp.group(1)} (its host is not on the line)'
+            if kind == 'no' and re.search(r'\b(?:docker|podman|kubectl)\s', call, re.I):   # in a container: a name with no dot is a service beside it
+                hosts = [h for h in hosts if '.' in h]
             for h in hosts:
                 h = re.split(r'[\\,]', re.sub(r'^(?:tcp|np|lpc):', '', h.lower()))[0]   # sqlcmd tcp:host,port and host\instance
                 if not (re.fullmatch(r'localhost|127(\.\d+){3}|::1|\[::1\]|\.|\(local\)|\(localdb\)|host\.docker\.internal|/\S*', h) or h in local):   # /: a socket
@@ -969,7 +974,7 @@ def _stays_out(text, cwd, bases, full, left):
     """True when no command of the text, run after a cd to another folder, goes back to cwd. One cd, no '..', no env -C: as ever. More: every command only looks
     (_only_looks), and each later cd names in plain words a folder that is here and neither is cwd nor holds it."""
     moves = list(re.finditer(_PRIV_CD + r"""(?:[ \t]+("[^"$`\n]+"|'[^'$`\n]+'|[^\s;&|()"'$`*?\[{~\\-][^\s;&|()"'$`*?\[{\\]*)(?=\s*(?:[;&|)\n]|$)))?""", text, re.I))
-    if not moves and '..' not in text and not re.search(r'(?i)\bpopd\b|\bpop-location\b|(?<![\w.=-])(?:(?<!venv )(?<!virtualenv )(?<!run -n )(?<!run )(?<!set )(?<!--rm )(?<!vercel )(?<!\.py )(?<!use )|(?=env["\']?\s+["\'\\]*(?:-[A-Za-z0-9]*[CS]|--[cs])))env(?:\.exe)?["\']?(?:\s+(?:-|-[i0v]+|-u\s*\w+|--unset[=\s]\w+|--ignore-environment)(?=\s))*\s+(?!(?:-|-[i0v]+|-u\s*\w+|--unset[=\s]\w+|--ignore-environment)(?:\s|$))["\'\\]*-', text):
+    if not moves and '..' not in text and not re.search(r'(?i)\bpopd\b|\bpop-location\b|(?<![\w.=-])(?:(?<!venv )(?<!virtualenv )(?<!run -n )(?<!run )(?<!set )(?<!--rm )(?<!vercel )(?<!\.py )(?<!use )|(?=env["\']?(?:\s+[^\s;&|]+){0,8}?\s+["\'\\]*(?:-(?-i:[A-Za-z0-9]*[CS])|--[cs])))env(?:\.exe)?["\']?(?:\s+(?:-|-[i0v]+|-u\s*\w+|--unset[=\s]\w+|--ignore-environment)(?=\s))*\s+(?!(?:-|-[i0v]+|-u\s*\w+|--unset[=\s]\w+|--ignore-environment)(?:\s|$))["\'\\]*-', text):
         return True
     if any(_PARENT.search(w) and re.search(r'[$`*?\[{\\~)]', w) for w in text.split()) or re.search(r'(?i)\bpopd\b|\bpop-location\b|\bOLDPWD\b|\bCDPATH\b|~[-+]', text) or len(moves) > 8:
         return False
@@ -2061,7 +2066,7 @@ _INLINE_LIST = re.compile(r"""\bPath\(\s*(['"])([\w./~-]+)\1\s*\)\s*\.\s*(?:r?gl
 
 def _inline_reads(raw):
     """`cat` of what the inline Python or Node of a call lists and reads: 'cat d/* ...', else ''."""
-    if not re.search(r'(?<![\w.-])(?:python3?|node)(?:\.exe)?(?![\w-])', raw) or not re.search(r'\bopen\(|\bread_(?:text|bytes)\(|\breadFileSync\(|\.read(?:lines)?\(', raw):
+    if not re.search(r'(?<![\w.-])(?:python3?|node)(?:\.exe)?(?![\w-])', raw) or not re.search(r"""\b(?:open|readFileSync)\(\s*(?!r?(['"])[^'"]*\1\s*[,)])|(?<!['"]\))\.read_(?:text|bytes)\(""", raw):
         return ''
     found = []
     for m in _INLINE_LIST.finditer(raw):

@@ -191,14 +191,14 @@ def test_token_printers_other_db_clients_and_small_false_refusals():   # N85 N21
     from crafty.guard_client import private_why
     from crafty.lib import guard_localenv as gl
     sec = lambda c: str(gl.check_secrets({'raw': c, 'cmd': c, 'hook': {'tool_name': 'Bash', 'agent_id': 'a', 'agent_type': 'devy', 'tool_input': {}}}) or '')
-    for c in ('gh auth token', 'glab auth status --show-token', 'gh auth status -t', 'x=$(gh auth token)', 'echo u | git credential fill', 'gws auth export'):
+    for c in ('gh auth token', 'glab auth status --show-token', 'gh auth status -t', 'x=$(gh auth token)', 'echo u | git credential fill', 'gws auth export', '/usr/bin/gh auth token', 'nohup gh auth token', '{ gh auth token; }', 'if gh auth token; then ls; fi'):
         assert 'login token' in sec(c), c
     for c in ('gh auth status', 'glab auth status', 'gws auth status', 'gh pr list -t x', 'git credential approve'):
         assert 'login token' not in sec(c), c
     cli = lambda c: gl._sql_cli({'raw': c})
-    for c in ('mongosh mongodb://u:p@db.example.com/x --eval "1"', 'mongo --host db.example.com', 'redis-cli -h db.example.com FLUSHALL', 'redis-cli -u rediss://db.example.com:6379 ping'):
+    for c in ('mongosh mongodb://u:p@db.example.com/x --eval "1"', 'mongo --host db.example.com', 'redis-cli -h db.example.com FLUSHALL', 'redis-cli -u rediss://db.example.com:6379 ping', 'redis-cli -hdb.example.com ping', 'mongosh db.example.com/x'):
         assert cli(c), c
-    for c in ('redis-cli get a', 'redis-cli -h 127.0.0.1 ping', 'mongosh mongodb://localhost:27017/x', 'redis-cli set u http://example.com/', 'mongosh -h'):
+    for c in ('redis-cli get a', 'redis-cli -h 127.0.0.1 ping', 'mongosh mongodb://localhost:27017/x', 'redis-cli set u http://example.com/', 'mongosh -h', 'docker exec r redis-cli -h redis ping', 'docker exec m mongosh --host mongo'):
         assert not cli(c), c
     assert 'too slow' in private_why(gl._PRIV_SLOW) and 'secrets' not in private_why(gl._PRIV_SLOW)
     assert 'secrets' in private_why('a/.env')
@@ -211,7 +211,7 @@ def test_the_large_data_rule_reads_no_text_a_call_only_holds():   # N82: data be
     from crafty.lib import guard_localenv as gl
     big = lambda c: bool(gl.check_large_writes({'raw': c}))
     copy = 'cp -r node_modules ../wt'
-    for c in (copy, f'bash -c "{copy}"', f'echo "{copy}" | bash', f'echo "{copy}" > s.sh; sh s.sh', f'echo x; {copy}', f"cat > n.md <<'E'\n{copy}\nE\nbash n.md", f"bash <<'E'\n{copy}\nE"):
+    for c in (copy, f'bash -c "{copy}"', f'echo "{copy}" | bash', f'echo "{copy}" > s.sh; sh s.sh', f'echo x; {copy}', f"cat > n.md <<'E'\n{copy}\nE\nbash n.md", f"bash <<'E'\n{copy}\nE", f"echo don\\'t; {copy}; echo don\\'t", f"echo hi # don't\n{copy}\n# don't"):
         assert big(c), c
     for c in (f'echo "we {copy} into the worktree"', f'git commit -m "explain {copy}"', f"grep -rn '{copy}' docs", f"cat > note.md <<'E'\n{copy}\nE"):
         assert not big(c), c
@@ -227,7 +227,7 @@ def test_a_run_script_and_inline_code_reading_a_folder_are_judged(tmp_path):   #
     for c in ('python -c "import glob;[print(open(f).read()) for f in glob.glob(\'conf/.*\')]"', 'python -c "from pathlib import Path;[print(p.read_text()) for p in Path(\'conf\').iterdir()]"',
               'node -e "const fs=require(\'fs\');fs.readdirSync(\'conf\').map(f=>console.log(fs.readFileSync(\'conf/\'+f)))"', "cat > x.sh <<'E'\ngrep -rn A .\nE\nbash x.sh"):
         assert run(c), c
-    for c in ('python -c "import glob;[print(open(f).read()) for f in glob.glob(\'src/*\')]"', 'python -c "import os;print(os.listdir(\'conf\'))"', "cat > x.sh <<'E'\ngrep -rn A .\nE\nls x.sh"):
+    for c in ('python -c "import glob;[print(open(f).read()) for f in glob.glob(\'src/*\')]"', 'python -c "import os;print(os.listdir(\'conf\'))"', 'python -c "import os;print(os.listdir(\'.\'));print(open(\'src/a.py\').read())"', "cat > x.sh <<'E'\ngrep -rn A .\nE\nls x.sh"):
         assert not run(c), c
 
 
@@ -261,17 +261,18 @@ def test_write_forms_hook_paths_and_safety_files(tmp_path, monkeypatch):   # N80
                *(f'{c} {k}/kitlib/a.py' for c in ('truncate -s 0', 'install a', 'ln -sf a')), f'echo x > //?/{k}/kitlib/a.py' if ':' in k else f'echo x > {k}/kitlib/a.py', f'dd if=a of={k}/kitlib/a.py', f'cp -t {k}/kitlib a.py',
                f'python -c "open(\'{k}/kitlib/a.py\',\'w\').write(\'x\')"',
                f'echo x > {k}/.git/hooks/pre-push', 'echo x >> ~/.claude/settings.json', 'echo x >> ~/.gitconfig', f'cp a {k}/org/kit.org.json',
-               'find / -name x']
+               'find / -name x', 'git \\commit -n -m x', 'git commit>a.txt -n -m x', 'glab mr merge 12 -m -h', 'gh pr merge 12 -- --help',
+               "cat > a.sh <<'E'; bash a.sh\ngit push --force origin main\nE"]
     allowed = ['git config core.hooksPath', 'git config --get core.hooksPath', 'git log kit/fix-commit -n 3', 'echo "mvn test is slow"', '"C:/Program Files/Git/cmd/git.exe" log',
                f'echo x > {m}/o.log', f'cp {m}/a.py b.py 2>/dev/null', f'cd {m} && awk \'$3 > 100 {{print $1}}\' a.py', f'cd {m} && git apply --check x.diff', f'truncate -s 0 {home}/n.txt',
                f'cat {k}/kitlib/a.py', f'python -c "print(open(\'{k}/kitlib/a.py\').read())"', 'cat ~/.claude/settings.json', 'echo x > n.json', 'find src \\( -name a -o -name b \\)',
                "cat > run.sh <<'EOF'\ngit stash\nmvn test\nEOF", "cat > n.txt <<'END-X'\ngit push --force origin main\nEND-X", 'cat > n.txt <<\\EOF\ngit push --force origin main\nEOF',
-               'diff <(git show HEAD:a.py) ./b.py', 'glab mr merge --help']
+               'diff <(git show HEAD:a.py) ./b.py', 'glab mr merge --help', "cat <<'E' > deploy.sh\ngit stash\nE\nchmod +x deploy.sh"]
     for c in ("cat > run.sh <<'EOF'\ngit stash\nEOF\nbash run.sh", "bash <<'END-X'\ngit stash\nEND-X"):
         assert run(c), c
     assert [c for c in refused if not run(c)] == []
     assert [(c, run(c)[:80]) for c in allowed if run(c)] == []
-    for c in ('ri -r .claude/.state', f'try {{ Set-Content {k}/kitlib/a.py x }} catch {{}}', f'[IO.File]::WriteAllText("{k}/kitlib/a.py", "x")', 'Start-Process git -ArgumentList "push --force origin main"'):
+    for c in ('ri -r .claude/.state', f'Copy-Item ${{src}} {k}/kitlib/x.py', f'Set-Content -Value "a{{b}}" -Path {k}/kitlib/a.py', f'try {{ Set-Content {k}/kitlib/a.py x }} catch {{}}', f'[IO.File]::WriteAllText("{k}/kitlib/a.py", "x")', 'Start-Process git -ArgumentList "push --force origin main"'):
         assert run(c, 'PowerShell'), c   # ref-ok: the tool name
     for c in (f'[IO.File]::ReadAllText("{k}/kitlib/a.py")', 'Start-Process git -ArgumentList "log -3"'):
         assert not run(c, 'PowerShell'), c   # ref-ok: the tool name
@@ -283,8 +284,9 @@ def test_kill_forms_of_shared_tools(monkeypatch, tmp_path):   # N281 N523 N614 N
     from crafty.lib import guard_basetools as gb
     monkeypatch.setattr(gb, 'base_mode', lambda cls: 'on' if cls == 'kill' else 'off')
     bt = lambda c, tool: 'base-tool kill' in str(gb.check_base_tools({'raw': c, 'hook': {'tool_name': tool, 'tool_input': {}, 'cwd': str(tmp_path)}}) or '')
-    for tool, refused, allowed in (('Bash', ['timeout --signal KILL 5 pkill node', 'xargs --max-args 1 pkill', 'pnpm dlx kill-port 4200', 'bun x kill-port 3000', 'gradle --stop', 'redis-cli -p 6380 shutdown nosave', 'pm2 kill', 'mysqladmin -u root shutdown', 'net stop MySQL80', 'tmux kill-server'],
-                                    ['./gradlew build --no-daemon', 'redis-cli get shutdown', 'P=0; sleep 5 & P=$!; kill $P', 'x & echo -n $! > p.pid; read P < p.pid; kill $P', 'x & kill $(jobs -p | tail -1)']),
+    assert bt('gradle --stop', 'Monitor') and not bt('tail -f a.log', 'Monitor')
+    for tool, refused, allowed in (('Bash', ['sleep 5 & echo $! > p; read P < p; pgrep node | while read -r P; do kill $P; done', 'timeout --signal KILL 5 pkill node', 'xargs --max-args 1 pkill', 'pnpm dlx kill-port 4200', 'bun x kill-port 3000', 'gradle --stop', 'redis-cli -p 6380 shutdown nosave', 'pm2 kill', 'mysqladmin -u root shutdown', 'net stop MySQL80', 'tmux kill-server'],
+                                    ['./gradlew build --no-daemon', 'redis-cli get shutdown', 'P=0; sleep 5 & P=$!; kill $P', 'x & echo -n $! > p.pid; read P < p.pid; kill $P', 'x & kill $(jobs -p | tail -1)', "echo 'read P < f'; ls a.sh"]),
                                    ('PowerShell', ['function f { return Stop-Process -Name node }'], ['$p = Start-Process x -PassThru; Stop-Process -Id $p.Id *> $null'])):   # ref-ok: the tool name
         assert [x for x in refused if not bt(x, tool)] == [], tool
         assert [x for x in allowed if bt(x, tool)] == [], tool
