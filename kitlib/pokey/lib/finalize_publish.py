@@ -1,6 +1,6 @@
 """pokey finalize publish: evidence upload, report, tracker per subtask, indexes (moved from finalize.py; finalize re-exports _publish).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-741 publish"""
+Sections: L16-746 publish"""
 import contextlib, datetime as dt, getpass, glob, json, os, os.path as osp, re, sys
 
 from _kit import os_, paths
@@ -628,6 +628,7 @@ class _Publish:
             out['subtasks'].append(rec)
             return
         kept = {k: prev_rec[k] for k in ('failedTesting', 'statusFallback', 'kidsLeft') if k in prev_rec} if prev_rec and prev_rec.get('failedTesting') else {}   # the status is set once
+        attached = bool(prev_rec and prev_rec.get('attached'))   # the report is on the task: only its comment is missing
         if prev_rec and (prev_rec.get('noTracker') or prev_rec.get('commentFailed') or prev_rec.get('newerRun')):   # never posted: post it in full
             prev_rec = None
         retry = bool(news and prev_rec and prev_rec.get('bugError'))   # a tracker write failed: record the defects again (a re-run adds nothing twice)
@@ -654,13 +655,17 @@ class _Publish:
         text = self.qa_text(st, rec, c)
         if not step_on('steps.test.comment'):   # no result comment or attachment; the status rule below still runs
             posted = rec['commentOff'] = True
-        elif self.report_file:
+        elif self.report_file and not attached:
             posted = try_say(lambda: tracker.attach_or_link(st['id'], self.report_file, text, 'qa-result', re.sub(r'^(?!https?://).*', '', s(self.map.get('folderLink'))),
                                                          key=f'{self.report_key}:qa-report-file') or True, f"post the report on {st.get('id')}")
+            if isinstance(posted, dict) and posted.get('commentFailed'):
+                attached, posted = True, None
         else:   # edits the last result comment
+            text += f' (attached: {os.path.basename(self.report_file)})' if attached else ''
             posted = try_say(lambda: tracker.set_comment(st['id'], 'qa-result', text) or True, f"comment on {st.get('id')}")
         out['subtasks'].append(rec)
         if not posted:   # comment failed: post next run
+            rec.update({'attached': True} if attached else {})
             rec.update(kept, commentFailed=True, keptOpen='the results comment was not posted (see warning): re-run finalize')
             self.save()
             return
