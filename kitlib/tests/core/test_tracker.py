@@ -70,7 +70,7 @@ def test_held_parent_reopened_by_qa_moves_after_its_release(held_parent):
 @pytest.mark.parametrize('kids', [['in test'], ['closed'], ['in test', 'blocked']], ids=['all-in-test', 'all-closed', 'one-on-hold'])
 def test_held_parent_stays_out_of_in_test(held_parent, capsys, kids):
     """A hold on a parent's own record (done too) stops the rollup and deploy intest's direct write, whatever its subtasks say; never its subtask."""
-    from _kit import jsonio
+    from _kit import jsonio, paths
     from crafty.lib import task_status as ts
     view, wrote = held_parent
     view['subtasks'] = [{'id': f'k{n}', 'status': k} for n, k in enumerate(kids)]
@@ -83,6 +83,7 @@ def test_held_parent_stays_out_of_in_test(held_parent, capsys, kids):
         assert "parent HP kept 'promoted': not set to inTest: promotion held: deferred items: x" in capsys.readouterr().out
         jsonio.update_tracking(lambda t: t['tasks']['HP'].pop('holdPromotion'))
         assert ts.sync_tracker_parent(parent_id='HP') and wrote[1:] == [('HP', 'inTest')]
+        assert jsonio.read_state(paths.task_file('HP'))['kitStatus'] == 'inTest'   # the rollup's write is the kit's own
 
 
 def test_a_replayed_status_moves_or_queues_the_parent(held_parent, monkeypatch):
@@ -106,9 +107,11 @@ def test_a_replayed_status_moves_or_queues_the_parent(held_parent, monkeypatch):
         return 'ok'
     monkeypatch.setattr(T, '_set_status_raw', raw)
     monkeypatch.setattr(T, 'get_task', lambda i, fresh=False: view if i == 'HP' else {'id': i, 'name': 'k', 'status': 'in progress', 'parent': 'HP', 'subtasks': []})
+    jsonio.update_task_index('HP', lambda x: x.pop('kitStatus', None))
     T._outbox_add('status', 'k0', 'promoted', 'timed out')
     assert [x.split()[:3] for x in T.flush_outbox()] == [['SENT', 'status', 'k0']]
     assert [json.loads(x)['id'] for x in jsonio.read_text(paths.kit_path('outbox')).splitlines()] == ['HP'] and not T._REPLAY
+    assert 'kitStatus' not in jsonio.read_state(paths.task_file('HP'))   # queued: not written yet
 
 
 def test_a_parent_failed_by_hand_waits_for_a_fix_or_a_word(held_parent, monkeypatch):
