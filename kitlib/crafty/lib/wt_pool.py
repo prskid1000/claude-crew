@@ -1,11 +1,12 @@
 """Worktree slots per repo and lane branch upkeep (port of crafty/lib/wt_pool.py, in progress: slots + lanes first).
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
-Sections: L18-25 git · L28-72 slots · L75-157 worktrees · L160-488 lanes · L491-705 names · L708-805 helpers ·
-  L808-1313 branches · L1316-1353 sweep · L1356-1446 pool · L1449-1503 progress · L1506-1521 moved
+Sections: L19-26 git · L29-73 slots · L76-158 worktrees · L161-489 lanes · L492-706 names · L709-806 helpers ·
+  L809-1317 branches · L1320-1357 sweep · L1360-1450 pool · L1453-1507 progress · L1510-1525 moved
 """
 import contextlib, importlib, json, os, re, sys, threading
 import os.path as osp
+from concurrent.futures import ThreadPoolExecutor
 
 from _kit import clock, config, host, leases, os_, params, paths, status
 from _kit.config import BIRDS, bird_name   # noqa: F401  (envy kitlib re-exports both from here)
@@ -391,12 +392,12 @@ def lane_resync(dry_run=False):
     cfg, sm, code, _ = _envy()
     from _kit.paths import kit_stamp
     out, rows = [], []
+    if not dry_run:   # the network first, outside every lock: lanes share their checkouts, so each is fetched once, side by side
+        cos = dict.fromkeys(str((r.get('cfg') or {}).get('checkout') or '') for e in cfg.env_names() for r in cfg.env_repos(e).values())
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            list(ex.map(lambda co: git(co, 'fetch', '-q', 'origin', timeout=300), [c for c in cos if osp.exists(osp.join(c, '.git'))]))   # param-ok: hang bound
     for e in cfg.env_names():
         sf = sm.state_file(e)
-        if not dry_run:   # the network outside the lock
-            for co in dict.fromkeys(str((r.get('cfg') or {}).get('checkout') or '') for r in cfg.env_repos(e).values()):
-                if osp.exists(osp.join(co, '.git')):
-                    git(co, 'fetch', '-q', 'origin', timeout=300)   # param-ok: hang bound
         merged_why, st0 = {}, sm.read_state(e)
         if not lane_busy(e, st0):   # a busy lane is kept anyway: no host calls
             for r in cfg.env_repos(e).values():
@@ -830,7 +831,10 @@ def sync_generated(d, t, head0, mrs=''):
             return f"not only generated files conflict ({', '.join(other)})" + (f"; took the target's {', '.join(taken)}: after the rebase run repos[].regenerate run" if taken else '')
         last = sig
         for f in u:   # rebase: ours = target; none = target deleted it
-            if git(d, 'checkout', '-q', '--ours', '--', f).code:
+            if (co := git(d, 'checkout', '-q', '--ours', '--', f)).code:
+                stages = git(d, 'ls-files', '-u', '--', f)
+                if stages.code or any(x.split()[2:3] == ['2'] for x in _lines(stages)):   # the target has a version: never deleted
+                    return f"git could not take the target's {f}: {_last(co)}"
                 git(d, 'rm', '-q', '--', f)
             else:
                 git(d, 'add', '--', f)

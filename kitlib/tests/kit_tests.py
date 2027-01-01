@@ -26,7 +26,7 @@ KIT = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
 PYTESTS = osp.join(KIT, 'kitlib', 'tests')
 sys.path[:0] = [osp.join(KIT, 'kitlib'), PYTESTS]   # _kit, and kitlib/tests/mysqld.py
 from _kit import fmt  # noqa: E402
-from helpers import AREA_PRINT_LINES, area_print, file_key, last_on, named_in_kit, real_smokes, reused_lines, rm_tree, runs_again, smoke_areas, write_fail_log  # noqa: E402
+from helpers import AREA_PRINT_LINES, area_print, file_key, last_on, named_in_kit, real_smokes, reused_lines, rm_tree, runs_again, smoke_areas, stalled, write_fail_log  # noqa: E402
 # Every area sits in one set, by choice (test_kit_tests_runner.py checks it); lint NAME-TESTPREFIX refuses a stale name in either.
 EXTENDED = ('compact', 'crash-events', 'crash-looks', 'devtools', 'host-generic', 'host-github', 'kitbag-admin-tools', 'kitbag-lint', 'kitbag-naming', 'kitbag-scaffold', 'liquibase', 'mysql-base-move',
             'params', 'pipes', 'precheck', 'scope', 'storage', 'supervise-flags', 'supervise-report', 'supervise-resources', 'task-clock',
@@ -151,7 +151,7 @@ def run_pytest(args, out, beat=30, limit=6 * 3600, **kw):
     """pytest with a progress line every `beat` s (lesson 2026-12-05: a 45 min run printed nothing); its stdout / stderr kept whole."""
     import threading, types
     from _kit import proc
-    proc.children_end_with_me()   # a killed run takes pytest and its workers down: none writes on in a freed test slot
+    proc.children_end_with_me()   # a killed run ends pytest and workers
     p = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8', errors='replace', **kw)
     bufs = {'out': [], 'err': []}
     rd = [threading.Thread(target=lambda s, b: b.extend(iter(s.readline, '')), args=(s, bufs[k]), daemon=True) for k, s in (('out', p.stdout), ('err', p.stderr))]
@@ -164,6 +164,7 @@ def run_pytest(args, out, beat=30, limit=6 * 3600, **kw):
                 p.wait(timeout=beat)
                 break
             except subprocess.TimeoutExpired:
+                stalled(kw.get('env'), t0)
                 if time.time() - t0 < 2 * told:   # each line at twice the time of the last: 5 lines in 10 min, not 20
                     continue
                 told = time.time() - t0

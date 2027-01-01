@@ -244,5 +244,7 @@ def test_test_count_reads_each_runner():
             '53 passed in 0.19s': 53, '=== 2 skipped in 0.10s ===': 0, 'Ran 53 tests in 1.9s\n\nOK (skipped=3)': 50, 
             'BUILD SUCCESS in 3s': None, '': None,
             'Tests run: 7, Failures: 0, Errors: 0, Skipped: 0': 7, '[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 3': 0,
-            'Tests run: 3, Failures: 3, Errors: 0, Skipped: 0\nBUILD SUCCESS': 0, 'No tests found, exiting with code 0': 0, 'No test files found, exiting with code 0': 0}
+            'Tests run: 3, Failures: 3, Errors: 0, Skipped: 0\nBUILD SUCCESS': 0, 'No tests found, exiting with code 0': 0, 'No test files found, exiting with code 0': 0,
+            'ok  \tm/a\t0.1s [no tests to run]': 0, 'No tests were found!!!': 0,
+            'ok  \tm/a\t0.1s [no tests to run]\nok  \tm/b\t0.2s': None}
     assert {t: count(t) for t in seen} == seen

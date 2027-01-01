@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L40-366 rules · L369-577 diff checks · L580-883 context · L886-960 verb · L963-1164 selftest · L1167-1302 areas"""
+Sections: L40-369 rules · L372-583 diff checks · L586-889 context · L892-966 verb · L969-1173 selftest · L1176-1311 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 from _kit.os_ import PROSE_UNRUN, prose_unrun
@@ -124,8 +124,11 @@ def r_ui(c):
     line = re.search(r'(?im)^\s*[-*|]?\s*(\*\*)?UI(\*\*)?\s*[:|]\s*(.*)$', c.get('body') or '')
     if not line:
         return [('UI', f'UI files changed ({", ".join(ui[:3])}) and the body has no "UI:" line', '"UI: <committed spec or screenshot link>"')]
-    if re.search(r'(?i)not a UI change', line.group(3)):
+    said = line.group(3).strip().strip('*|` ')
+    if re.search(r'(?i)not a UI change', said):
         return [('UI', f'"UI: not a UI change" but UI files changed ({", ".join(ui[:3])})', '"UI: <committed spec or screenshot link>"')]
+    if not said or re.match(r'(?i)(none|pending|todo|tbd|n/?a)(?![\w./-])', said) or not re.search(r'https?://|\]\(|[\w.-]+[/\\][\w.-]+|[\w-]+\.[a-z]{2,4}\b', said):
+        return [('UI', f'UI files changed ({", ".join(ui[:3])}) and the "UI:" line names no proof: "{said[:40]}"', '"UI: <committed spec or screenshot link>"')]
     return []
 
 
@@ -376,16 +379,19 @@ KEY_NAMES = {n for n, _, least in KEYS if least}
 
 def added_lines(diff):
     """[(file, line, text)] of a -U0 diff's added lines."""
-    out, f, n = [], '', 0
+    out, f, n, left = [], '', 0, 0   # left: lines of the hunk still to come
     for ln in (diff or '').split('\n'):   # git's lines: a form feed ends none
         ln = ln.rstrip('\r')
-        if ln.startswith('+++ '):
-            f = ln[6:] if ln.startswith('+++ b/') else ''
-        elif (h := re.match(r'^@@ -\d+(?:,\d+)? \+(\d+)', ln)):
-            n = int(h.group(1))
-        elif ln.startswith('+') and f:
-            out.append((f, n, ln[1:]))
-            n += 1
+        if ln.startswith('+++ ') and left <= 0:   # inside a hunk "+++ x" is the added line "++ x"
+            f = ln[6:].rstrip('\t') if ln.startswith('+++ b/') else ''
+        elif (h := re.match(r'^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))?', ln)):
+            n = int(h.group(2))
+            left = sum(1 if x is None else int(x) for x in (h.group(1), h.group(3)))
+        else:
+            left -= ln[:1] in ('+', '-')
+            if ln.startswith('+') and f:
+                out.append((f, n, ln[1:]))
+                n += 1
     return out
 
 
@@ -988,6 +994,9 @@ def selftest():
     ex('HOW-TESTED: no table, no Not run line', len([x for x in run_rules({**good, 'body': body.replace('| Check | Result |\n|---|---|\n| tests | PASS |\nNot run: nothing\n', 'tests passed\n')}) if x[0] == 'HOW-TESTED']) == 2)
     ex('HOW-TESTED: a red cross next to PASS', 'HOW-TESTED' in codes({**good, 'body': body.replace('| tests | PASS |', '| tests | ❌ PASS 48/48 |')}))
     ex('UI: UI files and no UI line', 'UI' in codes({**good, 'uiFiles': ['src/a.html']}))
+    ui = lambda v: 'UI' in codes({**good, 'uiFiles': ['src/a.html'], 'body': body.replace('Not run: nothing', 'Not run: nothing' + chr(10) + 'UI: ' + v)})
+    ex('UI: a word is no proof', all(ui(v) for v in ('none', 'pending', 'n/a', 'todo', 'looks fine')))
+    ex('UI: a link or a path is', not any(ui(v) for v in ('e2e/a.spec.ts', 'https://x.test/shot', '[shot](u)', 'shot.png')))
     ex('UI: "not a UI change" with UI files changed', 'UI' in codes({**good, 'uiFiles': ['src/a.html'], 'body': body.replace('Not run: nothing', 'Not run: nothing\nUI: not a UI change')}))
     ex('DOCS: "Testing doc: see task" is no link', 'DOCS' in codes({**good, 'body': body.replace('Testing doc: https://d/1', 'Testing doc: see task')}))
     ex('TRACKER: no task link', 'TRACKER' in codes({**good, 'body': body.replace('https://t/t/T1', 'T1')}))

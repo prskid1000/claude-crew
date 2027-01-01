@@ -3,7 +3,7 @@ Usage: crafty.py check [-Dir d] [-Step quick|compile|typecheck|lint|test|e2e|bui
   [-Since yyyyMMddHHmmss] [-Show] [-Touched] [-Full] [-KnownBugs] [-RealAngular] [-Force] [-Lane <env>] [-Cmd "<runner command>"] [-Agent <id>]
 Exit codes: 0 ok · the failing step's code · 1 refused · 2 usage / no such step · 3 gate or test lock · 4 no container engine · 5 UNRUN / NOT_TESTED.
 Sections: L24-72 lock · L75-194 repo · L197-254 python env · L257-355 e2e lanes · L358-547 e2e · L550-578 migrations ·
-  L581-1069 steps
+  L581-1092 steps
 """
 import datetime as dt, fnmatch, glob, importlib.util, json, os, os.path as osp, re, sys, time
 from typing import Literal
@@ -676,10 +676,27 @@ def dot_folder_match(d, cmd):
         return ''
     named = re.search(r'(?:--config|-c)[ =]"?([^\s"]+)', cmd)
     for n in [named.group(1)] if named else ['jest.config.js', 'jest.config.ts', 'jest.config.cjs', 'jest.config.mjs', 'jest.config.json', 'package.json']:   # ref-ok: a product repo's jest config names
-        m = re.search(r'testMatch["\']?\s*:\s*\[((?:\s*(?:"[^"\n]*"|\'[^\'\n]*\')\s*,?)*)\s*\]', read_text(osp.join(d, n)) or '')
+        gap = r'(?:\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*'   # blanks and comments
+        m = re.search(r'testMatch["\']?\s*:\s*\[((?:' + gap + r'(?:"[^"\n]*"|\'[^\'\n]*\')' + gap + r',?)*)' + gap + r'\]', read_text(osp.join(d, n)) or '')
         if m:   # the flag replaces the list: every glob goes along
-            globs = [a or b for a, b in re.findall(r'"([^"\n]*)"|\'([^\'\n]*)\'', m.group(1))]
+            globs = [a or b for a, b in re.findall(r'//[^\n]*|/\*(?:[^*]|\*(?!/))*\*/|"([^"\n]*)"|\'([^\'\n]*)\'', m.group(1)) if a or b]
             return ' --testMatch ' + ' '.join('"' + re.sub(r'^(!?)<rootDir>/', r'\1**/', g) + '"' for g in globs) if any('<rootDir>' in g for g in globs) else ''
+    return ''
+
+
+def outside_path(d, cmd):
+    """The first argument of a -Cmd runner that names a file or folder outside d's checkout ('' = none); the program and a settings file may."""
+    top = _git(d, 'rev-parse', '--show-toplevel')[1].strip()
+    if not top:
+        return ''
+    words = [w.strip('"\'') for w in re.findall(r'"[^"]*"|\'[^\']*\'|\S+', cmd)]
+    for prev, w in zip(words, words[1:]):
+        p = w.split('::')[0]
+        if w.startswith('-') or prev in ('-c', '--config', '--rootdir', '-f', '--file', '-s', '--settings') or not re.search(r'[\\/]|^\.\.$', p):
+            continue
+        full = osp.join(d, p)
+        if osp.exists(full) and not (_full(full) + os.sep).startswith(_full(top) + os.sep):
+            return w
     return ''
 
 
@@ -828,6 +845,8 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
             cli.fail('Check', '-Cmd goes with -Step test only')
         if not re.search(RUNNER_RX, given):
             cli.fail('Check', f'-Cmd takes one test runner command (jest, vitest, pytest, unittest, node --test, mvn test, <pm> test), no chaining or inline code: {given}')
+        if x := outside_path(d, given):
+            cli.fail('Check', f'-Cmd runs tests of this checkout only, {x} is outside it: run it with -Dir of that checkout')
         if not show and work_tree(d) != _git(d, 'rev-parse', 'HEAD^{tree}')[1].strip():
             cli.fail('Check', '-Cmd records the head: commit, ignore or remove what git status lists first')
         force = ck['force'] = True   # it runs now: a stamp has no test count
@@ -1037,17 +1056,21 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
             if s == 'test' and tl and re.search(r'\b(mvn|mvnw|mvnd)\b', cmd) and not ct.tests_ran(d, bt0.timestamp()):   # its flags let a name that matches nothing pass
                 print(f'[check] exit 5: no test ran for -Tests {tests}: no such test class (not a pass){"; " + left if left else ""}')
                 return 5
+            if s == 'test' and tl and re.search(r'\b(mvn|mvnw|mvnd)\b', cmd) and (gone := ct.classes_not_run(d, bt0.timestamp(), [t for t in tl if t in cmd])):
+                print(f'[check] exit 5: no test ran for {", ".join(gone)}: no such test class (not a pass)')
+                return 5
             if s == 'test' and tl and re.search(r'\bdotnet\b.*\btest\b', cmd):
                 log = read_text(run_log) or ''
                 if 'No test matches the given testcase filter' in log and not re.search(r'Total(?: tests)?:\s*[1-9]', log):   # a solution prints it per project: only when none ran
                     print(f'[check] exit 5: no test ran for -Tests {tests}: no such test (not a pass)')
                     return 5
             if s == 'test' and not unrun:
-                count = test_count(read_text(run_log) or '')
+                said = read_text(run_log) or ''
+                count = test_count(said[len(prior):] if prior and said.startswith(prior) else said)   # this batch's own: an earlier count hid an empty one
                 if count == 0 or given and count is None:
                     print(f'[check] exit 5: {"no test ran" if count == 0 else "no test count in the output"}: not a pass, no merge proof (log {run_log}){"; " + left if left else ""}')
                     return 5
-            if s == 'build' and not unrun:
+            if s == 'build' and not unrun and tree and work_tree(d) == tree:   # a commit made while it ran is not what was built
                 cs.save_check_build(d, cmd, bt0, ck)
             if slot and not unrun and not given:
                 cs.save_stamp(d, slot, ck=ck)

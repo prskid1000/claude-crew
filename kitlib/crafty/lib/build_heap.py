@@ -2,7 +2,7 @@
 peak x 1.25 (no history: gate.startHeapGB.<maven|gradle|node>), at least gate.heapMinGB; an inherited -Xmx / --max-old-space-size
 is replaced. Built-in GB defaults are sized for 64 GB of RAM: a smaller machine scales them down (RAM rounded up to 8 GB).
 Usage: import from crafty.lib.gate (no CLI). Exit codes: none (library).
-Sections: L13-30 scale · L33-61 heap · L64-87 env
+Sections: L13-30 scale · L33-62 heap · L65-88 env
 """
 import math, os, os.path as osp, re
 
@@ -32,10 +32,11 @@ def kind_gb(kind):
 
 # ---- heap: cap, floor and need from the learned peaks
 def top_peak(peaks, same=()):
-    """Highest of the last 5 peaks and of this command's own; one far above all others is a fluke until it repeats."""
-    last = sorted(peaks[-5:]) or [0.0]
-    top = last[-2] if len(last) > 2 and last[-1] > 4 * last[-2] else last[-1]
-    return max([top, *same])
+    """Highest of the last 5 peaks and of this command's own last 5; in each, one far above all others is a fluke until it repeats."""
+    def steady(xs):
+        last = sorted(xs[-5:]) or [0.0]
+        return last[-2] if len(last) > 2 and last[-1] > 4 * last[-2] else last[-1]
+    return max(steady(peaks), steady(list(same)))
 
 
 def gate_heap(kind, peaks, need_gb, need, same=()):

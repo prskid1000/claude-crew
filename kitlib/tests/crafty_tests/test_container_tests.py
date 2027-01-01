@@ -253,6 +253,9 @@ def test_tests_ran_needs_a_fresh_report_of_the_module_or_one_below(tmp_path):
     (rep / 'TEST-a.xml').write_text('x', encoding='utf-8')
     os.utime(rep / 'TEST-a.xml', (1000, 1000))
     assert ct.tests_ran(str(tmp_path), 999) and not ct.tests_ran(str(tmp_path), 1001)
+    (rep / 'TEST-p.q.AuthTest$Inner.xml').write_text('x', encoding='utf-8')
+    names = ['AuthTest', 'p.q.AuthTest#one', 'Missing*', 'GoneTest']
+    assert ct.classes_not_run(str(tmp_path), 0, names) == ['GoneTest']   # every named class needs its own report
 
 
 def test_reactor_between_keeps_a_changed_module_whatever_its_slashes():

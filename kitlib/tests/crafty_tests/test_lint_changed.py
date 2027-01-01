@@ -45,8 +45,10 @@ def test_custom_chunks_and_unlinted_names_code_without_a_linter(tmp_path, monkey
     runs = []
 
     class R:
-        stdout, stderr = b'', b''
-    monkeypatch.setattr(L.subprocess, 'run', lambda cmd, **kw: runs.append(cmd.count('"') // 2) or R())
+        communicate = staticmethod(lambda timeout=None: (b'', b''))
+    from _kit import proc
+    monkeypatch.setattr(L, 'WIN', True)
+    monkeypatch.setattr(proc, 'spawn_hidden', lambda cmd, **kw: runs.append(cmd.count('"') // 2) or R())
     row = {'lint': [{'glob': '**/*.java', 'run': 'pmd {files}'}]}
     rels = [f'src/A{i}.java' for i in range(45)] + ['tool.py', 'README.md', 'web/a.ts']
     assert L.custom(str(tmp_path), rels, row, 1000) == [] and runs == [40, 5]

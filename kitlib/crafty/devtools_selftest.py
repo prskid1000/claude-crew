@@ -1,7 +1,7 @@
 # devtools_selftest.py: devtools.py selftest's helpers (process gates, publish rounds, report adapters).
 # Usage: devtools.py runs it in its own namespace (_part('selftest')): devtools' names are its names; never imported or run alone.
 # The verb: python -X utf8 devtools.py selftest. Exit codes: none (devtools.py's).
-# Sections: L6-561 selftest · L564-1239 selftest helpers
+# Sections: L6-566 selftest · L569-1244 selftest helpers
 
 # ---- selftest: offline checks
 def selftest():
@@ -230,7 +230,7 @@ def selftest():
                 return put or {}
             if verb == 'mr.get':
                 return {'state': 'merged'} if st['merged'] else {'state': 'opened', 'sha': 'abc', 'source_branch': 'f/x', 'target_branch': 'main', 'updated_at': old, 'head_pipeline': hp}
-            return {'ci.runs': list(runs) if isinstance(runs, tuple) else runs, 'ci.config': cfg}.get(verb, {})
+            return {'ci.runs': list(runs) if isinstance(runs, tuple) else runs, 'ci.config': cfg, 'mr.update': {'web_url': 'u'}}.get(verb, {})
         return h
     merged = lambda: [a for v, a in calls if v == 'mr.merge']
     sleep0, time.sleep = time.sleep, lambda s: None   # fake clock: re-read waits cost nothing
@@ -298,6 +298,11 @@ def selftest():
         calls.clear(); g['_host'] = nd('- Testing doc: https://doc/1 (none of the old steps)')
         expect('MR body "Testing doc: none": NOT_MERGED, no merge call; a linked doc merges', merge_word(r) == 'NOT_MERGED' and 'Testing doc: none' in r
                and none_merged and merge_word(auto_merge('.', '7')) == 'MERGED' and ok == ['MERGED', 'MERGED'])
+        st0, modes = CFG.get('steps'), []
+        for mode in ('block', 'warn', 'off'):
+            CFG['steps'] = {**(st0 or {}), 'dev': {'gate': {'merge': mode}}}; calls.clear(); g['_host'] = nd('- Testing doc: none'); modes.append(merge_word(auto_merge('.', '7')))
+        CFG.pop('steps') if st0 is None else CFG.update(steps=st0)
+        expect('the docs rule at a merge: block refuses, warn and off merge', modes == ['NOT_MERGED', 'MERGED', 'MERGED'])
         tt0 = g['TRACKER_TYPE']; g['TRACKER_TYPE'] = 'clickup'
         calls.clear(); g['_host'] = nd('https://app.clickup.com/t/9\n- Testing doc: pending'); rp = auto_merge('.', '7'); pend = not merged()
         g['OVERRIDE'] = 'owner: waive the local loop'; calls.clear(); g['_host'] = nd('https://app.clickup.com/t/9\n- Testing doc: pending')
@@ -324,7 +329,7 @@ def selftest():
                rnd == 'MERGED' and any('https://d/testing-doc' in b for b in upn))
         g['_host'] = tb(lb.replace('pending', 'none')); rnone = merge_word(auto_merge('.', '7')); rt0, ups = g['read_tracking'], []
         g['read_tracking'] = lambda *a: {'tasks': {'T7': {'mrs': ['o/web!5', 'web!6']}}}
-        g['_host'] = lambda v, **a: (ups.append(a) or {}) if v == 'mr.update' else ({'state': 'opened', 'title': 't', 'description': 'x\n- **Sibling MRs:** none'} if a.get('repo') == 'o/web' else {})
+        g['_host'] = lambda v, **a: (ups.append(a) or {'web_url': 'u'}) if v == 'mr.update' else ({'state': 'opened', 'title': 't', 'description': 'x\n- **Sibling MRs:** none'} if a.get('repo') == 'o/web' else {})
         cfg0 = g['CFG']; g['CFG'] = {}   # hermetic: a live repos[] entry 'web' would rewrite o/web!5
         with _c.redirect_stderr(io.StringIO()):
             rr = refresh_mr_docs('T7', 'github', states=(rst := []))
@@ -899,14 +904,14 @@ def _publish_selftest(expect, refused):
                    and not ai_doc_gaps(ai_ui.replace('Setup: n/a', 'Setup: list L-7').replace('[j](https://j)', '![A1](https://i/a.png)'), good, 'T9')
                    and not ai_doc_gaps(ai_ui.replace('Setup: n/a', 'Setup: none created; reused list L-7').replace('[j](https://j)', '![A1](https://i/a.png)'), good, 'T9'))
             g.update(task_link=lambda: 'tracker/t/', _mr_task=lambda *a: 'T9')
-            mq = _merge_docs({'title': 't'}, 'g/r', '5', lambda v, **a: {}, 'tracker/t/T9')
+            mq = _merge_docs({'title': 't'}, 'g/r', '5', lambda v, **a: {'web_url': 'u'}, 'tracker/t/T9')
             expect('merge: a task MR whose published AI doc has no UI case for changed UI files -> NOT_MERGED (the finish gate on a doc --key route)',
                    'no UI case' in mq and mq.endswith('NOT_MERGED'))
             n_r = len(_pub_read('T9:testing-ai').get('rounds') or [])   # doc --quality-ok with the AI doc off (docs.testingDocs=human): recorded, merge reads it for that round only
             _pub_update('T9:testing-ai', qualityWaived='a person checks the labels on staging', waivedRounds=n_r)
-            wq = _merge_docs({'title': 't'}, 'g/r', '5', lambda v, **a: {}, 'tracker/t/T9')
+            wq = _merge_docs({'title': 't'}, 'g/r', '5', lambda v, **a: {'web_url': 'u'}, 'tracker/t/T9')
             _pub_update('T9:testing-ai', waivedRounds=n_r - 1)
-            nq = _merge_docs({'title': 't'}, 'g/r', '5', lambda v, **a: {}, 'tracker/t/T9')
+            nq = _merge_docs({'title': 't'}, 'g/r', '5', lambda v, **a: {'web_url': 'u'}, 'tracker/t/T9')
             _pub_update('T9:testing-ai', qualityWaived='', waivedRounds=0)
             expect('merge: a recorded --quality-ok (AI doc not published) passes its own round; a later round is judged again',
                    not wq.endswith('NOT_MERGED') and nq.endswith('NOT_MERGED'))
@@ -919,7 +924,7 @@ def _publish_selftest(expect, refused):
             expect('--quality-ok: the gaps are printed and logged, never silent; it never drops a required doc (finish without the AI doc refused)',
                    qe.getvalue().count('--quality-ok waives: header cell(s) Logins') == 2 and not qf[0] and 'no AI testing doc' in qf[1])   # _check_doc + publish; the pre-check is quiet
             expect('doc --quality-ok: the published doc ends with the waiver line; a human doc\'s waiver leaves the AI doc gate at merge',
-                   f'{QUALITY_LINE} a person checks' in open(uq, encoding='utf-8').read() and _merge_docs({'title': 't'}, 'g/r', '5', lambda v, **a: {}, 'tracker/t/T9').endswith('NOT_MERGED'))
+                   f'{QUALITY_LINE} a person checks' in open(uq, encoding='utf-8').read() and _merge_docs({'title': 't'}, 'g/r', '5', lambda v, **a: {'web_url': 'u'}, 'tracker/t/T9').endswith('NOT_MERGED'))
             _pub_write('T9:testing-doc', pr)   # the rounds below start from round 2
         finally:
             g['ui_facts'], g['QUALITY_OK'], (g['task_link'], g['_mr_task']), g['_loop_waived'] = uf0, keep_q, keep_mt, lw0
