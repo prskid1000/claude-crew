@@ -695,7 +695,7 @@ def background_call(name, script, a, on_seconds=None, cost=0.0, start=True):
                 on_seconds((dt.datetime.fromtimestamp(osp.getmtime(base + '.out')) - _dt(run.get('at'))).total_seconds())
             run['read'] = True
             write_atomic(base + '.json', json.dumps(run, separators=(',', ':')))
-        if not busy and start:
+        if not busy and (start or not out or any(x.startswith('WATCH background ') for x in out)):   # a failed job always starts again
             for x in ('.out', '.err'):
                 with contextlib.suppress(OSError):
                     os.remove(base + x)

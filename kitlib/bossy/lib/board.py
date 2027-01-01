@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L18-654 helpers · L657-909 check · L912-989 verbs · L992-1116 handoffs"""
+Sections: L18-652 helpers · L655-907 check · L910-987 verbs · L990-1114 handoffs"""
 import contextlib, datetime, glob, json, os, re, time, uuid
 import os.path as osp
 from typing import Literal
@@ -411,9 +411,8 @@ def _join_locked(a, d, stale):
         notes.append(f'second-tester check not run: {type(e).__name__}: {e}')
     for e, tail, env, ids in twins:
         if not (tail.get('killed') or tail.get('cut')) and (tail.get('waits') or not tail.get('ended')) and (_age(e, now) < stale or _tx_moved(e, every)):
-            print(f"REFUSED board join: {e.get('agent')} (run {e.get('run') or '-'}, session {e.get('session')}) still tests {', '.join(ids)} on {env}. Test nothing, tell the coordinator: "
-                  'one of you is stopped, or your checks differ: then join with -Items <your check ids>')
-            return 1
+            return _refused(1, f"REFUSED board join: {e.get('agent')} (run {e.get('run') or '-'}, session {e.get('session')}) still tests {', '.join(ids)} on {env}. Test nothing, tell the coordinator: "
+                               'one of you is stopped, or your checks differ: then join with -Items <your check ids>')
     if peer:
         b = agent
         if auto:
@@ -573,8 +572,7 @@ def _beat(a, d, stale):
     s = a['session'] or supervise_report.find_caller_session('board beat')
     f = osp.join(d, f'{s}.json')
     if not s or not osp.exists(f):
-        print(f"board beat: unknown session '{s or ''}': board join first, then beat with the SESSION it prints")
-        return 3
+        return _refused(3, f"board beat: unknown session '{s or ''}': board join first, then beat with the SESSION it prints")
     got = {}
 
     def ch(x):   # a beat proves it lives: a reaped row is back, no crash mark
@@ -697,7 +695,9 @@ def _check(a, d, stale):
     mine = norm(a['worktree'])
     others = [e for e in active(stale) if e.get('session') != a['session'] and mine in _claims(e.get('worktrees'))]
     if others:
-        util.emit([f"OTHER WRITER: {a['worktree']}: {e.get('agent')} (session {e.get('session')}, status {e.get('status')}, beat {_hm(e.get('beat'))})" for e in others])
+        said = [f"OTHER WRITER: {a['worktree']}: {e.get('agent')} (session {e.get('session')}, status {e.get('status')}, beat {_hm(e.get('beat'))})" for e in others]
+        log.CALL['why'] = '; '.join(said)
+        util.emit(said)
         return 1
     if a['session'] and claim_worktree(a['session'], a['worktree']):   # claimed: cleanup keeps it
         return 1
@@ -710,15 +710,13 @@ def _leave_stopped(a, every):
     """-Status stopped: the coordinator stopped a workflow: its rows close; leases and checkpoints stay for resume."""
     run = a['run']
     if not run or a['session'] or (a['status'] == 'parked' and not a['agent']):
-        print('usage: board leave -Run <run> -Status stopped (every open row of a workflow you stopped) | '
-              '-Run <run> -Agent <row or step> -Status stopped|parked [-Reason <why>] (one row: closed, or shown STOPPED)')
-        return 2
+        return _refused(2, 'usage: board leave -Run <run> -Status stopped (every open row of a workflow you stopped) | '
+                           '-Run <run> -Agent <row or step> -Status stopped|parked [-Reason <why>] (one row: closed, or shown STOPPED)')
     if a['agent']:
         return _leave_row(a, every)
     gone =[e for e in every if e.get('status') != 'left' and e.get('run') == run and str(e.get('type') or '') != 'coordinator']
     if not util.active_pause(run) and not a['force'] and (not gone or any(util.holder_alive(e) is not False for e in gone)):
-        print(f'refused: no stop covers run {run} (its agents may still work); bossy.py stop -Run {run} first, or -Force for a workflow you stopped')   # refused-ok: compare pins the legacy text
-        return 1
+        return _refused(1, f'refused: no stop covers run {run} (its agents may still work); bossy.py stop -Run {run} first, or -Force for a workflow you stopped')   # refused-ok: compare pins the legacy text
     for e in gone:
         _set(e['_file'], status='left', stopped=paths.kit_stamp(), closedBy='workflow stopped')
         work.end(e)

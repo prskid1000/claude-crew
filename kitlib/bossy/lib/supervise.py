@@ -8,9 +8,9 @@ pause covers product or kit runs), the report, page and ACT wake lines (supervis
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines (a repeat of the last
 beat: its head; -Full: whole) + stderr NEXT= / HEARTBEAT_PROMPT= (when new); -Collect -Json: {at, seconds, summary, flags, report, wake, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
-Sections: L27-30 helpers · L33-164 context · L167-295 workflows · L298-420 board · L423-534 status · L537-724 tracker ·
-  L727-889 QA · L892-930 decisions · L933-986 retro · L989-1032 anomalies · L1035-1237 sweep · L1240-1277 server ·
-  L1280-1509 heartbeat
+Sections: L27-30 helpers · L33-164 context · L167-295 workflows · L298-420 board · L423-534 status · L537-725 tracker ·
+  L728-890 QA · L893-931 decisions · L934-987 retro · L990-1033 anomalies · L1036-1238 sweep · L1241-1278 server ·
+  L1281-1510 heartbeat
 """
 import contextlib, datetime, hashlib, importlib, itertools, json, math, os, re, sys, time, traceback
 import os.path as osp
@@ -627,7 +627,8 @@ def sec_tracker_checks(sw):
     due = sw.within('kit lint') and outcomes.upkeep_due()   # live-clone pull + kit lint in every sweep (owner 2026-12-10): no lease held; its file holds the result
     if due and (sw.auto_fix or due == 'lint'):   # a held pull retries each sweep
         background_flags(sw, sw.bounded('bossy', ['upkeep'] + (['-PullOnly'] if due == 'pull' else []) + ([] if sw.auto_fix else ['-NoPull'])))
-    background_flags(sw, outcomes.upkeep_alarms())
+    for l in outcomes.upkeep_alarms():
+        sw.flag('WATCH', l[6:], 'Fix it (lint: python -X utf8 kitbag.py lint lists the problems), then python -X utf8 bossy.py upkeep clears this flag.')
     if not sw.auto_fix:
         return
     skip = track_skip(tracking().get('tasks') or {})

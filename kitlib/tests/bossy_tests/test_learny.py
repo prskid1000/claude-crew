@@ -326,8 +326,8 @@ def test_live_clone_pull_and_upkeep_due(kit_env, monkeypatch):
         jsonio.write_atomic(learny._upkeep_file(), jsonio.compact({'at': learny._stamp(learny.util.now()), 'live': lag}))
         assert learny.upkeep_due() == due, lag
     from bossy.lib import supervise
-    got = []
-    sw = types.SimpleNamespace(within=lambda *a: False, auto_fix=False, flag=lambda *a, **k: got.append(a[1]))
+    got, advice = [], []
+    sw = types.SimpleNamespace(within=lambda *a: False, auto_fix=False, flag=lambda *a, **k: got.append(a[1]) or advice.append(a[2]))
     for doc, said in (({'rc': 0, 'live': 'BEHIND 2: pull failed: no', 'lint': ['kitbag lint: 3 problem(s) in k']}, ['upkeep: live clone: BEHIND 2: pull failed: no', 'upkeep: kitbag lint: 3 problem(s) in k']),
                       ({'rc': 1, 'live': 'current', 'lint': ['Traceback']}, ['upkeep: kitbag lint did not finish: exit 1']),
                       ({'rc': 0, 'live': 'BEHIND 2: pulled', 'lint': ['kitbag lint: 0 problem(s) in k']}, [])):   # N241: flagged each sweep until it is clean
@@ -335,6 +335,7 @@ def test_live_clone_pull_and_upkeep_due(kit_env, monkeypatch):
         got.clear()
         supervise.sec_tracker_checks(sw)
         assert [g for g in got if 'upkeep' in g] == [f'background {x}' for x in said], doc
+    assert advice and all('bossy.py upkeep' in x for x in advice), advice
     outcomes.upkeep(no_pull=True)   # the sweep's upkeep: lag + lint into the file learny prep reads
     assert (outcomes.jsonio.read_json(outcomes._upkeep_file()) or {}).get('live') == 'BEHIND 2: not pulled (a stop holds auto-fixes)'
     st['rev-list'] = '0'

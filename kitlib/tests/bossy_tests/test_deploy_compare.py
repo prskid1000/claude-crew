@@ -253,3 +253,8 @@ def test_a_fresh_plan_job_is_read_without_starting_another(kit_env):
         got = jsonio.read_json(pc)
         assert got['at'] == was and (got['asked'] == was) is (asked == 5), got
     assert starts == [False, True], starts
+    sw.bounded = lambda s, a, start=True: ['WATCH background deploy plan failed: OSError']
+    was = ago(5)
+    jsonio.write_atomic(pc, json.dumps({'at': ago(600), 'asked': was}))
+    deploy_supervise.supervise_flags_deploys(sw=sw)
+    assert jsonio.read_json(pc)['asked'] != was   # it was started again

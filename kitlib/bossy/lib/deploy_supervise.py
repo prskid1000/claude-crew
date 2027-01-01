@@ -602,7 +602,7 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
             age = util.minutes_since(from_, now) if from_ else None
             again = not sw or age is None or age >= util.fparam('deploy.planCacheMinutes')   # the job just read is fresh: no second plan (N597)
             out_ = bounded('bossy', ['deploy', 'plan', '-Json', '-TimeoutSec', int(util.fparam('deploy.planTimeoutSec'))], **({} if again else {'start': False}))
-            asked = asked if again else from_
+            asked = asked if again or any(x.startswith('WATCH ') for x in out_) else from_
             txt = '\n'.join(out_).strip()
             if re.match(r'^[\[{]', txt):
                 try:
