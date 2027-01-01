@@ -418,3 +418,59 @@ def test_client_traffic_keeps_no_lease_a_train_waits_on(monkeypatch):
     monkeypatch.setattr(daemon.state, 'read_state', lambda e: st)
     daemon._loop_demand('shop', types.SimpleNamespace(tick=1, client_need={}), st)
     assert st['leases']['ag'].get('lastUse') and 'lastUse' not in st['leases']['main']
+
+
+def test_restore_asks_who_calls_and_wait_finds_the_env(monkeypatch):
+    """restore: the callers of sql -Fix only (-DryRun: anyone); wait without -Env finds the env that holds the request id."""
+    from envy.lib import config, db, state, verbs
+    monkeypatch.setattr(db, 'marks_on', lambda e: False)
+    for who, dry, want in (('devy-web', False, 'restore refused'), ('devy-web', True, 'needs marks'), ('datay-1', False, 'needs marks'), ('main', False, 'needs marks')):
+        monkeypatch.setattr(state, 'AGENT', who)
+        with pytest.raises(RuntimeError, match=want):
+            verbs._v_restore({'e': 'shop', 'dry_run': dry})
+    asked = []
+    monkeypatch.setattr(config, 'env_names', lambda: ['a', 'b'])
+    monkeypatch.setattr(config, 'get_env_cfg', lambda e: {'group': 'g'})
+    monkeypatch.setattr(state, 'read_state', lambda e: {'requests': [{'id': 'r1'}] if e == 'b' else [], 'leases': {}})
+    monkeypatch.setitem(verbs._VERB_FNS, 'wait', lambda p: asked.append(p['e']))
+    verbs.localenv('wait', id_='r1', agent='devy-web')
+    assert asked == ['b']
+
+
+def test_use_and_up_say_when_a_service_was_not_started_by_the_env(monkeypatch, capsys):
+    from _kit import os_
+    from envy.lib import config, procs, state, verbs
+    monkeypatch.setattr(os_, 'wait_change', lambda step, *a, **k: step())
+    monkeypatch.setattr(config, 'svc', lambda e, n: {'name': n, 'port': 8443})
+    monkeypatch.setattr(config, 'managed', lambda s: True)
+    monkeypatch.setattr(procs, 'healthy', lambda e, s: True)
+    monkeypatch.setattr(procs, 'get_port_pids', lambda p: [42])
+    monkeypatch.setattr(state, 'read_state', lambda e: {'services': {'api': {'status': 'up'}, 'web': {'pid': 7}}})
+    monkeypatch.setattr(state, 'owned', lambda x, tag='': bool(x and x.get('pid')))
+    assert verbs.wait_up('shop', ['api', 'web'])
+    out = capsys.readouterr().out
+    assert 'api adopted: process 42, not started by the environment' in out and 'web adopted' not in out
+
+
+def test_a_killed_restore_leaves_no_scheduled_job_off(monkeypatch, tmp_path):
+    """restore_db writes the jobs it switches off into the env state first; what a killed restore left off goes on again at the daemon's next chores."""
+    from envy.lib import config, db, db_presets, procs, state
+    said = []
+
+    def sql(e, q, *a):
+        if 'information_schema.EVENTS' in q:
+            return [['s', 'job']]
+        if q.startswith('ALTER EVENT'):
+            said.append((q.split()[-1], state.read_state(e).get('pausedEvents')))
+        return []
+    for o, n, v in ((state, 'state_file', lambda e: str(tmp_path / 'st.json')), (config, 'get_env_cfg', lambda e: {}), (config, 'event', lambda *a, **k: None),
+                    (db, 'snap_on', lambda e: False), (db, 'db_svc_down', lambda e: False), (db, 'marks_on', lambda e: False), (db_presets, 'db_sql', sql),
+                    (db_presets, 'get_db_pos', lambda e: 'binlog.1:1'), (db_presets, 'test_db_temp', lambda e: False), (db_presets, 'run_db_pool', None)):
+        monkeypatch.setattr(o, n, v)
+    assert 'no schemas' in db.restore_db('shop', {}, [], {}) and said == []
+    assert 'needs db.rollback' in db.restore_db('shop', {'name': 'm'}, ['s'], {}, use_tool=True)   # it ends early: the jobs are on again
+    assert said == [('DISABLE', [['s', 'job']]), ('ENABLE', [['s', 'job']])] and state.read_state('shop')['pausedEvents'] == []
+    said.clear()
+    state.update_state('shop', lambda s: s.update(pausedEvents=[['s', 'left']]))   # a kill between the two
+    assert procs.db_chores('shop', state.read_state('shop'), {}) == ['1 scheduled job(s) on again']
+    assert [x[0] for x in said] == ['ENABLE'] and state.read_state('shop')['pausedEvents'] == []

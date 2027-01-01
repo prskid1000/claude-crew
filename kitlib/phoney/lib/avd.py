@@ -51,9 +51,9 @@ def _new_avd(c, sdk, avd_home, name):
         cfg = re.sub(rx, lambda _m: line, cfg) if re.search(rx, cfg) else cfg.rstrip() + f'\r\n{line}\r\n'
     if not IS_WIN:
         cfg = cfg.replace('\\', '/')   # template uses Windows separators
-    with open(osp.join(d, 'config.ini'), 'w', encoding='ascii', newline='') as fh:
+    with open(osp.join(d, 'config.ini'), 'w', encoding='utf-8', newline='') as fh:
         fh.write(cfg)
-    with open(osp.join(avd_home, f'{name}.ini'), 'w', encoding='ascii') as fh:
+    with open(osp.join(avd_home, f'{name}.ini'), 'w', encoding='utf-8') as fh:
         fh.write('\n'.join(['avd.ini.encoding=UTF-8', f'path={d}', f'path.rel=avd{os.sep}{name}.avd', f'target={api}']) + '\n')
     say(f'{name} created in {avd_home} (first boot takes minutes)')
 

@@ -2,7 +2,7 @@
 Queue tickets, learned need per kind|project, heap caps (crafty.lib.build_heap), backfill, peak sampling, history.
 Usage: crafty.py gate [-Cmd] "<command>" [-Dir <dir>] [-WaitMinutes n] [-KeepFreeGB n] [-NeedGB n [-NeedKey <param>]] [-MaxParallel n] [-Log <file>]
 Exit codes: the command's code · 2 refused (whole e2e suite, a quoted part cmd.exe would run) · 3 no start in time or a STOP.
-Sections: L20-83 kinds · L86-222 helpers · L225-528 run
+Sections: L20-83 kinds · L86-222 helpers · L225-532 run
 """
 import contextlib, datetime as dt, json, math, os, os.path as osp, re, subprocess, time
 
@@ -453,6 +453,10 @@ def gate(cmd, *, dir='', wait_minutes: int = -1, keep_free_gb: float = -1.0, nee
                     # the limit that holds it is the one named: RAM left, Windows' free commit, or the number of builds at once
                     held = f'would leave {round(left, 1)} GB (< {keep_free_gb})' if left < keep_free_gb else \
                         'the free commit is too small' if not G.commit_ok(s['mem'], need + s['promised'], keep_free_gb) else f'{s["running"]} build(s) at once is the limit'
+                    why = 'disk' if dh else 'mem' if left < keep_free_gb or not G.commit_ok(s['mem'], need + s['promised'], keep_free_gb) else 'parallel'
+                    if gtk.get('wait') != why:   # envy stops idle services for a memory wait only
+                        gtk['wait'] = why
+                        write_ticket()
                     msg = f"[gate] waiting: {s['avail']} GB available{G.commit_low(s['mem'], need + s['promised'])}, {s['promised']} GB promised to {s['running']} running -> {held}"
                     if dh:
                         msg = f'[gate] waiting: {G.hold_text(dh)}'

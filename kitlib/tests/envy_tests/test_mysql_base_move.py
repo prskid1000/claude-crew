@@ -1,6 +1,6 @@
 """mysql-base-move: envy/lib/mysql_base_move.py (lane ini, the kit.local.json edit, dry run and refusals, -Rename / -Rollback, -Ids nn),
 envy lane ids (laneIds bird / nn), the lane pick, the lane standard rows and lane resync, db_flashback offline parsing (touched slices, CREATE text, inverse ALTER). Usage: python -X utf8 kitlib/tests/kit_tests.py --area mysql-base-move. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import glob, json, os, re, shutil, socket, types
+import glob, itertools, json, os, re, shutil, socket, types
 import os.path as osp
 
 import pytest
@@ -108,6 +108,15 @@ def test_apply_writes_only_what_is_kept(tmp_path, monkeypatch):
     assert {'--single-transaction', '--no-tablespaces', '--routines', '--triggers', '--events'} <= set(dump) and dump[-2:] == ['--databases', 'shop']
     assert not re.search('CLONE LOCAL|DROP DATABASE|INSTALL PLUGIN', ' '.join(sent + [' '.join(a) for a in argvs]), re.I)
     assert osp.isfile(osp.join(lane_dir, 'lane-ready.txt'))
+    shutil.rmtree(lane_dir)
+    ticks, killed = itertools.count(0, 60), []
+    monkeypatch.setattr(m, 'time', types.SimpleNamespace(time=lambda: next(ticks), sleep=lambda s: None))
+    monkeypatch.setattr(m.proc, 'kill_tree', killed.append)
+    stuck = lambda argv, **kw: types.SimpleNamespace(**{**vars(spawn(argv)), 'pid': 7, 'poll': lambda: None})
+    monkeypatch.setattr(m.proc, 'spawn_hidden', lambda argv, **kw: stuck(argv) if '--skip-log-bin' in argv else spawn(argv))
+    lane_dir = str(tmp_path / 'lane-\u00fc')
+    copy()
+    assert killed == [7] and '\u00fc' in (tmp_path / 'lane1.ini').read_text(encoding='utf-8')
     cf = tmp_path / 'k.json'   # the kept schemas come from the registry name column envy tenant_cfg reads
     cf.write_text('{"localEnv": {"envs": {"shop": {"tenants": {"registry": {"name": "tenant_name"}}}, "docs": {"tenants": {"name": "x;y"}}},'
                   ' "defaults": {"tenants": {"name": "schema_name"}}}}', encoding='utf-8')
@@ -266,14 +275,6 @@ def test_lane_ids_nn(envy_conf, capsys, tmp_path):
     with pytest.raises(m.cli.Stop, match='at most 9'):   # lane-<10i+k> would repeat across base envs
         m.nn_pairs({'shop': {'lanes': {'max': 10}}, 'desk': {}}, ['falcon'])
     assert m._free_mb(str(tmp_path / 'not' / 'yet')) > 0   # the nearest existing folder's disk
-    with pytest.raises(m.cli.Stop, match='non-ASCII'):   # lane inis are written ascii
-        m.main(lanes=str(tmp_path / 'lanes-ü'), targets=['x'])
-    ini, ok = tmp_path / 'mysql-shop.ini', tmp_path / 'mysql-ok.ini'
-    ini.write_text('[mysqld]\n# café\n', encoding='utf-8')
-    ok.write_text('[mysqld]\n', encoding='utf-8')
-    assert m._ini_not_ascii(str(ini)) and not m._ini_not_ascii(str(ok))
-    with pytest.raises(m.cli.Stop, match='non-ASCII lines'):   # before any datadir is removed or sql runs
-        m._apply_copy(plan=[], ini_from=str(ini), mysql='', mysqld='', mysqldump='', bin='', donor_port=0, verify_port=0, admin_schema='', pool_table='')
 
 
 def test_no_old_lane_ids():
@@ -334,6 +335,10 @@ def test_rename_apply_rollback(mk, ren):
     for rx in (r'mysql-shop2 -> .*mysql-shop-kestrel', r'shop-kestrel\.json', r'shop-kestrel-api\.cmd', r'shop-kestrel-api\.log', r'shop-kestrel\.env'):
         assert re.search(rx, rn), (rx, rn)
     assert osp.exists(f'{ln}/mysql-shop2') and not osp.exists(f'{wl}/shop-kestrel.json')
+    write(f'{ln}/rename-journal.json', '{"moves": []}')   # an earlier run's journal is never overwritten
+    r = mbm(mk, '-Rename', '-Apply', *R['a'], '-ConfigFile', R['rc'])
+    assert r.returncode and 'rename-journal.json is there' in r.out and osp.exists(f'{ln}/mysql-shop2') and get_json(f'{ln}/rename-journal.json') == {'moves': []}, r.out
+    os.remove(f'{ln}/rename-journal.json')
     r = mbm(mk, '-Rename', '-Apply', *R['a'], '-ConfigFile', R['rc'])
     assert target_keys(R['pf']) == R['before'].replace('local-shop2', 'local-shop-kestrel'), r.out
     with open(f'{ln}/mysql-shop-kestrel.ini', encoding='utf-8') as fh:
