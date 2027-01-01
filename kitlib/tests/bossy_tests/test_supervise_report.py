@@ -214,6 +214,10 @@ def test_a_finished_background_check_is_read_without_starting_another(kit_env, m
             fh.write(text)
     monkeypatch.setattr(proc, 'spawn_hidden', lambda *a, **k: ran.append(a) or types.SimpleNamespace(pid=999999999))
     assert srep.background_call('job', 'x.py', [], start=False) == ['DONE T1'] == srep.background_call('job', 'x.py', [], start=False) and not ran
+    for ext, text in (('.out', ''), ('.err', 'OSError: z\n')):
+        with open(base + ext, 'w', encoding='utf-8') as fh:
+            fh.write(text)
+    assert srep.background_call('job', 'x.py', [], start=False)[0].startswith('WATCH background job failed') and len(ran) == 1   # a failed job starts again
 
 
 def test_a_late_background_check_is_ended_at_the_second_look(kit_env, monkeypatch):

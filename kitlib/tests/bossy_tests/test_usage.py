@@ -483,6 +483,9 @@ def test_a_refused_join_says_why_in_the_call_log(kit_env, capsys):
     log.CALL.pop('why', None)
     assert board.board('join') == 2
     assert log.CALL.pop('why', '').startswith('usage: bossy.py board join')
+    assert board.board('beat', session='none-1') == 3 and 'unknown session' in log.CALL.pop('why', '')
+    assert board.board('leave', status='stopped') == 2 and log.CALL.pop('why', '').startswith('usage: board leave')
+    assert board.board('leave', run='r1', status='stopped') == 1 and 'no stop covers' in log.CALL.pop('why', '')
 
 
 def test_a_handoff_closes_when_its_items_mrs_all_merged(kit_env):
