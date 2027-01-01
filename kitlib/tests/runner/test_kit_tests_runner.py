@@ -443,6 +443,12 @@ def test_a_stopped_pick_keeps_saved_areas_until_their_smokes_ran(kt, tmp_path, m
     assert kt.run([], out=seen.append) == 0 and ran[-1] == ['sb', 'sm'] and receipt() == {'sa': 'pass', 'sb': 'pass'} and saves().read() == {}
     owed, start = [], kt.Saves.start
     monkeypatch.setattr(kt.Saves, 'start', lambda self, done, need, open_, cov=None: (owed.append(list(open_)), start(self, done, need, open_, cov))[1])
+    for add in ({'sa': row}, {}):   # a conductor older than N663 (--smoke-red): saved or run green, the receipt keeps it red
+        saves().change(add=add)
+        n = len(ran)
+        kt.run(['--area', 'sa', '--smoke', '', '--smoke-red', 'sa'], out=seen.append)
+        assert receipt() == {'sa': 'fail'} and saves().read() == {} and len(ran) == n + (not add), (add, seen)
+    assert 'sa' in owed[-1]   # cut here, the saved area still owes the red smoke
     bad.append('sb')
     noted = lambda: json.loads((tmp_path / 'x-kit-tests-red.json').read_text(encoding='utf-8'))   # what --failed runs
     for red, smokes, want, kept in ((['sb'], {}, {'sa': 'pass', 'sb': 'fail'}, []),   # no smoke of its folder is open: its green outlives the stop and the fix of sb
@@ -831,7 +837,7 @@ def test_a_run_that_finishes_no_test_for_long_is_killed(monkeypatch, tmp_path, k
         kt.run_pytest([sys.executable, '-c', 'import time; time.sleep(30)'], lambda s: None, beat=1, env={**os.environ, 'KIT_TESTS_DONE': str(tmp_path / 'done.txt')})
 
 
-def test_a_cut_runs_passes_become_the_receipt_of_their_own_tree(kt, tmp_path):
+def test_a_cut_runs_passes_become_the_receipt_of_their_own_tree(kt, tmp_path, monkeypatch):
     saves = kt.Saves('', False)
     saves.file, saves.key, saves.of = str(tmp_path / 'saved.json'), 'k1', {'tree': 't1', 'clean': True, 'branch': 'b', 'sha': 's1'}
     saves.change(add={'sa': {'smoke': False}, 'sb': {'smoke': True}})
@@ -844,6 +850,6 @@ def test_a_cut_runs_passes_become_the_receipt_of_their_own_tree(kt, tmp_path):
     saves.of = {'tree': 't1', 'clean': False, 'branch': 'b', 'sha': 's1', 'new': ['x.py']}   # untracked in that run, added since
     saves.change(add={'sa': {'smoke': False}})
     receipts.unlink()
-    kt.new_files = lambda *a: []
+    monkeypatch.setattr(kt, 'new_files', lambda *a: [])
     saves.hand_over('t2', str(tmp_path))
     assert json.loads(receipts.read_text(encoding='utf-8'))['untracked'] == ['x.py']
