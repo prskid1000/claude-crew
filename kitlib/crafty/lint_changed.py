@@ -7,7 +7,7 @@ hook's job); repos[].lint [{glob, run}] adds any other ({files}: quoted repo pat
 Skipped: the kit, a main checkout (linked worktrees only), steps.dev.precheck.LINT off, RAM under gate.keepFreeGB + 1 GB (the build gate's floor).
 Exit codes: 0 clean or skipped (hook: always 0, findings go back as a block reason, LINT warn: as context; git + tools share one 55 s deadline) · 1 findings · 2 usage · 3 not run (RAM, a tool crashed)
 · 4 no findings, but changed code files had no linter (LINT SKIPPED line).
-Sections: L21-124 context · L127-151 changed · L154-314 tools · L317-397 main
+Sections: L21-124 context · L127-151 changed · L154-316 tools · L319-399 main
 """
 import json, os, re, shlex, subprocess, sys, time
 import os.path as osp
@@ -291,10 +291,12 @@ def lint(root, rels, base, hook):
         ms = params.num('check.lintToolSec') * 1000
     row, changed = repo_row(root), changed_lines(root, base, rels)
     found = []
+    covers = {'eslint': any(JS.search(f) for f in rels), 'prettier': any(PRETTY.search(f) for f in rels), 'repos[].lint': bool(custom_files(rels, row))}
     for tool, call in (('eslint', lambda: eslint(root, rels, ms)), ('prettier', lambda: prettier(root, rels, ms) if hook else []),
                        ('repos[].lint', lambda: custom(root, rels, row, ms))):
         if hook and time.time() - resting(root, f'late {tool}') < REST_SEC:
-            found.append({'file': rels[0], 'line': 0, 'msg': f'{tool} ran out of time and rests up to {REST_SEC // 60} min', 'always': True, 'crash': True})
+            if covers[tool]:
+                found.append({'file': rels[0], 'line': 0, 'msg': f'{tool} ran out of time and rests up to {REST_SEC // 60} min', 'always': True, 'crash': True})
             continue
         t0, got = time.time(), call()
         if hook and time.time() - t0 >= min(ms / 1000, HOOK_SEC) - 1:
