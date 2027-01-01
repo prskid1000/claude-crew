@@ -691,3 +691,15 @@ def test_a_timed_wait_ends(words, word):
     words.decide('record', gate='deploy', item='svc-test', question='Deploy svc-test?', answer=word, source='chat', by='owner', no_publish=True)
     at = lambda days: (deploy_holds({'ready': ['svc-test (1 MR(s))']}, now=util.now() + datetime.timedelta(days=days)).get('svc-test') or {}).get('state')
     assert (at(0), at(8)) == ('waiting', 'due')
+
+
+@pytest.mark.parametrize('word,states', [('wait until 3pm', ('waiting', 'due')), ('wait until the boss is back', ('unclear', 'unclear'))])
+def test_a_wait_the_kit_cannot_time_asks(words, word, states):
+    """'3pm' is a time; an 'until' nobody can read is one confirmation, never a silent hold for good."""
+    import datetime
+    from bossy.lib import util
+    from bossy.lib.deploy_supervise import deploy_holds, wait_clock
+    words.decide('record', gate='deploy', item='svc-test', question='Deploy svc-test?', answer=word, source='chat', by='owner', no_publish=True)
+    at = lambda days: (deploy_holds({'ready': ['svc-test (1 MR(s))']}, now=util.now() + datetime.timedelta(days=days)).get('svc-test') or {}).get('state')
+    assert (at(0) if states[0] == 'unclear' else 'waiting', at(8)) == states
+    assert (wait_clock('3 pm'), wait_clock('12:05 a.m.'), wait_clock('09:00'), wait_clock('20 min')) == ((15, 0), (0, 5), (9, 0), None)

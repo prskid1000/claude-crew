@@ -829,3 +829,24 @@ def test_the_head_checked_before_the_merge_is_the_one_compared(kit_env, monkeypa
     monkeypatch.setattr(dm, 'deploy_word', lambda *a, **k: ('WORD config', ''))
     monkeypatch.setattr(dm, '_after_merge', lambda c, url, done, *a: got.append(done['sha']) or 0)
     assert dm._merge_on_green(_ctx(wait_minutes=1), 7, 'u', {}, 0) == 0 and got == ['s']
+
+
+def test_a_merge_that_failed_on_the_network_is_asked_about_again(kit_env, monkeypatch, capsys):
+    """The host counted no outage, the words are the network's: never REFUSED while the merge may have landed."""
+    from bossy.lib import deploy_merge as dm
+    from crafty.lib import process_gates as pg
+    calls = []
+
+    def invoke(verb, a=None, no_memo=False):
+        calls.append(verb)
+        if verb == 'mr.merge':
+            dm.khost._fail('gh pr merge 7: TLS handshake timeout', False)
+            return None
+        return {'state': 'merged' if calls.count('mr.get') > 2 else 'opened', 'sha': 's', 'merge_commit_sha': 'abc', 'detailed_merge_status': 'mergeable'}
+    monkeypatch.setattr(dm.khost, 'invoke', invoke)
+    monkeypatch.setattr(pg, 'wait_backoff', lambda *a: None)
+    monkeypatch.setattr(dm, 'deploy_word', lambda *a, **k: ('WORD config', ''))
+    monkeypatch.setattr(dm.time, 'sleep', lambda s: None)
+    assert dm._merge_on_green(_ctx(wait_minutes=1), 7, 'u', {}, 0) == 0
+    out = capsys.readouterr().out
+    assert 'merge commit abc' in out and 'REFUSED' not in out
