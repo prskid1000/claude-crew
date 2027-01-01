@@ -48,6 +48,13 @@ def file_key(path):
     return '/'.join(path.replace('\\', '/').split('::')[0].split('/')[-2:])
 
 
+def stalled(env, t0):
+    """A run of which no test finished for KIT_TESTS_STALL_MIN (20) minutes is hung: TimeoutError (DonePlugin touches the done file)."""
+    done, stall = (env or {}).get('KIT_TESTS_DONE'), float(os.environ.get('KIT_TESTS_STALL_MIN') or 20) * 60
+    if done and time.time() - max(t0, osp.getmtime(done) if osp.exists(done) else t0) > stall:
+        raise TimeoutError(f'no test finished for {stall / 60:g} min: killed (hung); a slower test: KIT_TESTS_STALL_MIN')
+
+
 class DonePlugin:
     """The pytest main process's hooks (conftest.py pytest_configure): a line in file for each test file whose every collected test
     ended without a failure, and "!<test file>" at a file's first failure."""
@@ -72,6 +79,10 @@ class DonePlugin:
         if (report.failed or again) and f not in self.bad:   # any phase, a crashed worker's test too
             self.bad.add(f)
             self.write('!' + f)
+        if report.when == 'teardown':   # the run's sign of life: kit_tests.run_pytest kills a run with none for long
+            with contextlib.suppress(OSError):
+                open(self.file, 'a', encoding='utf-8').close()
+                os.utime(self.file)
         if report.when == 'teardown' and f in self.left:
             self.left[f].discard(report.nodeid)
             if not self.left[f] and f not in self.bad:

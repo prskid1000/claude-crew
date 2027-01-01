@@ -2,7 +2,7 @@
 """Report adapter notion: reports.type notion = a child page of reports.parent via REST (env NOTION_TOKEN; a database parent: a
 row, tags as its Tags multi-select; HTTP 429 retried once): heading, paragraph,
 bulleted, table and code blocks, 100 per call; evidence = files uploaded to one child page. Readers = the parent page's sharing.
-Sections: L12-29 rest · L32-118 blocks · L121-245 evidence
+Sections: L12-29 rest · L32-119 blocks · L122-246 evidence
 """
 import html, json, mimetypes, os, re, sys, time
 
@@ -49,8 +49,9 @@ def _blocks(text):
                 i += 1
                 rows.append(_cells(lines[i]))
             w = len(rows[0])
-            blocks.append({'type': 'table', 'table': {'table_width': w, 'has_column_header': True, 'has_row_header': False, 'children': [
-                {'type': 'table_row', 'table_row': {'cells': [_rich(c) for c in (r + [''] * w)[:w]]}} for r in rows]}})
+            for k in range(1, max(2, len(rows)), 99):   # a table block takes 100 rows at most: the header again on each
+                blocks.append({'type': 'table', 'table': {'table_width': w, 'has_column_header': True, 'has_row_header': False, 'children': [
+                    {'type': 'table_row', 'table_row': {'cells': [_rich(c) for c in (r + [''] * w)[:w]]}} for r in [rows[0], *rows[k:k + 99]]]}})
         elif line.strip().startswith('```'):
             if code:
                 blocks.append({'type': 'code', 'code': {'language': 'plain text', 'rich_text': _rich('\n'.join(code))}})

@@ -1,7 +1,7 @@
 # devtools_publish.py: devtools.py docs, publish and testing-doc quality sections (report adapters, publish rounds, QUALITY checks).
 # Usage: devtools.py runs it in its own namespace (_part('publish')): devtools' names are its names; never imported or run alone.
 # The verbs: devtools.py doc / evidence / publish / quality. Exit codes: none (devtools.py's).
-# Sections: L9-335 docs · L338-679 publish · L682-1029 testing-doc quality (owner 2026-12-10)
+# Sections: L9-335 docs · L338-679 publish · L682-1034 testing-doc quality (owner 2026-12-10)
 
 import csv, functools, hashlib, itertools   # beside devtools' own
 
@@ -736,7 +736,7 @@ def ui_facts(tid):
     def git(g, *a):
         r = kproc.git(g, '-c', 'core.quotepath=false', *a, timeout=90)   # param-ok: hang bound; it ends git's children too
         return subprocess.CompletedProcess(a, r.code, r.out, r.err)   # an absent head then goes through mr.changes
-    srcs, ui, text, partial = [], [], [], False
+    srcs, ui, text, partial, gap = [], [], [], False, ''
     local_pass(tid)
     last = getattr(local_pass, 'last', None) or {}
     if (d := str(last.get('dir') or '')) and os.path.isdir(d):
@@ -760,7 +760,10 @@ def ui_facts(tid):
             text += [ln[1:] for ln in str(c.get('diff') or '').split('\n') if ln.startswith('+')] if UI_FILES.search(f) or LABEL_FILES.search(f) else []
     trees = []
     for g, base, head in dict.fromkeys(srcs):
-        files = [f for f in git(g, 'diff', '--name-only', f'{base}...{head}').stdout.splitlines() if f.strip()]
+        named = git(g, 'diff', '--name-only', f'{base}...{head}')
+        if named.returncode:
+            gap = f'git diff {base}...{head} failed in {g} ({named.stderr.strip()[:120]}): which screens changed is not known; fetch there and run again'
+        files = [f for f in named.stdout.splitlines() if f.strip()]
         ui += [f for f in files if UI_FILES.search(f)]
         if lf := [f for f in files if UI_FILES.search(f) or LABEL_FILES.search(f)][:200]:
             text += [ln[1:] for ln in git(g, 'diff', '-U0', f'{base}...{head}', '--', *lf).stdout.split('\n') if ln.startswith('+')]
@@ -774,24 +777,24 @@ def ui_facts(tid):
     ere = lambda s: '[[:space:]]+'.join(''.join('\\' + ch if ch in '.[]()*+?{}|^$\\' else ch for ch in w) for w in s.split())
     memo = {}
 
-    def seen_in(label, t):
-        return not git(t[0], 'grep', '-q', '-i', '-E', '-e', '[\'"`>][[:space:]]*' + ere(label) + '[[:space:]]*[\'"`<]', t[1], '--', *t[2]).returncode
+    def seen_in(label, t):   # None: the search itself failed (1 = not found)
+        rc = git(t[0], 'grep', '-q', '-i', '-E', '-e', '[\'"`>][[:space:]]*' + ere(label) + '[[:space:]]*[\'"`<]', t[1], '--', *t[2]).returncode
+        return {0: True, 1: False}.get(rc)
 
     def in_trees(label):   # the change's own tree first, the others at once
         from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(8) as ex:
-            return bool(trees) and (seen_in(label, trees[0]) or any(ex.map(lambda t: seen_in(label, t), trees[1:])))
+            first = seen_in(label, trees[0]) if trees else False
+            got = [first, *(ex.map(lambda t: seen_in(label, t), trees[1:]) if trees and not first else ())]
+        return True if True in got else None if None in got else False
 
     def has(label):   # the label as a whole string or element text: 'Label', "Label", >Label<
         if label in memo:
             return memo[label]
-        if any(re.search(r'[\'"`>]\s*' + r'\s+'.join(map(re.escape, label.split())) + r'\s*[\'"`<]', t, re.I) for t in text) or \
-                in_trees(label):
-            memo[label] = True
-        else:
-            memo[label] = False if trees and not partial else None
+        found = True if any(re.search(r'[\'"`>]\s*' + r'\s+'.join(map(re.escape, label.split())) + r'\s*[\'"`<]', t, re.I) for t in text) else in_trees(label)
+        memo[label] = True if found else False if found is False and trees and not partial else None
         return memo[label]
-    _UIF[tid] = {'ui': list(dict.fromkeys(ui)), 'has': has}
+    _UIF[tid] = {'ui': list(dict.fromkeys(ui)), 'has': has, 'gap': gap}
     return _UIF[tid]
 
 
@@ -821,6 +824,8 @@ def human_doc_gaps(body, prior=(), scope=''):
            {v.lower() for v in re.findall(r'(?i)\b(?:status|state|named|called)(?:\s*[:=]\s*|\s+(?:to|as|is|of)\s+|\s+)((?-i:[A-Z])[\w-]*(?:[ \t]+(?-i:[A-Z])[\w-]*){0,3})', src)}
     data = lambda x: x.lower() in made   # a whole created value ('Acme Ltd', 'Delivered'), never a word in a sentence
     has = ui_facts(scope)['has'] if scope and rows else None
+    if has and (g := ui_facts(scope).get('gap')):
+        out.append(g)
     miss = [(i, x) for i, s, e in rows for x in _labels(s, e) if has and not data(x) and has(x) is False]
     if miss:
         out.append('label(s) ' + ', '.join(f'{i} {x!r}' for i, x in miss) + ' not found in the changed UI / text files or the app at the MR head:'

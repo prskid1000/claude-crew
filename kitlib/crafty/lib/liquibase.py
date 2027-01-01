@@ -16,7 +16,7 @@ from _kit import params
 
 # ---- check: the repo's changelog masters: XML (lbcheck reads them) or, other, the YAML / JSON / SQL ones it cannot (UNRUN)
 def _git_lines(d, *a):
-    r = proc.git(d, *a)
+    r = proc.git(d, '-c', 'core.quotepath=false', *a)
     return [l for l in r.out.splitlines() if l] if r.code == 0 else []
 
 

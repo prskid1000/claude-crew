@@ -1,7 +1,7 @@
 # devtools_render.py: devtools.py's renderers (MR title and body, commit, reports, wave briefs, test cases) and its spec docs.
 # Usage: devtools.py runs it in its own namespace (_part('render')): devtools' names are its names; never imported or run alone.
 # Its verbs stay in devtools.py: cases, render, spec. Exit codes: none (devtools.py's).
-# Sections: L6-592 render · L595-1128 spec
+# Sections: L6-592 render · L595-1142 spec
 
 # ---- render: agent-written artefacts from small specs (one renderer per kind; agents never write the Markdown)
 # lists merged by key on update; any other key replaces
@@ -330,7 +330,7 @@ def render_commit(s):
 def check_ok(result):
     """A checksRun result that passed: PASS, PASSED, OK, 0, empty, or a runner count '52 passed' with no failures ('52 passed, 1 failed' is not)."""
     r = str(result or '').strip()
-    return r.upper() in ('PASS', 'PASSED', 'OK', '0', '') or bool(re.match(r'(?i)^\d+\s+passed\b', r) and not re.search(r'(?i)\b[1-9]\d*\s+(failed|errors?)\b', r))
+    return r.upper() in ('PASS', 'PASSED', 'OK', '0') or bool(re.search(r'(?i)\b[1-9]\d*\s+passed\b', r) and not re.search(r'(?i)\b[1-9]\d*\s+(fail(ed|ures?)?|errors?)\b', r))
 
 
 def mr_body_data(s):
@@ -340,7 +340,7 @@ def mr_body_data(s):
     ev = '' if s.get('localEnv') or not t else local_pass(t)[1]
     loop = s.get('localEnv') or (f'{s.get("env") or "local"}: {ev}' if ev else 'none')
     checks = s.get('checksRun') or []
-    rows = [['Checks', ' · '.join(f'{c["name"]} {"✅" if check_ok(c.get("result", "")) else "❌ " + str(c["result"])}' for c in checks) or 'none'],
+    rows = [['Checks', ' · '.join(f'{c["name"]} {"✅" if check_ok(c.get("result", "")) else "❌ " + str(c.get("result") or "no result")}' for c in checks) or 'none'],
             ['Local env', loop], ['Not run', s.get('notRun') or 'nothing'], ['UI', s.get('ui') or 'not a UI change'],
             ['Pure logic', s.get('pureLogic') or 'none'], ['Regression', s.get('regression') or 'not a fix']]
     sp = _as_list(s.get('specIds'))
@@ -850,8 +850,10 @@ def _spec_body(f, v, s, key):
         return tab(['Term', 'Meaning'], ('term', 'meaning'), v)
     if f == 'rules' and isinstance(v, list):
         edges = [e for e in s.get('edges') or [] if not _na(s.get('edges'))]
-        cut = lambda r: [f'- {e}' if isinstance(e, str) else f'- {e.get("text", "")} ({e["rule"]})' for e in edges if (e.get('rule') if isinstance(e, dict) else None) == r]
-        rest = [x for r in [None] + [x.get('id') for x in v] for x in cut(r)]
+        ids = [None] + [x.get('id') for x in v]
+        rid = lambda e: (e.get('rule') or None) if isinstance(e, dict) else None
+        line = lambda e, mark='': f'- {e}' if isinstance(e, str) else f'- {e.get("text", "")}' + (f' ({mark}{rid(e)})' if rid(e) else '')
+        rest = [line(e) for r in ids for e in edges if rid(e) == r] + [line(e, 'unknown rule ') for e in edges if rid(e) not in ids]
         return 'One testable rule per S-id; test cases, commits, MRs and QA results cite it.\n\n' + _table(['S-id', 'Rule', 'Acceptance'], [
             [r['id'] + (' (removed)' if r.get('status') == 'removed' else ''), r.get('text') or '**open**', r.get('acceptance') or '**open**'] for r in v]) \
             + ('\n\n**Edge cases** (under their rule)\n\n' + '\n'.join(rest) if rest else '')
@@ -1102,6 +1104,14 @@ def spec_rule_gaps(tid, c):
 RENDERERS = {'mr-title': render_title, 'mr-body': render_mr_body, 'commit': render_commit, 'final-report': render_report, 'retro': render_retro, 'wave-brief': render_wave_brief}   # devtools.py render <kind> <spec.json>; mr --spec
 
 
+def _damaged_path(v, at=''):
+    """The first field holding a drive path whose \\n, \\t ... were read as control characters ('' = none)."""
+    if isinstance(v, str):
+        return at if re.search(r'(?<!\w)[A-Za-z]:[\b\f\n\r\t][\w.-]+(?:[\\/\b\f\n\r\t]|$)', v) else ''
+    kids = v.items() if isinstance(v, dict) else enumerate(v) if isinstance(v, list) else ()
+    return next((b for k, x in kids if (b := _damaged_path(x, f'{at}.{k}' if at else str(k)))), '')
+
+
 def load_spec(src):
     """A spec: a JSON file path or the JSON itself (starts with '{'); a Windows path's lone backslash (D:\\x) is kept, not an error."""
     if str(src).lstrip().startswith('{'):
@@ -1112,7 +1122,11 @@ def load_spec(src):
     else:
         text = open(src, encoding='utf-8-sig').read()
     try:
-        return json.loads(text)
+        spec = json.loads(text)
+        if bad := _damaged_path(spec):
+            print(f'spec field {bad}: a Windows path lost its backslashes: write them doubled (\\\\) or as /', file=sys.stderr)
+            raise SystemExit(2)
+        return spec
     except json.JSONDecodeError as e:   # retro 1549: retro.json with raw Windows paths failed render retro
         if 'escape' not in str(e):
             raise

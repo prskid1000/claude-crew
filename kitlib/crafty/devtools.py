@@ -31,8 +31,8 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L54-93 config · L95-187 run · L190-401 tracker · L404-699 process · L702-767 git host · L770-894 scope · L897-1223 MR ·
-  L1226-1327 republish · L1330-1665 artefact verbs · L1668-1683 plugins · L1686-1837 CLI
+Sections: L54-93 config · L95-187 run · L190-401 tracker · L404-699 process · L702-767 git host · L770-894 scope · L897-1225 MR ·
+  L1228-1329 republish · L1332-1669 artefact verbs · L1672-1687 plugins · L1690-1843 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -996,7 +996,7 @@ def refresh_mr_docs(tid, host=None, states=None):
         old = new = str(m.get('description') or m.get('body') or '').replace('\r\n', '\n')
         if m.get('state') == 'opened':
             new = with_siblings(with_doc_lines(old, tid)[0], tid, ref)
-            if new != old and isinstance(_host('mr.update', type=host, repo=path, n=r[1], title=m.get('title') or '', body=new), dict):
+            if new != old and (_host('mr.update', type=host, repo=path, n=r[1], title=m.get('title') or '', body=new) or {}).get('web_url'):
                 done.append(ref)
             else:
                 new = old
@@ -1208,6 +1208,8 @@ def mr_note(url, text):
     r = _host('mr.note', type=host, repo=proj, n=iid, body=text)
     if isinstance(r, dict) and r.get('note'):
         return f'note {url}: comment {r["note"]}'
+    if not (isinstance(r, dict) and re.search(r'UNSUPPORTED|no adapter or verb', str(r.get('raw') or ''))):   # refused or timed out: a body line would say "no comments", or say it twice
+        raise SystemExit(f'note: {url} got no comment ({str(r)[:200]}): look at the MR, then run it again if the line is not there')
     b = str(mr.get('description') or mr.get('body') or '').replace('\r\n', '\n').rstrip()
     if text in b:
         return f'note {url}: already in the body'
@@ -1438,6 +1440,8 @@ def cases_cmd(a):
         return cases_clear(tid, rest)
     if verb == 'drop':
         return cases_drop(tid, rest)
+    if rest and rest[-1] in ('--fix', '--bugs', '--retest'):
+        raise SystemExit(f'cases {verb}: {rest[-1]} needs a value')
     opt = {rest[i][2:]: rest[i + 1] for i in range(len(rest) - 1) if rest[i] in ('--fix', '--bugs', '--retest')}
     if verb == 'add':
         if not (rest and os.path.isfile(rest[0])):
@@ -1734,6 +1738,8 @@ def _cli():
     if not cmd:   # agents call it bare to see the verbs: no usage error
         print(f"devtools.py verbs: {', '.join(sorted(set(ARITY) | set(VERBS)))}\n{__doc__}")
         sys.exit(0)
+    if cmd not in ARITY and (cmd in ('prior', 'diff', 'dir') or (cmd, a[1] if len(a) > 1 else '') in (('tracker', 'view'), ('tracker', 'comments'), ('wt', 'status'), ('wt', 'list'))):
+        sys.exit(subprocess.run([*PY, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'crafty.py'), *sys.argv[1:]]).returncode)
     bad = [x for x in a[1:] if re.match(r'^--?[A-Za-z][\w-]*$', x)]   # every known flag was consumed above
     if cmd not in ARITY or bad or len(a) - 1 < ARITY[cmd]:
         print((f'devtools.py {cmd}: unknown option {bad[0]}' if bad else f'devtools.py {cmd}: missing arguments') if cmd in ARITY

@@ -2,8 +2,8 @@
 devtools.py runs process_gate and process_docs over its own config. steps.policy.gates.<gate>: unset = pass · builtin:<name> · a command line
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: bossy decide (rec_list, word_block, format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L18-67 steps · L70-156 merge order · L159-401 gate · L404-566 process docs · L569-583 waits · L586-640 api budget ·
-  L643-1130 deploy words
+Sections: L18-67 steps · L70-156 merge order · L159-403 gate · L406-568 process docs · L571-585 waits · L588-642 api budget ·
+  L645-1132 deploy words
 """
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
 from urllib.parse import unquote
@@ -313,16 +313,18 @@ def precommit_strict(refresh=False):
     if not refresh and isinstance(c, dict) and c.get('key') == key and c.get('at') and time.time() - float(c['at']) < 6 * 3600:
         miss = [m for m in c.get('missing') or [] if m]
     else:
-        miss = []
+        miss, late = [], False
         for n in needs:
             t = str(n.get('tool') or '')
             if not t:
                 continue
             na = [str(x).replace('{kit}', paths.KIT_DIR) for x in n.get('args') or [] if x is not None] or ['--version']
             r = run_exe(t, na, timeout=60)   # param-ok: hang bound
+            late = late or bool(r.timed_out)
             if r.code:
                 miss.append({'tool': t, 'install': str(n.get('install') or ''), 'why': (f'{r.err} {r.out}'.strip().splitlines() or [''])[0]})
-        write_atomic(cf, json.dumps({'key': key, 'at': time.time(), 'on': want and not miss, 'var': var, 'missing': miss}, separators=(',', ':')))
+        if not late:   # asked again next time: one late answer must not turn the strict check off for hours
+            write_atomic(cf, json.dumps({'key': key, 'at': time.time(), 'on': want and not miss, 'var': var, 'missing': miss}, separators=(',', ':')))
     return {'on': want and not miss, 'var': var, 'missing': miss, 'want': want}
 
 

@@ -1,7 +1,7 @@
 # devtools_merge.py: devtools.py merge section (merge now or arm merge-when-green; producers first).
 # Usage: devtools.py runs it in its own namespace (_part('merge')): devtools' names are its names; never imported or run alone.
 # The verb: devtools.py merge. Exit codes: none (devtools.py's).
-# Sections: L6-555 merge
+# Sections: L6-558 merge
 
 # ---- merge: merge now or arm merge-when-green; producers first
 def _remember_automerge(ref, sha='', diff='', target=''):
@@ -388,13 +388,13 @@ def _merge_docs(m, proj, iid, H, body):
         kitlog('calls', 'docs-exempt', {'mr': f'{proj}!{iid}', 'branch': m.get('source_branch') or '', 'reason': NO_DOCS})
         _progress(f'!{iid}: testing-docs gate passed by --no-docs ({NO_DOCS}), logged')
         tid = _mr_task(m, proj, iid) if req and link and link in body and not all(doc_link_rx(d).search(body) for d in req) else ''
-        if tid and (new := with_doc_lines(body, tid)[0]) != body and isinstance(H('mr.update', title=m.get('title') or '', body=new), dict):
+        if tid and (new := with_doc_lines(body, tid)[0]) != body and (H('mr.update', title=m.get('title') or '', body=new) or {}).get('web_url'):
             _progress(f'!{iid}: testing doc lines written from task {tid}\'s published docs')
         return ''
     tid = _mr_task(m, proj, iid) if link and link in body else ''
     if link and link in body and not all(doc_link_rx(d).search(body) for d in req):   # a task's MR: the docs linked first
         new, nodoc = with_doc_lines(body, tid) if tid else (body, [d['key'] for d in req])
-        if nodoc or not isinstance(H('mr.update', title=m.get('title') or '', body=new), dict):   # body fixed here: 4 runs lost merges to it
+        if nodoc or not (H('mr.update', title=m.get('title') or '', body=new) or {}).get('web_url'):   # body fixed here: 4 runs lost merges to it
             return (f'!{iid}: a task MR without {" and ".join(chr(34) + d["mrLabel"] + ": <url>" + chr(34) for d in req)} lines (task {tid or "unknown"}: no published {" / ".join(nodoc) or "doc write"});'
                     f' after the local loop PASS: devtools.py finish (it writes them), merge again\nNOT_MERGED')
         _progress(f'!{iid}: testing doc lines written from task {tid}\'s published docs'); body = new
@@ -453,7 +453,10 @@ def _auto_merge(worktree, iid, max_wait, head=''):
     if why := f'HELD {proj}!{iid}: {no}' if no else live_hold(proj, iid, str(m.get('target_branch') or ''), str(m.get('sha') or '')):
         if m.get('merge_when_pipeline_succeeds'):   # armed before the word was withdrawn or the MR retargeted: the host would deploy on green
             from _kit import jsonio
-            jsonio.update_tracking(lambda t: (t.get('automerge') or {}).pop(f'{proj}!{iid}', None))
+            if kproc.LOOKUP_TIMED_OUT in why:
+                why += '; its scheduled merge was cancelled meanwhile: bossy.py track run sets it again'
+            else:
+                jsonio.update_tracking(lambda t: (t.get('automerge') or {}).pop(f'{proj}!{iid}', None))
             H('mr.unauto')
             now = H('mr.get')
             if not isinstance(now, dict) or not now.get('state') or now.get('merge_when_pipeline_succeeds'):

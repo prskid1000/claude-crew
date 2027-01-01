@@ -360,7 +360,7 @@ print('WAIVE', quality_waived('finish T1', bad) and not quality_waived('finish T
       and quality_line(H, 'spec') == H)
 pubs = {'T1:testing-ai': {'url': 'https://x/a', 'rounds': [{'body': ai}]}, 'T1:testing-doc': {'url': 'https://x/h', 'rounds': [{'body': H}]}}
 d._pub_read, d.task_link, d._mr_task, d.PROSE_OK = (lambda k: pubs.get(k, {})), (lambda: 'tracker/t/'), (lambda *a: 'T1'), ''
-mq = d._merge_docs({'title': 't'}, 'g/r', '5', lambda v, **a: {}, 'tracker/t/T1')
+mq = d._merge_docs({'title': 't'}, 'g/r', '5', lambda v, **a: {'web_url': 'u'}, 'tracker/t/T1')
 pubs['T1:testing-doc']['rounds'][0]['body'] = quality_line(H, 'testing-doc')
 hq = d.merge_quality_gap('T1', '5')   # a human doc's waiver is for its own gaps
 pubs['T1:testing-ai']['rounds'][0]['body'] = quality_line(ai, 'testing-ai')
@@ -421,7 +421,15 @@ def test_devtools_names_every_crafty_verb(capsys, monkeypatch):
         with pytest.raises(SystemExit) as done:   # forwarded, its exit code kept
             mods['devtools']._cli()
     assert done.value.code == 7 and ran == [['checkpoint', '-Agent', 'a1']]
-    for verb in set(mods['crafty'].VERBS) - {'checkpoint'}:
+    for argv in (['prior', 'x'], ['tracker', 'view', 'T1'], ['wt', 'list']):   # read-only: run, not refused
+        ran.clear()
+        with monkeypatch.context() as m:
+            m.setattr(mods['devtools'].subprocess, 'run', lambda args, **k: ran.append(args[-len(argv):]) or type('R', (), {'returncode': 0})())
+            sys.argv = ['devtools.py', *argv]
+            with pytest.raises(SystemExit) as done:
+                mods['devtools']._cli()
+        assert done.value.code == 0 and ran == [argv]
+    for verb in set(mods['crafty'].VERBS) - {'checkpoint', 'prior', 'diff', 'dir'}:
         sys.argv = ['devtools.py', verb]
         with pytest.raises(SystemExit) as stop:
             mods['devtools']._cli()
@@ -492,3 +500,32 @@ def test_live_hold_says_a_lookup_timed_out(monkeypatch):
     monkeypatch.setattr(pg.proc, 'run_exe', lambda *a, **k: NS(code=-1, out='', err='', timed_out=True))
     said = pg.live_hold('g/svc', '7', 'main')
     assert said.endswith(pg.proc.LOOKUP_TIMED_OUT) and 'HELD' not in said
+
+
+def test_mr_note_uses_the_body_only_where_the_host_has_no_comments(monkeypatch):
+    """A refused or timed-out comment stops with the host's reply; the line is not written into the description."""
+    import pytest
+    from crafty import devtools as d
+    calls, answer = [], []
+    monkeypatch.setattr(d, '_mr_read', lambda url, verb: ('gitlab', 'g/r', '7', {'title': 'T', 'description': 'Body'}))
+    monkeypatch.setattr(d, '_host', lambda v, **a: calls.append(v) or answer[-1])
+    for bad in ({'note': None}, {'raw': 'error: timed out after 120 s'}):
+        answer.append(bad)
+        with pytest.raises(SystemExit, match='got no comment'):
+            d.mr_note('u', 'Doc: x')
+    assert calls == ['mr.note', 'mr.note']
+
+
+def test_checks_that_ran_nothing_get_no_tick():
+    import devtools as r
+    assert r.check_ok('0 failed, 12 passed')
+    assert not any(r.check_ok(x) for x in ('', '0 passed', '12 passed, 2 failures', None))
+
+
+def test_a_spec_path_read_as_control_characters_is_refused(capsys):
+    import pytest
+    import devtools as r
+    with pytest.raises(SystemExit):
+        r.load_spec('{"change": "see D:\\new\\table"}')
+    assert 'change' in capsys.readouterr().err
+    assert r.load_spec('{"change": "Plan B:\\nsecond line"}') and r.load_spec('{"change": "D:\\\\new\\\\table"}')

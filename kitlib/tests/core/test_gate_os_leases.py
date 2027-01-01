@@ -972,3 +972,10 @@ def test_test_slot_prune_drops_broken_extra_and_old_slots_never_a_leased_one(tmp
     test_slots.prune(lambda p, why: gone.append((osp.basename(p), why)), rt=str(rt))
     assert sorted(n for n, _ in gone) == ['0-kit', '1.dead', f'{past}.dead'] and 'alternate object store' in dict(gone)['1.dead'] and 'past kitTests.slots' in dict(gone)[f'{past}.dead']
     assert test_slots.lines(str(rt))[1].startswith('  test slot 2: agent')
+
+
+def test_a_run_of_seconds_does_not_count_against_its_owner():
+    from crafty.lib.gate import recent_starts
+    ev = [{'event': e, 'owner': o, 'sec': n} for e, o, n in (('start', 'a', 0), ('end', 'a', 5), ('start', 'a', 0), ('end', 'a', 90), ('start', 'b', 0), ('end', 'c', 3))]
+    assert recent_starts(ev) == {'a': 1, 'b': 1}
+

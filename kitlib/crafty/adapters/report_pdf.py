@@ -2,7 +2,7 @@
 """Report adapter pdf: reports.type pdf = the HTML printed by a headless Chrome / Chromium / Edge (or reports.pdfCommand with
 {in} {out}), kept like markdown. Loaded by devtools.py from kitlib/crafty/adapters/.
 
-Sections: L14-16 _browser · L19-38 publish · L41-69 keywords · L72-112 selftest · L115-119 register"""
+Sections: L14-16 _browser · L19-41 publish · L44-72 keywords · L75-115 selftest · L118-122 register"""
 import os, sys
 from pathlib import Path
 from kitbag import kit_param, run   # devtools.py put the kitbag folder on sys.path
@@ -19,7 +19,8 @@ def _browser():
 def publish(a):
     """Render report HTML to a styled PDF file via headless Chromium/Edge."""
     src = os.path.abspath(dt._html_of(a))
-    out = os.path.abspath(os.path.splitext(a['path'])[0] + '.pdf')
+    kept = os.path.abspath(os.path.splitext(a['path'])[0] + '.pdf')
+    out = kept[:-4] + '.new.pdf'
     cmd = dt.RCFG.get('pdfCommand')
     tmo = kit_param('reports.pdfTimeoutSec')
     if os.path.exists(out):
@@ -32,7 +33,9 @@ def publish(a):
         _, so, se = run(browser + ['--headless', '--disable-gpu', *quiet, '--no-pdf-header-footer', '--print-to-pdf=' + out, Path(src).as_uri()],
                         timeout=tmo, param='reports.pdfTimeoutSec')
     if not os.path.isfile(out):
-        sys.exit(f'reports.type pdf: {out} not written: {(so + se)[-300:]}')
+        sys.exit(f'reports.type pdf: {kept} not written: {(so + se)[-300:]}')
+    os.replace(out, kept)
+    out = kept
     if a.get('tags') and not keywords(out, a['tags']):
         print(f'pdf: {os.path.basename(out)} : no plain xref table or info dict (an xref / object stream): tags only in the Tags: line', file=sys.stderr)
     return dt.keep_doc(a['title'], out, a['keep'])

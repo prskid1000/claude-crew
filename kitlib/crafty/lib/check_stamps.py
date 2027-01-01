@@ -14,7 +14,7 @@ from _kit import clock, host, params
 
 # ---- check builds: a clean tree's build, keyed by its tree (envy deploys of the same code stage its artifact)
 def git_rc(d, *a, inp=None):
-    r = proc.git(d, *a, input=inp)
+    r = proc.git(d, '-c', 'core.quotepath=false', *a, input=inp)   # a name with an umlaut as it is
     return r.code, r.out
 
 

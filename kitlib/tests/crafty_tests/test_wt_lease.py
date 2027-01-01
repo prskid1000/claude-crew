@@ -214,7 +214,8 @@ def test_release_keeps_an_edit_beside_a_removed_file(monkeypatch, tmp_path, hook
     assert not P.meta(str(s), 'carry') and aside.exists()
     kept = ''.join(p.read_text(encoding='utf-8') for p in (kit / 'wip-patches').glob('*.patch')) if hook else git(r, 'show', 'f/x').stdout
     assert 'my work' in kept and 'deleted file' in kept and '+new' in kept and git(s, 'status', '--porcelain').stdout.strip() == '?? credentials.json'
-    assert (s / 'credentials.json').read_text() == 'mine' and 'credentials' not in kept and not list((kit / 'wt-slots').glob('*.json'))
+    parked = json.loads((kit / 'wt-slots' / 's.json').read_text(encoding='utf-8'))
+    assert (s / 'credentials.json').read_text() == 'mine' and 'credentials' not in kept and 'credentials.json' in parked['parkedWhy']
     assert bool(list(kit.glob('wip-patches/*.hook-diff'))) == ('clobber' in hook)
 
 

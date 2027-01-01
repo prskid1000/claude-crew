@@ -284,3 +284,42 @@ def test_a_slot_drops_the_link_of_another_dependency_store(tmp_path):
     dir_link(nm, str(other / 'ui' / 'node_modules'))   # two named stores: the first with the package wins
     W.set_wt_deps(str(lane), str(lane), 'main', [str(main), str(other)])
     assert osp.samefile(_link_target(nm), main / 'ui' / 'node_modules')
+
+
+def test_a_lane_backup_tags_its_commits_or_the_branch_stays(monkeypatch):
+    """N494: commits on no remote get the tag backup/<branch>-<sha> at the branch; a failed tag is an error, which keeps the branch."""
+    from types import SimpleNamespace
+    from crafty.lib import wt_pool as P
+    calls, tag_code = [], [0]
+
+    def git(repo, *a, **k):
+        calls.append(a)
+        if a[0] == 'rev-list':
+            return SimpleNamespace(code=0, out='2\n', err='')
+        if a[0] == 'rev-parse':
+            return SimpleNamespace(code=1 if '--verify' in a else 0, out='abcd1234\n', err='')
+        return SimpleNamespace(code=tag_code[0], out='', err='no')
+    monkeypatch.setattr(P, 'git', git)
+    assert P.save_branch_backup('r', 'lane/x') == {'n': 2, 'tag': 'backup/lane-x-abcd1234', 'err': ''}
+    assert ('tag', 'backup/lane-x-abcd1234', 'refs/heads/lane/x') in calls
+    tag_code[0] = 1
+    assert P.save_branch_backup('r', 'lane/x')['err']
+
+
+def test_a_sync_never_deletes_a_file_the_target_still_has(monkeypatch):
+    """N233: a failed checkout of the target's side removes nothing while the target has a version (stage 2)."""
+    from types import SimpleNamespace
+    from crafty.lib import wt_pool as P
+    calls, stages = [], ['100644 aaa 2\tg.txt\n100644 bbb 3\tg.txt\n']
+
+    def git(d, *a, **k):
+        calls.append(a)
+        bad = 'checkout' in a
+        return SimpleNamespace(code=1 if bad else 0, out=stages[0] if 'ls-files' in a else 'g.txt' if 'diff' in a else '', err='locked' if bad else '')
+    monkeypatch.setattr(P, 'git', git)
+    monkeypatch.setattr(P.host, 'repo_conf', lambda *a: [{'path': 'g.txt'}])
+    monkeypatch.setattr(P, '_origin_name', lambda d: 'r')
+    monkeypatch.setattr(P, 'git_dir', lambda d: 'gd')
+    monkeypatch.setattr(P, 'rebase_stopped', lambda gd: True)
+    assert "could not take the target's g.txt" in P.sync_generated('d', 'main', 'h')
+    assert not any(a[0] == 'rm' for a in calls)
