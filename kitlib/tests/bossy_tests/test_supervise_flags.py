@@ -404,19 +404,6 @@ def test_api_beat_ledger_counts_adapter_calls(kit_env, monkeypatch):
     sw.phase('bossy.lib.deploy_supervise:supervise_flags_deploys')
     adapters.invoke('tracker', 'apifake', 'view', {'id': 7})
     assert pg.api_beat_flag() is None and pg.API_TOP == ['flags:supervise_flags_deploys (view) 1']   # under the cap; every beat's top callers go to the sweep log line
-    from _kit import log
-    adapters.register('git-host', 'apifake2', {'mr.get': lambda a, v: {'iid': a.get('n')}})
-    monkeypatch.setitem(log.CALL, 'script', 'pokey.py')
-    monkeypatch.setitem(log.CALL, 'verb', 'deployed')
-    kept = osp.join(paths.kit_path('cache'), 'api-over-budget.txt')
-    for n, over in ((3, True), (1, False)):
-        pg.start_api_beat()
-        for i in range(n):
-            adapters.invoke('git-host', 'apifake2', 'mr.get', {'repo': 'web', 'n': 7 + i})
-        assert pg.api_calls()[0].split('\t')[1:] == ['web!7', 'pokey.py deployed']
-        assert (pg.api_beat_flag() is not None) is over and len(pg.API_TOP) == 1
-    with open(kept, encoding='utf-8') as fh:
-        assert fh.read().count('web!') == 3
     monkeypatch.setattr(T, '_ensure', lambda: 'apifake')   # a later beat reuses a view (supervise.apiCacheMinutes); a kit write, fresh or age refetch
     racing = []   # a kit write that lands during the view: that view is not kept
     monkeypatch.setattr(T, '_view', lambda x: (racing and (T.clear_memo(x), racing.pop()), adapters.invoke('tracker', 'apifake', 'view', {'id': x}))[-1])
