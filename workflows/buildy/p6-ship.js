@@ -10,7 +10,7 @@ async function ciGate(a, r, part) {
   if (x && x[1] === '0') pre.ok(); else if (pre) { say(a, `CI step part ${pre.name} ${x ? `FAILED (${o})` : 'not proven (no PART line)'}: run alone`); await pre.solo() } }
  if (ci && !ci.done && !ci.findings.some((f) => /^CI job /.test(String(f.file))) && /can.t open file/.test(JSON.stringify(ci))) { say(a, 'CI step NOT RUN (kit script not found): run it again with an absolute args.kitDir'); ci = null }
  if (!ci) say(a, `WARNING CI gate: no answer; merge-when-green still waits for the pipelines`)
- return ls(ci && ci.findings)   // crafty.py pipes -Findings: failed pipelines as blocking findings
+ return Object.assign([...ls(ci && ci.findings)], { unknown: !ci || !ci.done })   // unknown: no answer is not green; crafty.py pipes -Findings: failed pipelines as blocking findings
 }
 // soft findings -> MR Follow-ups: the part to run (none: nothing to write), out = the findings with what was written
 function followUpPart(a, r, soft) {
