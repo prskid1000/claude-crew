@@ -19,6 +19,14 @@ from conftest import SRC
 DEAD = 2 ** 22 + 7   # a pid no process holds here
 
 
+def test_read_for_write_raises_when_the_read_is_refused(tmp_path, monkeypatch):
+    def refused(read, path):
+        raise PermissionError(13, 'held', path)
+    monkeypatch.setattr(jsonio, 'unheld', refused)
+    with pytest.raises(PermissionError):
+        jsonio.read_for_write(str(tmp_path / 's.json'))
+
+
 def test_gate_pure_and_tickets(monkeypatch):
     assert gate.gate_start_ok(10, 8, 0, 32) and not gate.gate_start_ok(4, 8, 5, 32) and gate.gate_start_ok(4, 8, 25, 32)
     assert not gate.gate_start_ok(2, 8, 25, 32)   # the hard floor max(3 GB, 5 %)

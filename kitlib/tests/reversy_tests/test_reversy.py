@@ -342,6 +342,18 @@ def test_web_reads_nested_asar_long_inline_maps_and_same_named_sources(rv, tmp_p
     assert [osp.basename(p) for p in rv.web.collect(str(tmp_path / 'app'), str(tmp_path / 'c'), rv.lib.Out(cap=99))[2]] == ['m.map']
 
 
+def test_a_reused_asar_folder_still_says_what_it_left_out(rv, tmp_path, monkeypatch):
+    monkeypatch.setattr(rv.web, 'asar_extract', lambda p, d: os.makedirs(d, exist_ok=True) or (1, [], 3))
+    asar = tmp_path / 'x.asar'
+    asar.write_bytes(b'')
+    said = []
+    for _ in range(2):
+        lims = []
+        rv.web.collect(str(asar), str(tmp_path / 'c'), rv.lib.Out(cap=99), lims)
+        said.append(lims)
+    assert said[0] == said[1] == ['asar x.asar: 3 files not extracted (20000-file or size limit)']
+
+
 def test_sqlite_snapshot_holds_the_wal_rows(rv, tmp_path):
     import contextlib
     import sqlite3

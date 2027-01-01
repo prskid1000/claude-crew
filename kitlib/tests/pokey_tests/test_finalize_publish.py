@@ -65,6 +65,18 @@ def pub(tmp_path, monkeypatch):
     return w
 
 
+def test_a_refused_comment_never_uploads_the_report_twice(pub, monkeypatch):
+    from _kit import tracker
+    from pokey.lib import finalize_publish as fp
+    monkeypatch.setattr(fp._Publish, 'report_url', lambda self, cells: 'kept/report.md')   # a kept file: attached to the task
+    up, run = [], _run('r1', A=['S1'])
+    monkeypatch.setattr(tracker, 'attach_or_link', lambda *a, **k: up.append(a) or {'how': 'attached', 'out': None, 'why': '', 'commentFailed': True})
+    rec = pub.publish(run, 'A', [_row('C1', 'S1', 'FAIL')])['subtasks'][0]
+    assert rec['commentFailed'] and rec['attached'] and len(up) == 1
+    rec = pub.publish(run, 'A', [_row('C1', 'S1', 'FAIL')])['subtasks'][0]
+    assert not rec.get('commentFailed') and len(up) == 1 and '(attached: ' in pub.texts['S1']
+
+
 def _run(leaf, **items):
     return {'leaf': leaf, 'title': 'r', 'target': 'stage', 'items': [{'code': c, 'subtasks': [{'id': t} for t in ts]} for c, ts in items.items()]}
 

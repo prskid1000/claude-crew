@@ -7,7 +7,7 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: role-less always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L16-180 model · L183-450 select · L453-737 hook · L740-1122 write · L1125-1339 tidy · L1342-1353 moved"""
+Sections: L16-180 model · L183-450 select · L453-737 hook · L740-1122 write · L1125-1341 tidy · L1344-1355 moved"""
 import contextlib, importlib, json, os, re, time
 import os.path as osp
 
@@ -1154,6 +1154,8 @@ def push(kit=None, task=''):
         return 1, f'note push: {org} is no git checkout (no org layer: org notes stay in <state>/notes/org/)'
     old = ('LESSONS.md', 'LESSONS.md.lock')   # the migrated store: its deletion goes with the notes
     st = proc.git(org, '-c', 'core.quotePath=false', 'status', '--porcelain', '--', 'notes', *old, 'rules')
+    if st.code:
+        return 1, f'note push: git status failed: {st.err[:200]}'
     gone = re.findall(r'(?m)^ D "?(rules/[^"\n]+\.md)"?$', st.out)   # a rule file note migrate rules moved; an edited rule file stays out
     rows = [x for x in st.out.split('\n') if x.strip() and (not x[3:].strip('"').startswith('rules/') or x[3:].strip('"') in gone)]   # never strip: the XY columns
     ahead = proc.git_lines(org, 'log', '--format=%h', f'origin/{_org_main(org)}..HEAD') if task else []

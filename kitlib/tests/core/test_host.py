@@ -122,7 +122,7 @@ def test_refs_links_keys(hst, monkeypatch):
     assert len(hst.merged_since('g/web', '2026-01-01')) == 100 and calls == [1, 2]
     assert len(hst.merged_since('g/web', 'x', enough=lambda g: True)) == 100 and hst.merged_since('g/web', 'x', deadline=1) == {} and calls == [1, 2, 1]
     monkeypatch.setattr(hst, 'invoke', lambda v, a: calls.append(a['page']) or [{'iid': 1}])
-    assert list(hst.merged_since('g/web', 'x')) == ['1'] and calls == [1, 2, 1, 1]   # a short page ends it
+    assert list(hst.merged_since('g/web', 'x')) == ['1'] and calls == [1, 2, 1, 1, 2]   # a short page is not the last: one with nothing new is
     mrs = {'f': [{'iid': 2, 'state': 'closed', 'source_branch': 'f'}, {'iid': 3, 'state': 'merged', 'source_branch': 'f', 'web_url': 'u3', 'target_branch': 'main'}],
            'g': [{'iid': 4, 'state': 'merged', 'source_branch': 'g'}, {'iid': 5, 'state': 'opened', 'source_branch': 'g'}], 'h': [],
            'o': [{'iid': 6, 'state': 'opened', 'source_branch': 'o'}, {'iid': 7, 'state': 'merged', 'source_branch': 'o'}],   # an older one still takes the push
@@ -423,6 +423,13 @@ def test_a_part_is_no_answer_and_not_kept(hst, wire, monkeypatch):
         assert ['overflow' in ask(name, 'repo.compare', b)[0] for b in (whole, cut)] == [False, True], name
     jobs = lambda p: (0, json.dumps({'total_count': 101, 'jobs': [{'id': 101, 'name': 'last', 'conclusion': 'failure'}] if 'page=2' in p else [{'id': i, 'name': f'j{i}', 'conclusion': 'success'} for i in range(1, 101)]}) if '/jobs?' in p else '[]')
     assert len(ask('github', 'ci.jobs', jobs)[0]) == 101 and ask('github', 'ci.failure', jobs)[0]['job'] == 'last'
+    job = lambda i, s: {'id': i, 'name': f'j{i}', 'status': s, 'stage': 'test'}
+    gl = lambda p: (0, json.dumps([job(101, 'failed')] if '&page=2' in p else [job(i, 'success') for i in range(1, 101)]))
+    assert len(ask('gitlab', 'ci.jobs', gl)[0]) == 101
+    for name, mark in (('github', '&page=2'), ('azure', '&$skip=100')):   # a second page of MRs is asked for, not the first again
+        seen = []
+        ask(name, 'mr.list', lambda p: seen.append(p) or (0, '[]' if name == 'github' else '{"value": []}'), page=2)
+        assert any(mark in p for p in seen), (name, seen)
 
 
 def test_a_404_in_a_url_is_no_404(hst, wire, monkeypatch):
@@ -477,7 +484,8 @@ def test_transient_reads_the_words_not_the_url(hst, wire):
             assert net.transient(f'tracker (x) comment: {hst.LAST_ERROR}'), hst.LAST_ERROR
     for t, want in (('GET https://h/api/v4/mr/502: 404 not found', False), ('http GET https://h:8443/pulls/502:HTTP Error 404: Not Found', False), ('http GET https://h/a:b/503:HTTP Error 404: x', False),
                     ('<urlopen error [Errno 11001] getaddrinfo failed>', True), ('[WinError 10053] x', True), ('[WinError 10054] An existing connection was forcibly closed by the remote host', True), ('[WinError 10060] x', True),
-                    ('[WinError 10061] x', True), ('Remote end closed connection without response', True), ('[WinError 5] Access is denied', False), ('http GET https://h/a/7:HTTP Error 502: Bad Gateway', True), ('Get "https://h/x/502": EOF', True)):
+                    ('[WinError 10061] x', True), ('Remote end closed connection without response', True), ('[WinError 5] Access is denied', False), ('could not resolve to a PullRequest', False), ('Could not resolve host: x', True), ('task-429', False), ('#500', False),
+                    ('You have exceeded a secondary rate limit', True), ('http GET https://h/a/7:HTTP Error 502: Bad Gateway', True), ('Get "https://h/x/502": EOF', True)):
         assert net.transient(t) == want, t
 
 
