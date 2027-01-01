@@ -360,7 +360,7 @@ def test_testy_the_next_call_repeats_the_settings_and_is_never_refused_again():
 def test_testy_names_every_item_that_was_not_tested():
     """N387 a full memory comes back, ALREADY and STOP do not; N489 no device; N488 a follow-up nobody wrote down, an unknown code."""
     skip = lambda why: {**checks('F1'), 'skipped': True, 'reason': why}
-    for why, again in (('FAILED memory gate: 91 % used', ['F1']), ('seat: ALREADY tested by pokey-2', None), ('seat: STOP by the owner', None)):
+    for why, again in (('FAILED memory gate: 91 % used', ['F1']), ('seat: ALREADY tested by pokey-2', None), ('seat: STOP by the owner', None), ('STOP (owner stopped the run)', None)):
         got = canned_testy({'test:F1': skip(why)})['result']
         assert (got.get('next') or {'args': {}})['args'].get('only') == again, (why, got)
     phone = {**ONE, 'code': 'L1', 'lane': 'app'}
@@ -403,8 +403,33 @@ def test_learny_outlives_a_usage_limit_and_a_silent_last_step(wf):
         labels = labels_of(go({'judge': full, 'judge@up': verdicts(rejected=['no'])}, **named))
         assert ('judge@up' in labels) == want, labels
     dead = {f'ship{x}': None for x in ('', '@redo', '@redo2', '~retry1', '~retry2')}
-    for line, held in (('LAND BOARDED #1', False), ('WAIT tests run', False), ('RED kit_tests', True)):
+    for line, held in (('LAND BOARDED #1', False), ('WAIT tests run', False), ('RED kit_tests', True), ('WAIT learny ship: HEAD moved under the running job, which ends NOT READY', True)):
         got = go({**dead, 'ship-end': {'ok': not held, 'output': f'x\n{line}'}})
         last = ' '.join(got['result']['rejected'])
         assert 'ship-end' in labels_of(got) and ('the next /learny goes on with it' in last) == held and (line in ' '.join(got['result']['applied'])) != held, got['result']
         assert not held or line in last, last
+
+
+def run_testy(i, replies, *gone):
+    args, seen = RUNS[i][:2]
+    return run_workflow('testy.js', {'runDir': RUN_DIR, 'kitDir': '/ws/.claude', 'mandate': ['m'], **args}, {k: v for k, v in {**seen, **replies}.items() if k.split(':')[0] not in gone})
+
+
+@pytest.mark.real
+def test_a_death_in_the_handoff_hold_or_follow_up_step_is_never_a_silent_pass():
+    env = {'cause': 'env-data', 'env_fix': 's'}
+    first = {**checks('F1', check('C1', 'PASS'), check('C2', 'NOT_TESTED', **env)), 'handoff': 'h.md'}
+    more = {**checks('F1', check('C2', 'FAIL')), 'handoff': 'h2.md'}
+    many = checks('F1', check('C2', 'FAIL'), check('C3', 'NOT_TESTED', **env), check('C4', 'NOT_TESTED', **env))
+    out = run_testy(0, {'test:F1': first, 'handoff:F1': [more], 'hold:F1': STEP})   # the next handoff dies (N381): held, with what was found
+    said = next(c['prompt'] for c in out['calls'] if c['label'] == 'hold:F1')
+    assert [h['code'] for h in out['result']['held']] == ['F1'] and '"C2"' in said and '"FAIL"' in said, out['result']
+    out = run_testy(0, {'test:F1': first, 'handoff:F1': [many]}, 'retest')   # the retest dies
+    r = out['result']['results'][0]
+    assert r['error'] and out['result']['unpublished'] == ['F1'] and '"C2"' in r['patch'] and '"FAIL"' in r['patch'], r
+    out = run_testy(1, {}, 'hold')   # held, but the step that says so died: never finalized, its follow-up runs
+    r = next(x for x in out['result']['results'] if x['code'] == 'L1')
+    assert out['result']['unpublished'] == [] and out['result']['envFixOpen'] == ['L1'] and 'local env' in r['notHeld'] and any(x['code'] == 'L1W' for x in out['result']['results']), out['result']
+    assert 'notHeld' not in str(run_testy(1, {})['result'])
+    out = run_testy(1, {}, 'add-followups')
+    assert any('WARNING follow-ups not added: L1W (' in x for x in out['logs']) and not any('checks: \n' in x + '\n' for x in out['logs']), out['logs']

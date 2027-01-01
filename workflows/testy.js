@@ -67,7 +67,7 @@ const PENDING = /\b(not (yet )?(finished|done|complete)|still (queued|running|wa
 // an unfilled <...> id never reaches Bash (< > redirect; tidy-19)
 const UNFILLED = /\s-(Task|Run|Agent|Item|Id|Mrs)\s+'?<[^>\s]/, unfilled = (cmd, label) => (UNFILLED.test(cmd) ? Promise.resolve({ ok: false, output: `REFUSED ${label}: an unfilled <...> placeholder: ${(UNFILLED.exec(cmd) || [''])[0].trim()}` }) : null)
 // an ENV-FIX answer counts as done by its first word ('done: <what>'): 'cannot', 'not now', 'deferred', 'queued' and any other text go back to the coordinator, never into a retest
-const ENV_DONE = (w) => /^(done|fixed|resolved|ok(ay)?|yes|ready|live|use|dropped|closed|restarted|restored|seeded)\b/i.test(String(w || '').replace(/^[\s\S]*?ANSWERED \S+:/, '').trim())
+const ENV_DONE = (w) => /^(done|fixed|resolved|ok(ay)?|yes|ready|live|use|dropped|closed|withdrawn|obsolete|restarted|restored|seeded)\b/i.test(String(w || '').replace(/^[\s\S]*?ANSWERED \S+:/, '').trim())
 // rows [[name, value]] as JSON lines for a learn step; what the cap leaves out is named, never cut in the middle
 const fitRows = (rows, cap = 60000) => { const left = []; let n = 0; const l = rows.map(([k, v]) => { const t = JSON.stringify({ [k]: v }); if (n + t.length > cap) { left.push(k); return '' } n += t.length + 1; return t }).filter(Boolean); return l.join('\n') + (left.length ? `\nLEFT OUT, too long: ${left.join(', ')}` : '') }
 // run setup (kitPaths() first): args, kit paths, launch record, CONFIG, budget, decide waits
@@ -835,8 +835,8 @@ log('DONE: ' + all.map((r) => r.summary || (r.skipped ? `${r.code}: skipped (${r
 // ---- learn: signals for /learny
 // LEARN 'auto': only after something eventful (a clean run: cleanup); a retro follows every run
 phase('Learn')
-// next run: not started or stopped by the memory gate; not ALREADY or STOP
-const AGAIN = [...STOPPED, ...all.filter((r) => r.skipped && !r.noNext && !/\bALREADY\b|\bseat: STOP\b/.test(r.reason)).map((r) => r.code), ...LATER]
+// next run: not started or stopped by the memory gate
+const AGAIN = [...STOPPED, ...all.filter((r) => r.skipped && !r.noNext && /FAILED memory gate/i.test(r.reason)).map((r) => r.code), ...LATER]
 const retroDue = (results) => { log('RETRO DUE: run /learny (bossy E10) once no other workflow of this session runs'); return { results, unpublished: results.filter((r) => r.unpublished || r.error).map((r) => r.code), envFixOpen: results.filter((r) => r.envFixOpen).map((r) => r.code), held: results.filter((r) => r.held).map((r) => ({ code: r.code, why: r.held.slice(0, 300) })), ...(results.some((r) => r.notHeld) && { notHeld: results.filter((r) => r.notHeld).map((r) => r.code) }), retroDue: true,
  budget: { cap: BUD.cap, estimate: BUD.estimate, spent: BUD.spent, stopped: BUD.stop, ...(PLANJ && { plan: { wallP50: PLANJ.wallP50, wallP90: PLANJ.wallP90, budgetMin: PLANJ.budgetMin, basis: PLANJ.basis } }), ...(CAPMIN && { minutes: BUD.min, capMinutes: CAPMIN, timeCapped: !!BUD.late }) }, ...(AGAIN.length ? { next: nextCall(AGAIN) } : {}) } }
 const eventful = all.some((r) => r.error || r.eventful)
