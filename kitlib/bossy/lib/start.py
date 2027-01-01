@@ -2,7 +2,7 @@
 state from host, tracker and worktrees; resume briefs from checkpoints (done steps verified: sha, MR, never redone).
 Usage: bossy.py start -Task <id> | -Run <run or run id> [-Agent <its one agent>] | -All [-Word "<words>"] [-Takeover <agent you ended>] | -List [-Run <run>] | -Ask <id> [-Pick all|none|1,3 | -Drop 2] [-Wait <min>] [-Hours 168] [-MaxSeconds 150].
 Exit codes: 0 ok · 1 OFFLINE, a stop or an open ask still holds it · 2 usage.
-Sections: L17-212 area · L215-274 run · L277-512 finished · L515-527 state · L530-666 resume · L669-794 start"""
+Sections: L17-212 area · L215-274 run · L277-514 finished · L517-529 state · L532-668 resume · L671-796 start"""
 import concurrent.futures, datetime, glob, json, os, re, select, socket, sys, threading, time, types
 import os.path as osp
 
