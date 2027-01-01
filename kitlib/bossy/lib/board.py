@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L18-622 helpers · L625-867 check · L870-947 verbs · L950-1072 handoffs"""
+Sections: L18-644 helpers · L647-894 check · L897-974 verbs · L977-1101 handoffs"""
 import contextlib, datetime, glob, json, os, re, time, uuid
 import os.path as osp
 from typing import Literal
@@ -190,13 +190,26 @@ def set_crashed():
     for e in every:
         if holder_gone(e, every):
             at = paths.kit_stamp()
-            _set(e['_file'], status='left', crashed=at, holderGone=at)
-            out.append(e)
+            if _set_if_still(e, status='left', crashed=at, holderGone=at):
+                out.append(e)
         elif e.get('crashed') and e.get('status') == 'left' and not any(e.get(k) for k in ('takenOverBy', 'handoffBrief', 'paused', 'stopped', 'finished')) \
                 and (_tx_moved(e, every) > (util.parse_at(e['crashed']) or util.now()).timestamp()
                      or e.get('holderGone') == e['crashed'] and e.get('holderStart') and util.holder_alive(e) is True and not _rejoined(e, every)):   # only a mark that said the process is gone (a quiet or forced one stays his to answer); no start: a reused pid
-            _set(e['_file'], status='working', crashed=None, resumedAt=paths.kit_stamp(), **_tx_holder(e))
+            _set_if_still(e, status='working', crashed=None, resumedAt=paths.kit_stamp(), **_tx_holder(e))
     return out
+
+
+def _set_if_still(e, **kv):
+    """_set, only on a row no one wrote a sign or an end to since `e` was read -> written."""
+    done = []
+
+    def ch(x):
+        if all(x.get(k) == e.get(k) for k in ('beat', 'status', 'session')):
+            x.update(kv)
+            done.append(True)
+        return x
+    util.update_entry(e['_file'], ch)
+    return bool(done)
 
 
 def _live(row):
@@ -349,7 +362,10 @@ def _join_locked(a, d, stale):
     mine = sorted(set(_claims(a['worktrees'])))
     same = [e for e in every if e.get('agent') == agent and str(e.get('run') or '') == run and e.get('status') != 'left']
     quiet = util.fparam('guard.warmSec') / 60 + 2   # past the longest wait a live agent sits in (Monitor, kit waits)
-    ck0 = util.checkpoint(agent, run) if run and same and not a['resume'] and all(_age(e, now) >= quiet for e in same) else None
+    def silent(e):   # no beat and nothing written to its transcript
+        t = e.get('transcript')
+        return _age(e, now) >= quiet and not (t and osp.exists(t) and (now.timestamp() - osp.getmtime(t)) / 60 < quiet)
+    ck0 = util.checkpoint(agent, run) if run and same and not a['resume'] and all(silent(e) for e in same) else None
     if isinstance(ck0, dict) and not ck0.get('done') and ck0.get('next') != 'none':   # a resume prompt's join: the quiet row is its own (learny-12-p4)
         a['resume'] = True
         notes.append(f"RESUME: {agent} has a checkpoint in run {run} and its row is quiet: taking it over")
@@ -438,6 +454,7 @@ def _join_locked(a, d, stale):
             mine = sorted({*mine, norm(w)})
     if rec.get('trees'):   # one a live agent has now is not named as yours
         rec['trees'] = [w for w in rec['trees'] if norm(w) in mine]
+    closing = []   # written once the new row is: a join that dies between leaves the old row, not a row taken over by nobody
     for o in [o for o in same if o.get('session') != tok]:   # the dead pid is the join shell's: not alone
         alive = o.get('pid') and proc.pid_alive(o['pid'], o.get('pidStart'))
         age = _age(o, now)
@@ -451,13 +468,13 @@ def _join_locked(a, d, stale):
                 notes.append(f"QUIET: session {o.get('session')} of a live session process, last beat {_hm(o.get('beat'))}: kept (a crashed one: join -Resume)")
             continue
         try:
-            _set(o['_file'], status='left', takenOverBy=tok, takenOverAt=paths.kit_stamp('stored', now))
+            closing.append(o['_file'])
             notes.append(f"TAKEOVER: replaced session {o.get('session')} ({why}; joined {_hm(o.get('joined'))}, last beat {_hm(o.get('beat'))})")
         except Exception as e:
             notes.append(f"could not take over session {o.get('session')}: {e}")
     for e, tail, *_ in twins:
         if tail.get('killed') or tail.get('cut'):   # it works again by mistake, or after the limit resets: its next beat tells it to stop
-            _set(e['_file'], status='left', takenOverBy=tok, takenOverAt=paths.kit_stamp('stored', now))
+            closing.append(e['_file'])
             notes.append(f"TAKEOVER: {e.get('agent')} was stopped or died on the same env and task: its row is closed")
     me = dict(agent=agent, type=typ or os.environ.get('CLAUDE_AGENT_TYPE', ''), session=tok, run=run, subject=a['subject'], area=area,
               items=','.join(a['items']), worktrees=config.split_list(a['worktrees']), contracts=a['contracts'], status='working',
@@ -468,6 +485,11 @@ def _join_locked(a, d, stale):
     mf = osp.join(d, f'{tok}.json')
     with locks.locked(mf):
         jsonio.write_state(mf, me)
+    for f in closing:
+        try:
+            _set(f, status='left', takenOverBy=tok, takenOverAt=paths.kit_stamp('stored', now))
+        except Exception as e:
+            notes.append(f'could not close the replaced row {osp.basename(f)}: {e}')
     if tx:
         bind(tok, tx)
     asked = {h.get('session') for h in early} if not reserved else set()
@@ -759,6 +781,11 @@ def _leave(a, d, stale):
         return int(lm.get('code') or 0)
     handoff = a['handoff']
     mine = jsonio.read_json(f) or {}
+    gone = (f"session {mine['takenOverBy']} replaced you" if mine.get('takenOverBy')
+            else 'handed off' if mine.get('status') == 'left' and mine.get('handoffBrief') and not handoff else '')
+    if gone and not a['force']:
+        print(f'already left, {gone}: nothing changed')
+        return 0
     halted = bool(util.active_pause(str(mine.get('run') or ''), str(mine.get('agent') or '')))
     paused = halted or a['status'] in ('open', 'paused')   # the checkpoint, leases and place stay, never "done": a stop, or work its agent leaves open (paused: the word of prompts before `stop`)
     if not a['force'] and not paused:
@@ -783,11 +810,12 @@ def _leave(a, d, stale):
         work.note(left, next_=f'read the handoff {handoff}, go on there')
     if not cut:   # cut: the claim stays, so the unit is offered after the board loses the row
         work.end(left, done=not paused and not handoff)
+    twin = [e for e in every if e.get('agent') == la and e.get('session') != s and e.get('status') != 'left' and _live(e)]
     cf = paths.checkpoint_file(la, lr)
     if not paused and not cut:   # a handoff: the estimate was too low
         from _kit import params
         params.add_spend_obs(left, 'short' if handoff else 'ok')
-    if not paused and not handoff and not cut and osp.exists(cf):   # next join starts fresh
+    if not paused and not handoff and not cut and not twin and osp.exists(cf):   # next join starts fresh
         try:
             with locks.locked(cf):
                 c = jsonio.read_json(cf)
@@ -796,7 +824,6 @@ def _leave(a, d, stale):
                     jsonio.write_atomic(cf, json.dumps(c, indent=2, ensure_ascii=False))
         except Exception:
             pass
-    twin = [e for e in every if e.get('agent') == la and e.get('session') != s and e.get('status') != 'left' and _live(e)]
     by_holder = sorted({p['agent'] for p in util.read_json_files(paths.kit_path('phones'))   # its phone leases under another id (test:T1hm, holder T1)
                         if p.get('agent') and p['agent'] != la and str(p.get('holder') or '') == la and p.get('holderPid')
                         and str(p['holderPid']) == str(left.get('holderPid') or '')})
@@ -955,8 +982,9 @@ def _items(s):
 def run_lineage(ho, row):
     """Return True if two rows share a run or same type and area on a suffixed lineage."""
     strip = lambda r: re.sub(r'(?<=\d)[a-z]$', '', str(r or ''))
-    return str(row.get('run')) == str(ho.get('run')) or bool(ho.get('run') and ho.get('type') and row.get('type') == ho.get('type') and str(row.get('area') or '') == str(ho.get('area') or '')
-                                                                and strip(row.get('run')) == strip(ho.get('run')))
+    alike = any(str(ho.get(k) or '') and str(row.get(k) or '') == str(ho[k]) for k in ('area', 'subject')) or bool(_items(ho.get('items'))) and _items(row.get('items')) == _items(ho.get('items'))
+    return str(row.get('run')) == str(ho.get('run')) or bool(ho.get('run') and ho.get('type') and row.get('type') == ho.get('type') and alike
+                                                                and str(row.get('area') or '') == str(ho.get('area') or '') and strip(row.get('run')) == strip(ho.get('run')))
 
 
 def area_heir(ho, row):
@@ -1017,6 +1045,7 @@ def _unmerged(run):
 
 def handoff_done(ho, rows, tr, except_=''):
     """Determine why a handoff has no remaining work to continue, or '' if still open."""
+    from bossy.lib import units
     from bossy.lib.usage import _l
     tasks = (tr or {}).get('tasks') or {}
     its = _items(ho.get('items'))
@@ -1047,7 +1076,7 @@ def handoff_done(ho, rows, tr, except_=''):
                        or (ho.get('type') == 'kitty' and bool(set(_claims(wts)) & set(_claims(r.get('worktrees'))))) or (ho_its and ','.join(_items(r.get('items'))) == ho_its))), key=lambda r: str(r.get('joined')))
     if lin and not (ho.get('type') == 'kitty' and ho.get('run') and _unmerged(ho['run'])):
         return f"{lin[0].get('agent')} ({lin[0].get('run')}) reported"
-    if ho.get('type') == 'kitty' and ho.get('run') and wts and not [w for w in wts if osp.exists(w)] and not _unmerged(ho['run']):
+    if ho.get('type') == 'kitty' and ho.get('run') and units.landed(ho):
         return f"kit/{ho['run']} landed"
     return ''
 

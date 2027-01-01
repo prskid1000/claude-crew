@@ -167,7 +167,7 @@ def found(recs, asks=()):
         if not gs:
             out.append(_unit(s['run'], '', 'run', f"{s['leaf'][:-3]} run", [], [_member({'run': s['run']}, recs, cut=cut, noticed=seen)] + [_member(b, recs) for b in cuts]))
         out += [alone(b, helper=True) for b in cuts if gs and not _area_of(b, every)]
-    open_ = {r['name'] for r in recs.launches if not r.get('completed')} - did   # its run lives, waits under a stop, or went on under another name
+    open_ = {r['name'] for r in recs.launches if not r.get('completed')} - did - {''}   # its run lives, waits under a stop, or went on under another name
     for (_, run), b in recs.newest.items():
         if run in did or run in open_ and not (b.get('handoffBrief') and not any(util.holder_alive(r) is not False for r in recs.of({run}) if not r.get('completed'))) or not _cut(b, recs):
             continue
