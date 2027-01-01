@@ -328,7 +328,7 @@ def deploy_holds(cache, cache_file='', now=None, fold=False):
                 retry = rt + datetime.timedelta(days=1) if rt <= la else rt
         else:
             retry = at + datetime.timedelta(minutes=util.fparam('deploy.waitRetryMinutes'))
-        if re.search(r'(?i)\buntil\b', ans) and not deploy_condition(ans):
+        if not m and not day and re.search(r'(?i)\buntil\b', ans) and not deploy_condition(ans):
             return {'target': t, 'state': 'waiting', 'sid': _sid(d), 'why': 'condition not understood', 'retry': retry, 'text': f"{t} held: condition not understood in {_sid(d)} \"{ans[:60]}\" (until run <r> done | until tasks <ids> merged)"}
         why = 'host busy' if re.search(r'(?i)\bbusy\b', f"{d.get('question')} {ans}") else f"wait ({d.get('by')})"
         return {'target': t, 'state': 'waiting' if now < retry else 'due', 'sid': _sid(d), 'why': why, 'retry': retry, 'text': f'{t} waiting: {why}, retry {util.hhmm(retry)} ({_sid(d)})'}
