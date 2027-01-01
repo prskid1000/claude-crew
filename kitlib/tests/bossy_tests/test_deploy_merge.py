@@ -856,9 +856,9 @@ def test_a_merge_that_failed_on_the_network_is_asked_about_again(kit_env, monkey
     assert 'merge commit abc' in out and 'REFUSED' not in out
 
 
-@pytest.mark.real   # real git: what a cut or a self-solved merge leaves behind
+@pytest.mark.real   # real git
 def test_a_cut_merge_and_the_kits_own_conflict_choice_are_started_over(kit_env, monkeypatch, origin_clone):
-    """N570: a run cut mid-merge left a dirty folder, and a merge with the kit's own conflict choice read as a person's resolution."""
+    """N570: neither a cut merge nor the kit's own conflict choice is a person's resolution."""
     from bossy.lib import deploy_merge as dm, util
     from helpers import git
     _, co = origin_clone()
