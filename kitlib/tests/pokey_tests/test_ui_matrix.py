@@ -240,6 +240,16 @@ def test_phone_actions_quote_text_and_raise_on_failure(monkeypatch):
             ua.run('openurl', ['x', '', '', ''], say.append)
 
 
+def test_a_typed_text_reaches_the_phones_shell_without_a_cr(tmp_path, monkeypatch):
+    import sys
+    from pokey.lib import ui_android as ua
+    real, got = ua.run_exe, tmp_path / 'stdin'
+    child = f'import sys; open({str(got)!r}, "wb").write(sys.stdin.buffer.read())'
+    monkeypatch.setattr(ua, 'run_exe', lambda exe, args, **k: real(sys.executable, ['-c', child], **k))
+    ua.act('input', 'text', "'abc'")
+    assert got.read_bytes() == b"input text 'abc'; exit $?"
+
+
 SHOPS = {'deploy': {'productionPattern': '(?i)prod|critical'}, 'repos': [
     {'name': 'api', 'deploys': [{'target': 'a-production', 'health': {'url': 'https://prod-api.a-shop.test/h'}}, {'target': 'a-staging', 'health': 'https://beta-api.a-shop.test/h'},
                                 {'target': 'b-production', 'health': 'https://live.b-shop.test/'}, {'target': 'b-critical', 'health': 'https://critical-api.b-shop.test/'},

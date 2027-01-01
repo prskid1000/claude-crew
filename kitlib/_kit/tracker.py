@@ -7,8 +7,8 @@ crafty.lib.process_gates once area crafty ports it; until then a neutral default
 Vendors init() loads: kitlib/_kit/vendors/tracker_local.py (command, none; always), kitlib/_kit/vendors/tracker_clickup.py,
 kitlib/_kit/vendors/tracker_jira.py (jira, jira-server), kitlib/_kit/vendors/tracker_azure.py, kitlib/_kit/vendors/tracker_linear.py,
 kitlib/_kit/vendors/tracker_youtrack.py (the last four share kitlib/_kit/vendors/tracker_rest.py), github / gitlab: host_<kind>.py
-Sections: L35-84 hooks · L87-177 setup · L180-447 helpers · L450-663 reads · L666-1490 writes · L1493-1603 prior ·
-  L1606-1615 moved
+Sections: L35-84 hooks · L87-177 setup · L180-447 helpers · L450-663 reads · L666-1492 writes · L1495-1605 prior ·
+  L1608-1617 moved
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import collections, contextlib, difflib, html, importlib, json, os, re, sys, time, uuid
 import os.path as osp
@@ -1469,12 +1469,14 @@ def attach_or_link(task_id, path, text='', kind='comment', link='', native=True,
             m = tr_short(str(e))
             why = 'tracker storage full or file too large' if re.search(_FULL_RX, m) else 'the tracker refused the attachment'
         else:
+            lost = {}
             if one:
                 try:
                     out = say_on(f'{text} (attached: {leaf})'.strip())
                 except Exception as e:   # the file is up: a raise here would upload it again next run
                     print(f'WARN tracker attach: {leaf} is attached to {task_id}, its comment was refused: {tr_short(str(e))}', file=sys.stderr)
-            return {'how': 'attached', 'out': out, 'why': ''}
+                    lost = {'commentFailed': True}   # the caller posts the comment again, never the file
+            return {'how': 'attached', 'out': out, 'why': '', **lost}
     url, dwhy = _drive_link(task_id, path, kind, key)   # key: one upload shared by every task that posts the same file
     if not native and not url:   # docs.codeSink drive: a config gap, not an attach failure
         raise RuntimeError(f'tracker attach: {leaf} not on Drive: {dwhy}')
