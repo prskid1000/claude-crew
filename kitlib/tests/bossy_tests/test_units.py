@@ -673,3 +673,61 @@ def test_a_cut_unit_names_who_went_on_in_its_worktree(desk, capsys):
     assert board.claim_worktree(other, desk.wt) == 0
     rc, out, _ = join(capsys, unit=key, agent='kitty-c')
     assert rc == 0 and 'LATER in this worktree: kitty-b (' in out, out
+
+
+def _board_row(tok, **kw):
+    import os.path as osp
+    from bossy.lib import board, util
+    util.write_state(osp.join(board.board_dir(), f'{tok}.json'), {'session': tok, 'agent': 'kitty-q', 'type': 'kitty', 'run': 'r1', 'status': 'working',
+                                                                 'joined': util.now().isoformat(), 'beat': util.now().isoformat(), **kw})
+
+
+def _the_row(tok):
+    from bossy.lib import board
+    return next(r for r in board.rows() if r['session'] == tok)
+
+
+def test_a_second_leave_by_id_keeps_the_paused_work(kit_env, monkeypatch, capsys):
+    """N31: a row of the caller's transcript that already left is not left again: its checkpoint stays for the resume."""
+    import json, os
+    import os.path as osp
+    from _kit import paths
+    from bossy.lib import board, units
+    _board_row('kitty-q-a', status='left', paused='x', transcript='a/t.jsonl')
+    cf = paths.checkpoint_file('kitty-q', 'r1')
+    os.makedirs(osp.dirname(cf), exist_ok=True)
+    with open(cf, 'w', encoding='utf-8') as fh:
+        json.dump({'next': 'x', 'run': 'r1'}, fh)
+    monkeypatch.setattr(units, 'caller_tx', lambda: 'a/t.jsonl')
+    assert board.board('leave', agent='kitty-q', run='r1') == 0 and 'already left' in capsys.readouterr().out
+    with open(cf, encoding='utf-8') as fh:
+        assert not json.load(fh).get('done')
+
+
+def test_a_replaced_row_names_its_later_session(kit_env, capsys):
+    from bossy.lib import board
+    _board_row('kitty-q-a', status='left', takenOverBy='kitty-q-b', transcript='a/t.jsonl')
+    _board_row('kitty-q-b', transcript='a/t.jsonl')
+    assert board.board('leave', session='kitty-q-a') == 0 and 'board leave -Session kitty-q-b' in capsys.readouterr().out
+    assert _the_row('kitty-q-b')['status'] == 'working'
+
+
+def test_suffixed_runs_are_one_line_only_with_the_same_items():
+    from bossy.lib import board
+    ho = {'run': 'small-7a', 'type': 'devy', 'items': ['a', 'b']}
+    assert board.run_lineage(ho, {'run': 'small-7b', 'type': 'devy', 'items': ['a', 'b']})
+    assert not board.run_lineage(ho, {'run': 'small-7b', 'type': 'devy', 'items': ['c']})
+
+
+def test_a_crash_mark_is_not_lifted_over_a_newer_write(kit_env, monkeypatch):
+    """A beat or an end written between the read and the revival stays."""
+    from bossy.lib import board
+    _board_row('kitty-q-a', status='left', crashed='2026-12-30T10:00:00+00:00', beat='2026-12-30T09:00:00+00:00')
+
+    def moved(e, every):
+        _board_row('kitty-q-a', status='left', stopped='now', beat='2026-12-30T11:00:00+00:00')
+        return 9e12
+    monkeypatch.setattr(board, '_tx_moved', moved)
+    monkeypatch.setattr(board, 'holder_gone', lambda e, every: False)
+    board.set_crashed()
+    assert _the_row('kitty-q-a')['status'] == 'left' and _the_row('kitty-q-a')['stopped'] == 'now'

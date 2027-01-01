@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L18-653 helpers · L656-909 check · L912-989 verbs · L992-1115 handoffs"""
+Sections: L18-653 helpers · L656-913 check · L916-993 verbs · L996-1119 handoffs"""
 import contextlib, datetime, glob, json, os, re, time, uuid
 import os.path as osp
 from typing import Literal
@@ -795,6 +795,10 @@ def _leave(a, d, stale):
     mine = jsonio.read_json(f) or {}
     gone = (f"session {mine['takenOverBy']} replaced you" if mine.get('takenOverBy')
             else 'handed off' if mine.get('status') == 'left' and mine.get('handoffBrief') and not handoff else '')
+    if own and mine.get('status') == 'left' and not gone:   # left already: a second leave closes nothing more
+        lm = outcomes.leave_miss('', agent, run, False, own, stale)
+        util.emit(lm.get('text'))
+        return int(lm.get('code') or 0)
     if gone and not a['force']:
         later = next((e['session'] for e in every if e.get('session') != s and e.get('status') != 'left' and e.get('agent') == mine.get('agent')
                       and _same_tx(e, mine.get('transcript'))), '')
