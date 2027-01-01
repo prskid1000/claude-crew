@@ -700,7 +700,8 @@ def test_a_timed_wait_ends(words, word):
                                         ('wait (owner chat {d} {n}) until Monday', 'waiting'), ('wait (owner chat {d} {n}), until {t}', 'waiting'),
                                         ('Owner chat {d} {n} - wait until tomorrow', 'waiting'), ('wait, owner said {f} 09:00', 'waiting'), ('wait, owner said {l}', 'waiting'), ('wait, owner said {p}', 'waiting'),
                                         ('wait until Monday. Owner chat {d} at {n}', 'waiting'), ('wait until Monday. Owner chat {d}, {n}', 'waiting'),
-                                        ('wait until Monday (owner chat {l})', 'waiting'), ('wait, owner said {i}', 'waiting')])
+                                        ('wait until Monday (owner chat {l})', 'waiting'), ('wait, owner said {i}', 'waiting'),
+                                        ('wait until 15:00, owner said {f}', 'waiting')])
 def test_a_wait_the_kit_cannot_time_asks(words, word, state):
     """The date of a source note is no day of the wait; an 'until' nobody can time is one confirmation, never a silent hold or an early end."""
     import datetime
@@ -714,6 +715,8 @@ def test_a_wait_the_kit_cannot_time_asks(words, word, state):
     hold = lambda now: deploy_holds({'ready': ['svc-test (1 MR(s))']}, now=now).get('svc-test') or {}
     at = lambda now: hold(now).get('state')
     assert at(now if '3:30pm' in word else max(now, min(now + datetime.timedelta(minutes=25), end))) == state   # past deploy.waitRetryMinutes: not the fallback; never past midnight
+    if '15:00, owner' in word:   # a clock alone keeps the note's later day
+        assert f"{hold(now)['retry'].astimezone():%Y-%m-%d %H:%M}" == f'{la.date() + datetime.timedelta(days=4)} 15:00'
     if 'Monday' in word:
         assert hold(now)['retry'].astimezone().strftime('%a %H:%M') == 'Mon 00:00'   # the time of the note is not Monday's
     if '3:30pm' in word:

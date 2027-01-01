@@ -3,7 +3,7 @@ supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (du
 Deploy words: auto_word, proceed_word, deploy_word_kind, deploy_condition (decide, deploy run and deploy merge read them; deploys.py re-exports these names).
 Usage: import from a lib module (no CLI). Exit codes: none (library).
 
-Sections: L16-683 supervise"""
+Sections: L16-685 supervise"""
 import contextlib, datetime, functools, json, re, subprocess
 import os.path as osp
 
@@ -332,6 +332,8 @@ def deploy_holds(cache, cache_file='', now=None, fold=False):
         said = lambda n: (n[1], wait_clock(n[2]) or (0, 0)) <= (la.date().isoformat(), (la.hour, la.minute))
         full = re.sub(r'(\d{4}-\d\d-\d\d)T(?=\d)', r'\1 ', answer_text(d.get('answer')))
         ans = re.sub(note, ' ', full).strip()
+        if wait_clock(ans) and not wait_day(ans, la.date()):   # a clock alone keeps the later day its note names
+            ans += ''.join(f' {n[1]}' for n in re.finditer(note, full) if n[1] > la.date().isoformat())
         if not (wait_clock(ans) or wait_day(ans, la.date())):
             ans = re.sub(note, lambda n: ' ' if said(n) else n[0], full).strip()
         m = wait_clock(ans)
