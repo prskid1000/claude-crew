@@ -744,7 +744,7 @@ class _Guard(_FileRules, _CommandRules):
         from crafty.lib.guard_basetools import split_shell_statements
         from crafty.lib.guard_localenv import _words
         here = self.here
-        for x in (x for st in split_shell_statements(raw, 'Bash') for x in st):
+        for x in (y for st in split_shell_statements(re.sub(r'\\(?=\w)', '/', raw), 'Bash') for x in st for y in (x, *re.split(r'[$<]\(|`', x)[1:])):   # nested $( ) and <( ) too
             W = _words(x) if 'files' in x or 'cd ' in x else []
             while W and (W[0] in ('(', '{', 'then', 'do', 'else', 'if', '!', 'timeout', 'time', '&') or re.match(r'\w+=|\d+[smh]?$', W[0])):
                 W = W[1:]
@@ -753,10 +753,10 @@ class _Guard(_FileRules, _CommandRules):
             if W[0] == 'cd' and len(W) > 1:
                 here = resolve(W[1], here) or here
                 continue
-            if not re.match(r'(?i)(?:.*[\\/])?gws(?:\.exe|\.cmd)?$|\$\{?\w+\}?$', W[0].lstrip('(')) or 'files' not in W:
+            if not re.match(r'(?i)(?:.*[\\/])?gws(?:\.exe|\.cmd)?$|\$\{?\w+\}?$', W[0].lstrip('(')) or 'files' not in W or W[0].lstrip('(')[:1] == '$' and 'drive' not in W:
                 continue
             k = W.index('files')
-            if not (W[k + 1:k + 2] in (['export'], ['delete']) or re.search(r'''["']alt["']\s*:\s*["']media''', x)) or {'-h', '--help', '--dry-run'} & set(W):
+            if not (' '.join(W[k + 1:k + 2]).lower() in ('export', 'delete') or re.search(r'''["']alt["']\s*:\s*["']media''', x)) or {'-h', '--help', '--dry-run'} & set(W):
                 continue
             out = next((W[i + 1] if w in ('-o', '--output') and i + 1 < len(W) else w.partition('=')[2] for i, w in enumerate(W) if w.split('=')[0] in ('-o', '--output')), '')
             bare = out and not re.search(r'[\\/$%:~]', out) and any(r and osp.normcase(osp.abspath(here)) == osp.normcase(osp.abspath(r)) for r in (self.kit_root, self.live))

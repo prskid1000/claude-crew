@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L21-30 helpers · L33-75 deployed-env · L77-175 large-writes · L177-306 secrets · L309-346 private files ·
-  L349-482 path words · L485-2180 private reads · L2183-2218 full-tests"""
+Sections: L21-30 helpers · L33-75 deployed-env · L77-175 large-writes · L177-313 secrets · L316-353 private files ·
+  L356-489 path words · L492-2189 private reads · L2192-2227 full-tests"""
 import functools
 import os
 import re
@@ -225,10 +225,12 @@ _TOKEN_PRINT = re.compile(r'(?:^|[;&|(`\n{=]|\$\()\s*(?:&\s*)?(?:(?:\w+=\S*|time
                           r'|git(?:\.exe)?\s+credential(?:-[\w-]+)?\s+(?:fill|get)\b|gws(?:\.exe)?\s+auth\s+export\b)')
 # a command whose output is environment values: a dump of the variables, a container's or a compose file's filled-in ones
 _AT = _TOKEN_PRINT.pattern.split(r'(?:(?:gh|glab)')[0]   # a command's start, as for the token printers
-_ENV_DUMP = re.compile(_AT + r'(?:(?:printenv|env|set|export\s+-p|declare\s+-[px]+)(?:\s+-0|\s+--null)?(?=[ \t]*(?:$|[\n;&|)`}]|\d?>))'
-                       r'(?![ \t]*\|[ \t]*(?:(?:e?grep|findstr)(?:[ \t]+-[abce-uw-z]+)*[ \t]+["\']?\^?(?!\w*(?i:token|secret|pass|pwd|key|cred|auth))[A-Za-z_]{2}|cut[ \t]+-d ?["\']?=["\']?[ \t]+-f ?1(?![\d,-])))'
-                       r'|printenv(?:\s+-\S+)*\s+(?!(?:OLD)?PWD\b)\w*(?i:token|secret|passw|_pwd|key|cred|auth|cookie|dsn)\w*'
-                       r'|(?i:get-childitem|gci|ls|dir)\s+(?i:env):\\?(?=[ \t]*(?:$|[\n;&|)])))')
+_ENV_DUMP = re.compile(r'(?:' + _AT.replace(r'[;&|(`\n{=]', r'[;&|(`\n]|\{(?=\s)')   # ${env}, X=env, --type=set start no command
+                       + r'(?:(?:printenv|env|set|export\s+-p|declare\s+-[px]+)(?:\s+-0|\s+--null)?(?=[ \t]*(?:$|[\n;&|)`}]|\d?>))'
+                       r'(?![ \t]*\|[ \t]*(?:(?:e?grep|findstr)(?:[ \t]+-[abce-uw-z]+)*[ \t]+["\']?\^?(?!\w*(?i:token|secret|pass|pwd|key|cred|auth))[A-Za-z_]{2}|wc[ \t]+-l\b|(?:sort[ \t]*\|[ \t]*)?cut[ \t]+-d ?["\']?=["\']?[ \t]+-f ?1(?![\d,-])))'
+                       r'|printenv(?:\s+-\S+)*\s+(?!(?:OLD)?PWD\b)\w*(?i:token|secret|passw|_pwd|key|cred|auth|cookie|dsn)\w*)|'
+                       + _AT + r'(?i:get-childitem|gci|ls|dir)\s+(?i:env):\\?(?=[ \t]*(?:$|[\n;&|)])))')
+_SHELL_C = re.compile(r'''\b(?:ba|z|da)?sh(?:\.exe)?\s+-\w*c\s+(?:"([^"]*)"|'([^']*)'|(\w+))''')
 _DOCKER_ENV = re.compile(_AT + r'(?:docker|podman)(?:\.exe)?\s+(?:(compose(?:\s+-[^\s;&|]+(?:\s+[^\s;&|-][^\s;&|]*)?)*?\s+(?:config|convert))|(?:(?:container|service)\s+)?inspect)(?=\s|$)([^;&|\n]*)|'
                          + _AT + r'docker-compose(?:\.exe)?(?:\s+-[^\s;&|]+(?:\s+[^\s;&|-][^\s;&|]*)?)*?\s+(?:config|convert)(?=\s|$)([^;&|\n]*)')
 _NAMES_ONLY = re.compile(r'(?:^|\s)(?:--(?:services|volumes|images|profiles|networks|hash|quiet)\b|-q\b)')
@@ -236,7 +238,12 @@ _NAMES_ONLY = re.compile(r'(?:^|\s)(?:--(?:services|volumes|images|profiles|netw
 
 def _env_print(cmd, raw):
     """The deny text of a command that prints environment values, else ''."""
-    hit = bool(_ENV_DUMP.search(cmd))
+    for m in _SHELL_C.finditer(raw):   # sh -c '..': judged as its own command
+        if why := _env_print(x := next(filter(None, m.groups()), ''), x):
+            return why
+    label = lambda t: re.sub(r'(;;|\bin\b)\s*\(?[\w|*.-]+\)', r'\1; ', t) if re.search(r'\besac\b', t) else t   # a case label runs nothing
+    plain = re.sub(r"""(["'])(\^?\w+=?)\1""", r'\2', label(raw))   # env | grep '^KIT_': a quoted name judged as typed
+    hit = bool(_ENV_DUMP.search(label(cmd))) and (not raw or bool(_ENV_DUMP.search(re.sub(r'''(["'])(?:(?!\1).)*\1''', '""', plain))))
     for m in _DOCKER_ENV.finditer(cmd):
         if m.group(2) is not None and not m.group(1):   # inspect: a format naming other fields passes
             f = re.findall(r"""(?:--format|-f)(?:=|\s*)(?:'([^']*)'|"([^"]*)"|(\{\{\S*))""", raw)
@@ -550,7 +557,9 @@ def _with_vars(text, wide=False):
             rest = re.match(r'\((?:[^()]|\([^()]*\))*\)([^\s;&|()"\']*)', text[m.end():])
             v = '$_x' + (rest.group(1) if rest else '')   # x=$(..): a value no one knows here
         elif k := re.match(r'"?(?:\$\(|`)(git (?:merge-base|rev-parse)(?: [\w./@^~-]+)+)[)`]', text[m.start(3):]):   # a commit: judged as written in place
-            v = f'$({k.group(1)})'
+            q = m.group(3)[:1] == '"'   # what stands after it in the word stays (a folder under it)
+            tail = re.match(r'[^"\n]*' if q else r'''[^\s;&|()"']*''', text[m.start(3) + k.end():]).group(0)
+            v = f'$({k.group(1)}){tail}'
         had += [x + v for x in had[:16]] if m.group(2) else [v]
     for m in re.finditer(r'''(?m)(?:^|[;{(])[ \t]*\$(?:env:)?(\w+)(?:[ \t]+=[ \t]*|=[ \t]+)("[^"\n]*"|'[^'\n]*'|[^\s;&|()]+)''', text):   # ref-ok: a typed `$x = "v"`
         vals.setdefault(m.group(1), []).append(m.group(2).strip('\'"'))
