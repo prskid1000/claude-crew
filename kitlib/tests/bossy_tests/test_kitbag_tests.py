@@ -212,7 +212,7 @@ def test_tests_audit_expects_duplicates_dead_refs(tmp_path, kitbag):
              'b': f"def test_merge_2():\n    t = '''\nrow\n'''\n    assert   {cond}\n",
              'c': (f"def test_other():\n    assert {cond}\n"
                    "P = osp.join(SRC, 'skills', 'zz', 'gone.py')\nQ = osp.join(SRC, 'skills', 'zz', 'here.py')\n"
-                   "R = osp.join(SRC, 'skills', 'zz', 'x.local.json')\n"
+                   "R = osp.join(SRC, 'skills', 'zz', 'x.local.json')\n" "S = osp.join(SRC, 'kitlib', 'zz', 'gone.py')\n"
                    "f = kitfn('zz', 'alive')\ng = kitfn('zz', 'deleted')\n")}
     got = list(kt.expects(texts))
     assert [(a, n, name) for a, n, name, _ in got if a == 'a'] == [('a', 3, 'test_merge_1'), ('a', 4, 'test_merge_1'), ('a', 6, 'test_short')], got
@@ -220,7 +220,7 @@ def test_tests_audit_expects_duplicates_dead_refs(tmp_path, kitbag):
     assert kt.duplicates(texts) == [{'where': ['a:3', 'b:5'], 'name': 'test merge #', 'cond': cond}]
     write_tree(tmp_path, {'skills/zz/here.py': "def alive():\n    pass\n"})
     save_git_repo(tmp_path, 'seed')   # dead_refs lists the kit's tracked files
-    assert kt.dead_refs(str(tmp_path), texts) == {'c': {'paths': ['skills/zz/gone.py'], 'functions': ['zz.deleted']}}
+    assert kt.dead_refs(str(tmp_path), texts) == {'c': {'paths': ['kitlib/zz/gone.py', 'skills/zz/gone.py'], 'functions': ['zz.deleted']}}
 
 
 def test_a_file_named_nul_is_junk_never_a_crash(tmp_path, kitbag, monkeypatch):

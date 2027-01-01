@@ -6,7 +6,7 @@ behind a console window that pops up.
   python -X utf8 kitlib/bossy/kitbag.py popups [--minutes 30]   # Windows: the program behind each console window that pops up
 
 kitbag.py loads it and shares its own names (out, run, log_file, kit_path).
-Sections: L16-346 faults · L348-471 popups
+Sections: L16-353 faults · L355-478 popups
 Exit codes: 0 ok (faults next: open items too) · 1 shape: no JSON, a --get path missed or past the output cap · 2 usage error.
 """
 import datetime, glob, json, os, re, sys, time
@@ -162,7 +162,7 @@ def fault_scan(days=1):
                     cls, prev, _ = fault_class(cmd, text, rc=rc)
                     rec = {'at': at or kit_stamp(), 'harness': h, 'agent': agent, 'tool': tool, 'rc': rc, 'cls': cls, 'sig': f'{cls} {fault_norm(first)}',
                            'line': fault_mask(first), 'cmd': fault_mask(re.sub(r'\s+', ' ', cmd), 200, 300), 'prevent': prev, 'kit': fault_kit(ANSI.sub('', text))}   # the tail: a class shipped later relabels on it
-                    day = datetime.date.fromisoformat(rec['at'][:10]) if re.match(r'\d{4}-\d\d-\d\d', rec['at']) else None
+                    day = local_day(rec['at'])
                     with open(log_file('faults', day, create=True), 'a', encoding='utf-8') as out_f:
                         out_f.write(json.dumps(rec, ensure_ascii=False) + '\n')
                     n += 1
@@ -171,13 +171,20 @@ def fault_scan(days=1):
     state_write(cur_f, {f: c for f, c in cur.items() if osp.isfile(f) and os.stat(f).st_mtime >= cut - 86400})
     return n
 
+def local_day(at):
+    """A stamp's day on this machine (the log files and "on 2+ days" go by it, not by the transcript's UTC day); None when unreadable."""
+    from _kit import clock
+    t = clock.parse(at)
+    return t.astimezone().date() if t else None
+
+
 def fault_items(days=7):
     """Signatures of the last `days` days: [{sig, cls, hits, agents, days, due (= open), late, held, recurring, prevent, examples}], most hits first. Recurring =
     scriptFaults.minHits hits from scriptFaults.minAgents agents or on 2+ days; open = recurring with no prevention, or recurring on the
     hits after its since alone (late), or one of those a kit crash (its kit flag); held = late hits, not open.
     One agent's same command and error counts once before its class's since and once after it, at its first time (a retry is no new hit)."""
     groups, mh, ma = {}, kit_param('scriptFaults.minHits'), kit_param('scriptFaults.minAgents')
-    recur = lambda rs: len(rs) >= mh and (len({r.get('agent') for r in rs}) >= ma or len({r['at'][:10] for r in rs}) >= 2)
+    recur = lambda rs: len(rs) >= mh and (len({r.get('agent') for r in rs}) >= ma or len({local_day(r['at']) for r in rs}) >= 2)
     known, recs, seen = {c[0]: c[3] for c in FAULT_CLASSES}, [], set()
     order = {c[0]: i for i, c in reversed(list(enumerate(FAULT_CLASSES)))}   # a class's first row
     for i in range(days):
@@ -200,7 +207,7 @@ def fault_items(days=7):
         seen.add(k)
     for r in sorted((x for x in recs if not x['dup']), key=lambda x: str(x.get('at', '')), reverse=True):
             g = groups.setdefault(r['sig'], {'sig': r['sig'], 'cls': r['cls'], 'hits': 0, 'agents': set(), 'days': set(), 'harness': set(), 'recs': [], 'guarded': [], 'crash': False, 'examples': []})
-            g['recs'].append(r); g['hits'] += 1; g['agents'].add(r.get('agent')); g['days'].add(r['at'][:10]); g['harness'].add(r.get('harness'))
+            g['recs'].append(r); g['hits'] += 1; g['agents'].add(r.get('agent')); g['days'].add(f"{local_day(r['at'])}"); g['harness'].add(r.get('harness'))
             if r.get('harness', 'claude') == 'claude' or not str(r.get('prevent') or '').startswith(FAULT_GUARD):   # Bash-only guard checks skip the others
                 g['guarded'].append(r)
             ex = f"{r['at'][:16]} {r.get('agent', '')[:10]} {r['cmd'][:110]} -> {r['line'][:110]}"

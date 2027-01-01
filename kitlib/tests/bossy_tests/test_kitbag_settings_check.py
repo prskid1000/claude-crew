@@ -359,6 +359,8 @@ def test_board_and_person_changed(monkeypatch, tmp_path, kitbag):
     st = kitbag.plugin('settings')
     assert [bool(st.check_value(k, v, via='ui', layer='user')) for k, v in (('kitTests.slots', 'auto'), ('kitTests.slots', 8), ('kitTests.slots', 1), ('kitTests.stableRuns', 'auto'))] == [False, False, True, True]
     assert 'a secret' in st.check_value('steps.custom.dbPassword', 'x') and not st.is_secret('steps.dev.precheck.SECRET', {'origin': 'step'})   # a step map's child names its secret
+    assert 'at most 100' in st.check_value('supervise.ramActPct', 900) and not st.check_value('supervise.ramActPct', 85)
+    assert 'not a regex' in st.check_value('mr.uiFilesRx', '(') and not st.check_value('mr.uiFilesRx', 'a(b)?')
     log = tmp_path / 'params-changes.jsonl'
     log.write_text(''.join(json.dumps({'key': k, 'who': w}) + '\n' for k, w in (('a', 'cli'), ('a', 'learner'), ('b', 'cli'), ('b', 'setup'))))
     monkeypatch.setattr(st, 'live_path', lambda name, create=False: str(log))

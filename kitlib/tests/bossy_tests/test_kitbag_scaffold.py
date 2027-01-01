@@ -91,6 +91,8 @@ def test_rename_event_and_adr(kc):
     assert e2 in m['events'] and e1 not in m['events'] and re.search(rf'\|\s*{e2}\s*\|', text(kc, 'skills/bossy/SKILL.md'))
     adr = [f for f in os.listdir(osp.join(kc, 'notes')) if f.endswith('-budget-per-agent.md')]
     assert adr and re.search(r'kind: decision\n(?:.*\n)*\d{4}-\d\d-\d\d Budget per agent: context TODO\(new\)', text(kc, f'notes/{adr[0]}'))
+    again = kb(kc, 'new', 'adr', 'Budget per agent')   # a filled record is never written over
+    assert again.returncode and 'already exists' in again.stderr
 
 
 @pytest.mark.real
