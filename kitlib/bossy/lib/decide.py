@@ -444,8 +444,8 @@ def _answer(d, a, crew):
     if not ans:
         print('usage: decide answer -Id <id> -Answer "<words>" [-Supersedes <ids>] [-Link <plan url>] [-NoPublish]')
         return 2
-    if o.get('kind') == 'envfix' and re.match(r'^\s*\w\s*[:.)]?\s*$', ans):
-        print(f"REFUSED decide answer: {i} is an ENV-FIX (no options); -By <fixer> -Answer 'done: <what>'")
+    if o.get('kind') == 'envfix' and not re.match(r'(?i)\s*(done|cannot)\b', ans):   # the run reads the first word: only done lets it go on
+        print(f"REFUSED decide answer: {i} is an ENV-FIX; -By <fixer> -Answer 'done: <what>' or 'cannot: <why>'")
         return 1
     mine = re.search(crew, str(by or ''))   # given in a crew agent's name: never read as a person's word
     if o.get('kind') == 'envfix' and decisions.caller()['agent'] and not mine:

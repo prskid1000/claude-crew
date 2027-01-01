@@ -513,7 +513,9 @@ def test_only_the_main_session_writes_down_a_persons_word(kit_env, monkeypatch, 
     monkeypatch.setenv('KIT_TRANSCRIPT', CREW)
     assert decide.decide('withdraw', id_='dec-a') == 1 and rec('dec-a')['status'] == 'answered'
     ask('envfix-b', kind='envfix')
-    assert decide.decide('answer', id_='envfix-b', answer='yes', no_publish=True) == 1 and 'who fixed it' in say()   # no name: it would read as a person's
+    for said, ok in (('api up again', False), ('A', False), ('cannot: the port is taken', True), ('done: port freed', True)):   # the run reads its first word
+        assert (decide.decide('answer', id_='envfix-b', answer=said, by='kitty-1', no_publish=True) == 0) == ok and ok != ("'cannot: <why>'" in say()), said
+    assert decide.decide('answer', id_='envfix-b', answer='done: yes', no_publish=True) == 1 and 'who fixed it' in say()   # no name: it would read as a person's
     assert decide.decide('ask', kind='envfix', gate='merge', question='Port taken?', item='A1', agent='devy-1', run='r', no_publish=True) == 1 and 'takes no -Gate' in say()
     assert [r.get('recordedBy', {}).get('session') for r in decide_rules.read_standing_rules()] == ['5e55-1', 'unknown']
 
