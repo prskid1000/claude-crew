@@ -2,7 +2,7 @@
 lib/ui_checks.py); browser.py re-exports them. Usage: from pokey.lib import browser as b; b.layout_issues(s.page);
 b.contrast(s.page, '.icon'); a case at every variant: python -X utf8 <kit>/kitlib/pokey/lib/matrix.py; kitbag.py ui-check's render: (cwd <kit>/kitlib) python -X utf8 -m pokey.lib.ui_checks
 page-check < <json>. Exit codes: none (a module) · page-check: 0 one JSON line · 1 the render failed · 2 usage.
-Sections: L11-92 checks · L95-267 matrix · L270-360 waits · L363-440 page check"""
+Sections: L11-92 checks · L95-298 matrix · L301-391 waits · L394-471 page check"""
 import base64, hashlib, html, os, os.path as osp, re, threading, time
 
 from pokey.lib import engine_playwright as ep
@@ -137,11 +137,33 @@ def _variant_page(s, browser, v, state, hold):
     hold['close'] = lambda: (b.close_tab(page, s.key), ctx.close())
     b.set_qa(page, b.qa_of(s.page))
     if re.match(r'^https?:', hold['url']):
-        try:
-            page.goto(hold['url'], wait_until='networkidle', timeout=90000)   # param-ok: hang bound
-        except Exception:
-            pass
+        _load(b, page, hold['url'])
+    if v.get('fontScale'):
+        _font_scale(b, page, v['fontScale'])
     return page
+
+
+def _load(b, page, url):
+    """url on page; raises on a load error, an error status or the login page. A page that is never quiet did load."""
+    try:
+        r = page.goto(url, wait_until='networkidle', timeout=90000)   # param-ok: hang bound
+    except Exception as e:
+        if 'Timeout' not in str(e):
+            raise
+        r = None
+    if r and r.status >= 400:
+        raise RuntimeError(f'{url} did not load: status {r.status}')
+    t = (b.qa_of(page) or {}).get('t')
+    if t and t.get('webLogin') and url.startswith(t['web']) and b.login_path(t) not in url and b.on_login(page, t):
+        raise RuntimeError(f'{url} shows the login page: {page.url}')
+
+
+def _font_scale(b, page, scale):
+    """The browser's default font size x scale (1 = back to normal)."""
+    cdp = b._cdp(page)
+    if not cdp:
+        raise RuntimeError(f'fontScale {scale}: needs a Chromium engine (chrome | chromium)')
+    cdp.send('Page.setFontSizes', {'fontSizes': {'standard': round(16 * float(scale)), 'fixed': round(13 * float(scale))}})
 
 
 def matrix(s, fn, m, parallel=1, variant_sec=300):
@@ -151,13 +173,17 @@ def matrix(s, fn, m, parallel=1, variant_sec=300):
     vs, out = variants(m), []
     own = any(x.get('locale') or _scheme(x) for x in vs)
     if parallel <= 1 and not own:
-        v0 = s.page.viewport_size
+        v0, scaled = s.page.viewport_size, False
         try:
             for v in vs:
                 if v.get('viewport'):
                     s.page.set_viewport_size(dims(v['viewport']))
                 t0 = time.time()
                 try:
+                    if v.get('fontScale') or scaled:
+                        from pokey.lib import browser as b
+                        scaled = True
+                        _font_scale(b, s.page, v.get('fontScale') or 1)
                     res = fn({**v, 'page': s.page})
                 except Exception as e:   # one variant's throw is its FAIL row, the rest still run
                     res = {'result': 'FAIL', 'error': str(e)[:300]}
@@ -165,6 +191,11 @@ def matrix(s, fn, m, parallel=1, variant_sec=300):
         finally:
             if v0:
                 s.page.set_viewport_size(v0)
+            if scaled:
+                try:
+                    _font_scale(b, s.page, 1)
+                except Exception:
+                    pass
         return out
     state, url = s.page.context.storage_state(), s.page.url
     out = [None] * len(vs)
