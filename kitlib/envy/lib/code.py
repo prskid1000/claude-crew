@@ -361,7 +361,7 @@ def save_slices(e, mark, by_repo):
 
 def remove_mark_slices(e, names):
     for n in names or []:
-        if n:
+        if n and n != 'snaps':   # that folder holds every mark's snapshot files
             shutil.rmtree(osp.join(mig_root(e), n), ignore_errors=True)
 
 

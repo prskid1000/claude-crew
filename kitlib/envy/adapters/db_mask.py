@@ -1,7 +1,7 @@
 """db_mask.py: db_flashback.py's mask verb: one schema (mysqldump, streamed) or a dump file -> a masked SQL file (moved from
 db_flashback.py; it re-exports the names). Usage: python -X utf8 db_flashback.py mask ... (no CLI of its own).
 Exit codes: none (library).
-Sections: L13-271 mask"""
+Sections: L13-272 mask"""
 import hashlib, json, os, re, subprocess, tempfile
 try:
     from db_flashback import q   # run by db_flashback.py: the adapters folder leads sys.path
@@ -177,7 +177,8 @@ class Masker:
         lost = [x for x in names if x not in known]
         if lost: raise ValueError(f'mask: rows of {t} name columns its CREATE TABLE lacks: {", ".join(lost)}')
         plan = s.plan[t]
-        rules = [plan.get(c, (None, None)) for c in names]
+        width = {c: n for c, _, n in s.cols[t]}   # a column without a rule is cut to its width too
+        rules = [(plan.get(c, (None, None))[0], width.get(c)) for c in names]
         out, i, n = [], m.end(), len(line)
         while i < n and line[i] == '(':
             i += 1; cells = []

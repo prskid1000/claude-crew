@@ -320,15 +320,21 @@ def test_a_merged_column_keeps_its_values_and_a_masked_address_fits(tmp_path):  
         assert [{k: x[k] for k in want[0]} for x in got] == want, name
     from envy.adapters.db_mask import Masker
     m = Masker({'salt': 's'})
+    m.table('t', ['CREATE TABLE `t` (', '  `mail` varchar(8),'])
+    assert len(m.insert("INSERT INTO `t` VALUES ('a@b.co');").split("'")[1]) == 8
     assert len(m.cell("'a@b.co'", None, 8)) == 10   # the scan cuts to the column too: 8 characters and 2 quotes
 
 
 def test_two_task_runs_hold_two_leases_and_wait_gives_up_as_use_does(monkeypatch):   # N371 N583
     from envy.lib import verbs
     again = [paths.kit_stamp()] * 3
-    assert not verbs._gave_up({'status': 'failed', 'restarts': again[:1], 'why': 'exit 1'})
-    assert verbs._gave_up({'status': 'failed', 'restarts': again})
-    assert verbs._gave_up({'status': 'failed', 'why': 'api: config: no port'})
+    monkeypatch.setattr(verbs.config, 'svc', lambda e, n: {'name': n})
+    monkeypatch.setattr(verbs.lane_standard, 'get_svc_config_error', lambda e, s: now[0])
+    now = ['api: config: no port']
+    gave = lambda sv: verbs._gave_up('shop', 'api', {'status': 'failed', **sv})
+    assert not gave({'restarts': again[:1], 'why': 'exit 1'}) and gave({'restarts': again}) and gave({'why': 'api: config: no port'})
+    now[0] = ''   # the config was fixed: the loop starts it again
+    assert not gave({'why': 'api: config: no port'})
     assert verbs._task_key('a') != verbs._task_key('a', 1) and verbs._task_key('a', 1).startswith('a/task')
 
 
@@ -343,3 +349,31 @@ def test_a_refresh_for_the_same_services_is_not_queued_again_at_once(monkeypatch
     assert len(st['requests']) == 1
     daemon._loop_queue_refresh('shop', st, ['api', 'web'])
     assert len(st['requests']) == 2
+
+
+def test_the_idle_stop_spares_a_service_taken_meanwhile_and_the_tick_names_what_needs_a_build(monkeypatch):   # N372 N370
+    from envy.lib import daemon
+    svc, st, stopped, queued = {'name': 'api'}, {'leases': {}, 'holds': {}}, [], []
+    for o, n, v in ((daemon.state, 'read_state', lambda e: st), (daemon.state, 'get_idle_block', lambda s, e: []), (daemon.state, 'idle_why', lambda g, p: 'idle'),
+                    (daemon.state, 'get_idle_services', lambda e, s, need, block, p: [] if 'api' in block or stopped else [svc]),
+                    (daemon.config, 'closure', lambda e, names: list(names)), (daemon.procs, 'grace_min', lambda e, s: 5),
+                    (daemon.procs, 'stop_svc', lambda e, s, why: stopped.append(s['name'])), (daemon, 'say', lambda *a: None)):
+        monkeypatch.setattr(o, n, v)
+    st['leases'] = {'a': {'services': ['api']}}   # given out after the look was taken
+    daemon._loop_stop_idle('shop', st, {}, '')
+    assert stopped == []
+    st['leases'] = {}
+    daemon._loop_stop_idle('shop', st, {}, '')
+    assert stopped == ['api']
+    st.update(train=None, requests=[])
+    for n, v in (('_loop_beat', lambda *a: None), ('_loop_train', lambda e, s: s), ('_loop_demand', lambda e, lp, s: s), ('_loop_need', lambda *a: ({}, [])),
+                 ('_loop_stop_idle', lambda *a: st), ('_loop_start_needed', lambda *a: (st, ['web'])), ('_loop_queue_refresh', lambda e, s, names=(): queued.append(names)),
+                 ('_cfg_readable', lambda: False)):
+        monkeypatch.setattr(daemon, n, v)
+    monkeypatch.setattr(daemon.procs, 'get_loop_stamp', lambda: 'x')
+    monkeypatch.setattr(daemon.procs, 'pressure', lambda: '')
+    monkeypatch.setattr(daemon.procs, 'db_chores', lambda *a: [])
+    monkeypatch.setattr(daemon.config, 'env_services', lambda e: [])
+    st['leases'] = {'a': {}}
+    daemon._loop_tick('shop', types.SimpleNamespace(cfg_at='x', chore_at={}, starters={}, idle_at=None, pid=1))
+    assert queued == [['web']]
