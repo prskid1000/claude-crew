@@ -3,7 +3,7 @@ A vendor module (kitlib/_kit/vendors/<kind>_<name>.py) calls register() at impor
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
 Sections: L14-15 Unsupported · L18-19 register · L27-43 load · L52-54 is_read · L57-61 _unit · L64-92 invoke ·
-  L95-105 add_api_call · L108-116 ttl_get · L119-139 ttl_put · L145-148 _ttl_file · L151-153 _ttl_min · L156-166 has_cap"""
+  L95-107 add_api_call · L110-118 ttl_get · L121-141 ttl_put · L147-150 _ttl_file · L153-155 _ttl_min · L158-168 has_cap"""
 import contextlib, importlib, json, os, re, time
 
 from .config import setting
@@ -100,7 +100,9 @@ def add_api_call(kind, verb, a=None):
     more = ''
     if kind != 'tracker' and isinstance(a, dict):   # a host read: its MR (or ref) and the asking verb
         from .log import CALL
-        more = f"\t{a.get('repo') or ''}!{a.get('n') or a.get('ref') or ''}\t{CALL.get('script')} {CALL.get('verb')}"
+        k = next((k for k in ('n', 'ref', 'id', 'source_branch', 'target_branch', 'sha') if a.get(k)), '')
+        what = f'!{a[k]}' if k == 'n' else f' {k}={a[k]}' if k else ''
+        more = f"\t{a.get('repo') or ''}{what}\t{CALL.get('script')} {CALL.get('verb')}"
     with contextlib.suppress(OSError), open(ld, 'a', encoding='utf-8') as h:
         h.write(f"{kind} {verb} {os.environ.get('KIT_API_WHO') or 'script'}{more}\n")
 

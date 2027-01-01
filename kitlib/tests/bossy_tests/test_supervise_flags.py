@@ -414,7 +414,7 @@ def test_api_beat_ledger_counts_adapter_calls(kit_env, monkeypatch):
         for i in range(n):
             adapters.invoke('git-host', 'apifake2', 'mr.get', {'repo': 'web', 'n': 7 + i})
         assert pg.api_calls()[0].split('\t')[1:] == ['web!7', 'pokey.py deployed']
-        assert (pg.api_beat_flag() is not None) is over
+        assert (pg.api_beat_flag() is not None) is over and len(pg.API_TOP) == 1
     with open(kept, encoding='utf-8') as fh:
         assert fh.read().count('web!') == 3
     monkeypatch.setattr(T, '_ensure', lambda: 'apifake')   # a later beat reuses a view (supervise.apiCacheMinutes); a kit write, fresh or age refetch
