@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L40-371 rules · L374-585 diff checks · L588-908 context · L911-985 verb · L988-1193 selftest · L1196-1331 areas"""
+Sections: L40-371 rules · L374-585 diff checks · L588-909 context · L912-986 verb · L989-1194 selftest · L1197-1332 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 from _kit.os_ import PROSE_UNRUN, prose_unrun
@@ -747,7 +747,8 @@ def context(tid, title, body, gdir='', base='', head='', ref='', branch=''):
             c.pop('codeFiles', None)
         if 'proof' in DT.VERBS:
             with contextlib.redirect_stdout(io.StringIO()) as o:
-                timed('proof', DT.VERBS['proof'], [tid])
+                own = c['repo'] or _own(gdir)
+                timed('proof', DT.VERBS['proof'], [tid, *(['--repo', own] if own else [])])
             c['proofGaps'] = [ln.split(': ', 1)[1] for ln in o.getvalue().splitlines() if ln.startswith('GAP ')]
     return c
 
