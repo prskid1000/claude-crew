@@ -230,7 +230,7 @@ _ENV_DUMP = re.compile(r'(?:' + _AT.replace(r'[;&|(`\n{=]', r'[;&|(`\n]|\{(?=\s)
                        r'(?![ \t]*\|[ \t]*(?:(?:e?grep|findstr)(?:[ \t]+-[abce-uw-z]+)*[ \t]+["\']?\^?(?!\w*(?i:token|secret|pass|pwd|key|cred|auth))[A-Za-z_]{2}|wc[ \t]+-l\b|(?:sort[ \t]*\|[ \t]*)?cut[ \t]+-d ?["\']?=["\']?[ \t]+-f ?1(?![\d,-])))'
                        r'|printenv(?:\s+-\S+)*\s+(?!(?:OLD)?PWD\b)\w*(?i:token|secret|passw|_pwd|key|cred|auth|cookie|dsn)\w*)|'
                        + _AT + r'(?i:get-childitem|gci|ls|dir)\s+(?i:env):\\?(?=[ \t]*(?:$|[\n;&|)])))')
-_SHELL_C = re.compile(r'''\b(?:ba|z|da)?sh(?:\.exe)?\s+-\w*c\s+(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|(\w+))''')
+_SHELL_C = re.compile(r'''\b(?:ba|z|da)?sh(?:\.exe)?\s+-\w*c\s+(?:"((?:[^"\\]|\\[\s\S])*)"|'([^']*)'|(\w+))''')
 _DOCKER_ENV = re.compile(_AT + r'(?:docker|podman)(?:\.exe)?\s+(?:(compose(?:\s+-[^\s;&|]+(?:\s+[^\s;&|-][^\s;&|]*)?)*?\s+(?:config|convert))|(?:(?:container|service)\s+)?inspect)(?=\s|$)([^;&|\n]*)|'
                          + _AT + r'docker-compose(?:\.exe)?(?:\s+-[^\s;&|]+(?:\s+[^\s;&|-][^\s;&|]*)?)*?\s+(?:config|convert)(?=\s|$)([^;&|\n]*)')
 _NAMES_ONLY = re.compile(r'(?:^|\s)(?:--(?:services|volumes|images|profiles|networks|hash|quiet)\b|-q\b)')
