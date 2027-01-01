@@ -507,7 +507,7 @@ def _finish_strict(p):
         return False, 'no human testing doc (finish <task> <testing.md|url> ...); process.docs requires it on every task'
     if not (guide and os.path.isfile(guide)):   # a URL or no human doc: the local-loop gate still holds
         ok, ev = local_pass(tid)
-        if not ok and loop_gate(f'finish {tid}', ev):
+        if not ok and loop_gate(f'finish {tid}', ev, tid):
             return False, f'the local test loop is {"at " + repr(ev) if ev else "not recorded"}, not PASS (crafty.py checkpoint -Step loop -Item {tid} -Evidence "round <n> PASS")'
     t, ts = p['t'], p['ts']
     rd = lambda f: open(f, encoding='utf-8').read()
