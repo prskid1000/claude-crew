@@ -3,7 +3,7 @@ supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (du
 Deploy words: auto_word, proceed_word, deploy_word_kind, deploy_condition (decide, deploy run and deploy merge read them; deploys.py re-exports these names).
 Usage: import from a lib module (no CLI). Exit codes: none (library).
 
-Sections: L16-687 supervise"""
+Sections: L16-689 supervise"""
 import contextlib, datetime, functools, json, re, subprocess
 import os.path as osp
 
