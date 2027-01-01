@@ -33,7 +33,7 @@ build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|bo
 checks token, signature, expiry and replay, applies each edit as the owner's click (via ui) and keeps a status per key (.state
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L54-571 catalog · L574-580 live · L583-640 drift · L643-797 rows · L800-892 check · L895-1257 write · L1260-1279 moved
+Sections: L54-573 catalog · L576-582 live · L585-642 drift · L645-799 rows · L802-895 check · L898-1260 write · L1263-1282 moved
 """
 import contextlib, datetime, json, os, re, sys, time
 import os.path as osp
@@ -200,6 +200,8 @@ def _catalog(kit):
                             'modes': None, 'min': None, 'max': None, 'unit': '', 'doc': doc, 'group': key.split('.')[0], 'class': 'a',
                             'entry': {}, 'needs': [], 'reads': [], 'desc': (out.get(key) or {}).get('desc') or doc or pdesc.get(key, ''),
                             **{x: out[key][x] for x in ('spec', 'learned') if x in (out.get(key) or {})}}   # a map over a param keeps its learning
+                if out[key]['base'] == 'any':   # an empty default: its type is declared (facets emptyTypes), else a text
+                    out[key]['base'], *out[key]['also'] = (fr.get('emptyTypes') or {}).get(key, 'string').split('|')
     walk(ex, '', '')
     walk(ex.get('_defaults') or {}, '', '')   # a key only _defaults holds (media): a code default, no sample setup copies
     fam = family_rows(pdesc, {k for k, c in out.items() if c['base'] == 'map'})
@@ -807,15 +809,16 @@ def _fixed_problem(key, c, layer, decision, via):
 _WORDS = {'guard.layout': ('warn', 'block'), 'models.mode': ('cloud', 'local', 'mixed')}   # a string key that takes only these
 
 
-def value_problem(key, value, top=None):
-    """What the key's name says of a value, '' = nothing: a Pct is at most 100 (no own max), a Rx / Pattern compiles."""
+def value_problem(key, value, top=None, entry=None):
+    """What the key's name says of a value, '' = nothing: a Pct is at most 100 (no own max), a Rx / Pattern compiles; its catalog entry: the type of a
+    key with an empty default."""
     num = isinstance(value, (int, float)) and not isinstance(value, bool)
     if key in _WORDS and str(value).lower() not in _WORDS[key]:
         return f'{key}: {value!r} is not one of {"|".join(_WORDS[key])}'
     if num and key.endswith('Pct') and top is None and value > 100:
         return f'{key}: {value} is a percentage, at most 100'
-    if key.endswith('keepFreeGB') and value is not None and not num:   # their default is empty, so they have no type
-        return f'{key}: {json.dumps(value)[:60]} is not a number'
+    if value is not None and 'also' in (entry or {}) and _base(value) not in (entry['base'], *entry['also']):
+        return f'{key}: {json.dumps(value)[:60]} is a {_base(value)}, the key takes a {" or ".join([entry["base"], *entry["also"]])}'
     if re.search(r'(Rx|Patterns?)$', key):
         for p in value.values() if isinstance(value, dict) else value if isinstance(value, list) else [value]:
             if isinstance(p, str):
@@ -861,7 +864,7 @@ def check_value(key, value, decision='', via='cli', layer='machine'):
     if (bad := _fixed_problem(key, c, layer, decision, via) or team_problem(key, value, layer, decision)):
         return bad
     num = isinstance(value, (int, float)) and not isinstance(value, bool)
-    if bad := value_problem(key, value, c['max']):
+    if bad := value_problem(key, value, c['max'], c):
         return bad
     if c['origin'] == 'step':
         if step_resolve(key, {key: e}, {}, {'run': {'steps': {key: value}, 'stepsDecision': 'x'}})['refused']:
@@ -879,7 +882,7 @@ def check_value(key, value, decision='', via='cli', layer='machine'):
         if (c['min'] is not None and value < c['min']) or (c['max'] is not None and value > c['max']) or (c['min'] is None and c['default'] is not None and c['default'] >= 0 and value < 0):
             return f'{key}: {value} is outside {c["min"] if c["min"] is not None else 0}..{c["max"] if c["max"] is not None else "-"}'
         return ''
-    if c['base'] != 'any' and _base(value) not in (c['base'], _base(cfg_at(resolve_config(config_layers(KIT_DIR)), key))):   # or the shape in use (holdMerge: true)
+    if c['base'] != 'any' and _base(value) not in (c['base'], *c.get('also', ()), _base(cfg_at(resolve_config(config_layers(KIT_DIR)), key))):   # or the shape in use (holdMerge: true)
         return f'{key}: {json.dumps(value)[:60]} is a {_base(value)}, the key takes a {c["base"]}'
     fr = facet_rules()
     ctl = control_of(c, fr, facets_of(c, fr)[1])

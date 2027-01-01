@@ -119,7 +119,7 @@ def settings_check(kit=None, files=None):
     step_alias = steps.renames(kit)
     for layer, vals in config_layers(kit):
         for p in key_paths({k: v for k, v in vals.items() if not k.startswith('_')}):
-            if bad := value_problem(p, cfg_at(vals, p), (cat.get(p) or {}).get('max')):   # a hand-edited file passes no `settings set`
+            if bad := value_problem(p, cfg_at(vals, p), (cat.get(p) or {}).get('max'), cat.get(p)):   # a hand-edited file passes no `settings set`
                 out.append(('SET-VALUE', f'{layer} layer {p}', bad))
             if p in ren and layer != 'org' and cfg_at(vals, ren[p]) is not None:   # both names in a person's layer: migrate keeps both when they differ
                 out.append(('SET-RENAMED', f'{layer} layer {p}', f'renamed to {ren[p]}, which this layer also sets: keep the right value under {ren[p]}, then kitbag.py settings unset {p} --level {layer}'))

@@ -87,6 +87,7 @@
   "logs.keepDays": "peak k=2 tier=timing src=age default=90 floor=30 ceil=365 unit=d",
   "logs.maxMB": "peak k=2 tier=structural src=peak default=64 floor=4 cap=64 unit=MB",
   "logs.auditMaxMB": "peak tier=structural src=peak default=1024 floor=256 cap=1024 unit=MB",
+  "deploy.errorRatePct": "config tier=behaviour default=0 unit=%",
   "deploy.planTimeoutSec": "quantile tier=timing src=elapsed default=600 unit=s",
   "deploy.deployedTimeoutSec": "quantile tier=timing src=elapsed default=100 unit=s",
   "deploy.keepHours": "config tier=behaviour fixed=onesided default=6 default.plan=0.25 unit=h",
