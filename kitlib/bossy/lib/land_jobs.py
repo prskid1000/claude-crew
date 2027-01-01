@@ -3,7 +3,7 @@ Usage: bossy.py land finish -Agent -Session -Dir <wt> -Sha <full sha> -Review <f
 Steps: tests, board, landing (the train), rows, worktree, ring. The job file is the truth: each step looks first whether its work is done, so any may be killed
 and run again; a save by a process whose job moved on writes nothing (Moved). Never a push, a rebase or a code change: only the train pushes.
 Exit codes: 0 ok · 1 refused, or -Wait ended stopped · 2 usage · 3 jobstep / -Wait: held, or another process has the job.
-Sections: L15-91 record · L94-220 finish · L223-267 holds · L270-524 steps · L527-539 messages · L542-625 server"""
+Sections: L15-91 record · L94-220 finish · L223-267 holds · L270-524 steps · L527-539 messages · L542-631 server"""
 import contextlib, glob, json, os, re, secrets, subprocess, sys, threading, time, types
 import os.path as osp
 
@@ -545,7 +545,10 @@ def _argv(j):
 
 
 def _spawn(j):
-    os_.start_detached(proc.python_exe(), _argv(j), cwd=lt.main_root(), stdout=subprocess.DEVNULL, breakaway=True, env=step_env())
+    return os_.start_detached(proc.python_exe(), _argv(j), cwd=lt.main_root(), stdout=subprocess.DEVNULL, breakaway=True, env=step_env())
+
+
+_STARTED = {}   # job id -> (pid, when): a slow python takes the job's lock 10 to 60 s late
 
 
 def kick():
@@ -553,10 +556,13 @@ def kick():
     for j in jobs('open'):
         if float(j.get('due') or 0) > time.time() or (j['step'] == 'landing' and not j['held'] and _entry(j)):
             continue
+        pid, at = _STARTED.get(j['id'], (0, 0))
+        if time.time() - at < 90 and proc.pid_alive(pid):   # param-ok: the recorder's start wait (screens.kick)
+            continue
         with _mine(j['id']) as free:
             pass
         if free:
-            _spawn(j)
+            _STARTED[j['id']] = (_spawn(j), time.time())
     old = [_file(j['branch']) for j in jobs('done') if (util.minutes_since(j['since'], util.now()) or 0) > KEEP_DAYS * 1440]
     held = glob.glob(osp.join(glob.escape(folder()), '*.lock'))   # read before the jobs: a new job's lock is never taken for a left one
     ids = {j['id'] for j in jobs()}

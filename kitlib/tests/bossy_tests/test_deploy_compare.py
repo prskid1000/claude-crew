@@ -4,6 +4,7 @@ import datetime, json
 
 import pytest
 
+from _kit.proc import ExeResult
 from helpers import git
 
 
@@ -195,3 +196,34 @@ def test_deploy_health_needs_the_api_status(kit_env, kit_conf, monkeypatch, caps
         assert deploys.deploy_health(['a']) == code and f'HEALTH {word}' in capsys.readouterr().out, answer
     assert [deploys.deploy_health([t]) for t in 'npq'] == [0, 0, 0]
     assert [deploys.deploy_health([t]) for t in ('c', 'zz')] == [1, 1] and capsys.readouterr().out.count('never a rollback') == 2
+
+
+def test_ancestry_sees_an_older_deploy_job_run_again(kit_env, tmp_path, monkeypatch):
+    """A rollback in the CI host: the run whose deploy job finished last is the live one, not the newest run."""
+    from _kit import host, proc
+    from bossy.lib import deploys
+    ranged = []
+    runs = [{'id': 2, 'sha': 'dep2'}, {'id': 1, 'sha': 'dep1'}]
+    done = {2: '2027-01-01T10:00:00Z', 1: '2027-01-01T11:00:00Z'}
+    monkeypatch.setattr(host, 'merged_since', lambda p, after, *a: {'7': {'iid': 7, 'sha': 'c7'}})
+    monkeypatch.setattr(host, 'git_fetch', lambda *a: None)
+    monkeypatch.setattr(host, 'invoke', lambda verb, a: runs if verb == 'ci.runs' else [{'name': 'ship', 'status': 'success', 'finished_at': done[a['id']]}])
+
+    def git(d, *a, **k):
+        if a[0] == 'rev-list':
+            ranged.append(a[-1])
+        return ExeResult(0, 'c7 commit 9\n' if a[0] == 'cat-file' else 'c7\n', '')
+    monkeypatch.setattr(proc, 'git', git)
+    repo = {'name': 'svc', 'checkout': str(tmp_path), 'deploys': [{'target': 'env-s', 'branch': 'stage', 'job': 'ship'}]}
+    assert list(deploys.deployed_by_ancestry(['svc!7'], [repo], ['env-s'])) == [] and ranged == ['^dep1']
+
+
+def test_a_finished_intest_jobs_alarms_are_held_until_a_brief_prints_them(kit_env, kit_conf):
+    """N448: the job's lines come back once, up to an hour apart, so each alarm they raise is marked one-time."""
+    from types import SimpleNamespace
+    from bossy.lib import deploy_supervise
+    kit_conf({})
+    sw = SimpleNamespace(within=lambda n: n == 'deploy checks', bounded=lambda skill, a: ['HELD T9 waits for a person', 'STALE T8 every MR live'])
+    res = deploy_supervise.supervise_flags_deploys(auto_fix=True, sw=sw)
+    got = {r['what'].split()[0]: r.get('once') for r in res if r.get('what')}
+    assert got == {'ON': True, 'FIX': True}

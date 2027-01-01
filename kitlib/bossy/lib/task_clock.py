@@ -5,7 +5,7 @@ per phase, MR opened, done. supervise: ACT past budget.taskMrMinutes with no MR 
 blocker phase; WATCH investigating past budget.investigateMinutes. The page: each Delivery task row (bossy.lib.outcomes).
 Usage: task_clock(now) · hooks 'supervise_flags' · format_cell / clock_line (page).
 Exit codes: none (library).
-Sections: L19-162 clock · L165-215 flags · L218-247 page"""
+Sections: L19-162 clock · L165-217 flags · L220-249 page"""
 import datetime, html, re
 import os.path as osp
 
@@ -156,7 +156,7 @@ def task_clock(at=None, hours=24.0, rows=None, board=None):
         rn1 = next((str(r['run']) for r in reversed(rs) if r.get('run')), '')
         out.append({'task': t, 'agent': ag1 or str(own_b.get('agent') or ''), 'run': rn1 or str(own_b.get('run') or ''), 'start': start,
                     'min': round(span_minutes(spans, start, end), 1), 'done': bool(done_at), 'doneAt': done_at, 'mrAt': mr_at,
-                    'mrMin': round(span_minutes(spans, start, mr_at), 1) if mr_at else None, 'now': now_p,
+                    'mrMin': round(span_minutes(spans, start, mr_at), 1) if mr_at else None, 'now': now_p, 'hold': str(tr.get('holdPromotion') or ''),
                     'nowMin': round(max(0.0, (end - now_at).total_seconds() / 60), 1), 'open': list(opn), 'spent': spent,
                     'stopped': stopped, 'idle': stopped})
     return out
@@ -183,6 +183,8 @@ def clock_move(c, pending):
         return {'wait': 'local checks', 'move': f'{go_on}; one proof per goal, no repeated runs; a flaky check reruns alone once'}
     if n in ('mr', 'review', 'ci'):
         return {'wait': 'review + CI', 'move': 'Review and CI run together (buildy Review): crafty.py pipes -Mrs <its MRs>; a dead review step: redo it (bossy.py report -Run <run>)'}
+    if n == 'merge' and c.get('hold'):
+        return {'wait': 'hold', 'move': f"HELD: {c['hold']}: clear it or say what it waits for (bossy.py track show -Task {c['task']})"}
     if n == 'merge':
         return {'wait': 'merge', 'move': f"merge-when-green armed: CI still running or a producer unmerged (bossy.py track show -Task {c['task']})"}
     return {'wait': str(n), 'move': f"Read {who}'s transcript tail; unblock that phase"}

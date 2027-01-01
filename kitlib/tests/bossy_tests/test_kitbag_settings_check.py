@@ -550,3 +550,26 @@ def test_settings_check_names_a_bad_value_in_a_layer_file(kitbag, tmp_path, monk
     monkeypatch.setattr(sc, 'config_layers', lambda _: [('machine', vals)])
     got = sorted(p[1] for p in sc.settings_check(str(tmp_path), files=[])[0] if p[0] == 'SET-VALUE')
     assert got == ['machine layer mr.uiFilesRx', 'machine layer supervise.ramActPct']
+
+
+def test_every_key_the_code_reads_by_name_has_a_reference_row():
+    """N284: settings-keys.md promises every key. A literal setting('x') / opt('x') read needs its row, a sub-key row or a parent's."""
+    md = open(osp.join(SRC, 'skills', 'crafty', 'references', 'settings-keys.md'), encoding='utf-8').read()
+    rows = set(re.findall(r'(?m)^\| `([^`]+)`', md))
+    with open(osp.join(SRC, 'kitlib', 'bossy', 'settings.facets.json'), encoding='utf-8') as fh:
+        rows |= set(json.load(fh)['skip'])
+    readers = (('', r"""\bsetting\(\s*['"]([a-z]\w*(?:\.\w+)*)['"]"""), ('localEnv.', r"""(?<![\w.])opt\(\s*['"]([\w.]+)['"],"""))
+    missing = set()
+    for top, dirs, files in os.walk(osp.join(SRC, 'kitlib')):
+        dirs[:] = [d for d in dirs if d != 'tests']
+        for f in files:
+            if not f.endswith('.py'):
+                continue
+            t = open(osp.join(top, f), encoding='utf-8', errors='replace').read()
+            for head, rx in readers:
+                if head and osp.basename(osp.dirname(top)) != 'envy' and osp.basename(top) != 'envy':
+                    continue
+                for k in (head + m for m in re.findall(rx, t)):
+                    if not any(k == r or k.startswith(r + '.') or r.startswith(k + '.') for r in rows):
+                        missing.add(k)
+    assert not missing, sorted(missing)

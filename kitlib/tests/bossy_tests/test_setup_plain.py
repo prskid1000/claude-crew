@@ -512,3 +512,26 @@ def test_a_repo_without_a_path_says_how_to_tell_the_kit(tmp_path):
         (root / n / '.git').mkdir(parents=True)
     got = rows()
     assert got['repo api']['ok'] and not got['repo web']['ok'] and 'git clone' not in got['repo web']['fix']   # cloned already: only its path is missing
+
+
+@pytest.mark.real
+def test_setup_texts_name_the_item_the_folders_and_the_day(tmp_path, monkeypatch):
+    import shutil, types
+    from bossy.lib import dash_live, setup_check
+    monkeypatch.setattr(setup_check, 'setup_items', lambda *a, **k: [{'status': 'FAIL', 'what': 'repo svc at D:/x (no path set)', 'level': 1}])
+    (tmp_path / 'skills' / 'big').mkdir(parents=True)
+    (tmp_path / 'skills' / 'big' / 'a.bin').write_bytes(b'x' * (3 << 20))
+    monkeypatch.setattr(setup_check, '_root', lambda: str(tmp_path))
+    monkeypatch.setattr(setup_check, '_pass', lambda confirm=False: '12345678')
+    monkeypatch.setattr(setup_check, 'backup_files', lambda full=False: ['skills/big/a.bin'])
+    real = os.path.getsize
+    monkeypatch.setattr(os.path, 'getsize', lambda p: 2 ** 31 if p.endswith('.zip') else real(p))
+    with pytest.raises(ValueError) as e:
+        setup_check.backup_local(str(tmp_path / 'out'))
+    assert str(e.value) == 'backup over 1 GB; largest folders: skills/big 3 MB'
+    if not (node := shutil.which('node')):
+        pytest.skip('no node')
+    js = [x for x in dash_live.LIVE_JS.splitlines() if x.startswith(('function kcT', 'function kcHm'))]
+    js.append("console.log(kcHm('2020-03-05T10:00:00'));console.log(kcHm(new Date().toISOString()))")
+    out = subprocess.run([node, '-e', chr(10).join(js)], capture_output=True, text=True, check=True).stdout.splitlines()
+    assert out[0] == 'as of Mar 05 10:00' and re.fullmatch(r'as of \d\d:\d\d', out[1])

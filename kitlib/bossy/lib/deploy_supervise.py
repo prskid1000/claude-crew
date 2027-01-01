@@ -3,8 +3,8 @@ supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (du
 Deploy words: auto_word, proceed_word, deploy_word_kind, deploy_condition (decide, deploy run and deploy merge read them; deploys.py re-exports these names).
 Usage: import from a lib module (no CLI). Exit codes: none (library).
 
-Sections: L16-676 supervise"""
-import contextlib, datetime, json, re, subprocess
+Sections: L16-677 supervise"""
+import contextlib, datetime, functools, json, re, subprocess
 import os.path as osp
 
 from _kit import clock, config, host, jsonio, log, paths, proc, tracker
@@ -454,8 +454,9 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
     stamp = lambda: paths.kit_stamp('stored', now)
     res, holds, qa_by_task, ask = [], None, None, []
 
-    def flag(level, what, action):
-        res.append({'level': level, 'what': what, 'action': action})
+    def flag(level, what, action, **cols):
+        res.append({'level': level, 'what': what, 'action': action, **cols})
+    once = functools.partial(flag, once=True)   # a job's line is read once: held until a -Brief printed it (supervise.hold_once)
     from crafty.lib import process_gates
     if auto_fix:
         for o in list(jsonio.read_tracking()['tasks'].values()):
@@ -560,11 +561,11 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
                 jsonio.set_task_fields(t1, {'inTestDue': None})
         for l2 in lines:
             if l2.startswith('WATCH '):
-                flag('WATCH', f'deploy intest: {l2[6:]}', 'Supervise runs it again next round.')
+                once('WATCH', f'deploy intest: {l2[6:]}', 'Supervise runs it again next round.')
                 continue
             m = re.match(r'^HELD\s+(?P<t>\S+)\s+(?P<w>.*)', l2)
             if m:   # never moved on its own: said each round (a list with no inTest status: task_items.scope_watch MISSING ROLE)
-                flag('WATCH', f"ON HOLD {m['t']}: {m['w']}", 'A person moves it; deploy intest moves it to in test once every MR and open subtask is live.')
+                once('WATCH', f"ON HOLD {m['t']}: {m['w']}", 'A person moves it; deploy intest moves it to in test once every MR and open subtask is live.')
                 continue
             m = re.match(r'^MARKED\s+(?P<t>\S+)\s+in test \((?P<l>[^|]*?)\)\s*(\||$)', l2)
             if m:
@@ -572,23 +573,23 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
                 continue
             m = re.match(r'^STALE (?P<t>\S+)\s+(?P<w>.*)', l2)
             if m:
-                flag('ACT', f"FIX DEPLOYED, STATUS STALE {m['t']}: {m['w']}", f"python -X utf8 bossy.py deploy intest -Apply -Task {m['t']}; still kept: python -X utf8 crafty.py tracker status {m['t']} inTest")
+                once('ACT', f"FIX DEPLOYED, STATUS STALE {m['t']}: {m['w']}", f"python -X utf8 bossy.py deploy intest -Apply -Task {m['t']}; still kept: python -X utf8 crafty.py tracker status {m['t']} inTest")
                 continue
             m = re.match(r'^ERROR (?P<t>\S+)\s+(?P<w>.*)', l2)
             if m:
                 jsonio.set_task_fields(m['t'], {'inTestDue': stamp()})
                 live = m['w'].startswith('could not set status')   # the probe passed; a tracker read error proves nothing
-                flag('ACT' if live else 'WATCH', f"{'LIVE NOT IN TEST' if live else 'STATUS'} {m['t']}: {'every MR live, still promoted: ' if live else ''}{m['w']}",
+                once('ACT' if live else 'WATCH', f"{'LIVE NOT IN TEST' if live else 'STATUS'} {m['t']}: {'every MR live, still promoted: ' if live else ''}{m['w']}",
                      f"python -X utf8 bossy.py deploy intest -Apply -Task {m['t']} (supervise retries next round)")
                 continue
             m = re.match(r'^LIVE\s+(?P<t>\S+)\s+(?P<w>.*)', l2)
             if m:
-                flag('ACT', f"LIVE NOT IN TEST {m['t']}: {m['w']}", f"python -X utf8 crafty.py tracker status {m['t']} promoted (its promote moves it to inTest: every MR is live); "
+                once('ACT', f"LIVE NOT IN TEST {m['t']}: {m['w']}", f"python -X utf8 crafty.py tracker status {m['t']} promoted (its promote moves it to inTest: every MR is live); "
                                                                    f"still kept: python -X utf8 bossy.py deploy intest -Apply -Task {m['t']}")
                 continue
             m = re.match(r'^WAIT\s+(?P<t>\S+)\s+(?P<w>[^|]*(not checked|timed out|UNKNOWN)[^|]*?)\s*(\||$)', l2)
             if m:
-                flag('WATCH', f"STATUS {m['t']}: deployed state unknown: {m['w']}", 'Supervise checks it again next round; still unknown: python -X utf8 bossy.py deploy intest -Task <id> shows the probe (opsy kind status).')
+                once('WATCH', f"STATUS {m['t']}: deployed state unknown: {m['w']}", 'Supervise checks it again next round; still unknown: python -X utf8 bossy.py deploy intest -Task <id> shows the probe (opsy kind status).')
     pc = osp.join(paths.kit_path('deploys', create=True), 'plan-cache.json')
     if within('deploy plan'):
         cache = jsonio.read_json(pc) if osp.exists(pc) else None
