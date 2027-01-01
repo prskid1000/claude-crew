@@ -767,7 +767,7 @@ def test_a_merge_found_done_names_its_commit_and_the_watch(kit_env, monkeypatch,
     from bossy.lib import deploy_merge as dm
     monkeypatch.setattr(dm.khost, 'invoke', lambda *a, **k: {'state': 'merged', 'merge_commit_sha': 'abcdef1234'})
     monkeypatch.setattr(dm, 'deploy_word', lambda *a, **k: ('WORD config', ''))
-    assert dm._merge_on_green(_ctx(wait_minutes=1), 7, 'u', {}, 0) == 0
+    assert dm._merge_on_green(_ctx(wait_minutes=1, rc={'name': 'web'}), 7, 'u', {}, 0) == 0
     out = capsys.readouterr().out
     assert 'merge commit abcdef12' in out and 'pipes -Repo web -Branch staging -Sha abcdef12' in out
 
