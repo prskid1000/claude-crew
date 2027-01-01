@@ -7,8 +7,8 @@ crafty.lib.process_gates once area crafty ports it; until then a neutral default
 Vendors init() loads: kitlib/_kit/vendors/tracker_local.py (command, none; always), kitlib/_kit/vendors/tracker_clickup.py,
 kitlib/_kit/vendors/tracker_jira.py (jira, jira-server), kitlib/_kit/vendors/tracker_azure.py, kitlib/_kit/vendors/tracker_linear.py,
 kitlib/_kit/vendors/tracker_youtrack.py (the last four share kitlib/_kit/vendors/tracker_rest.py), github / gitlab: host_<kind>.py
-Sections: L35-84 hooks · L87-177 setup · L180-447 helpers · L450-663 reads · L666-1486 writes · L1489-1599 prior ·
-  L1602-1611 moved
+Sections: L35-84 hooks · L87-177 setup · L180-447 helpers · L450-663 reads · L666-1490 writes · L1493-1603 prior ·
+  L1606-1615 moved
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import collections, contextlib, difflib, html, importlib, json, os, re, sys, time, uuid
 import os.path as osp
@@ -1451,17 +1451,18 @@ def attach_or_link(task_id, path, text='', kind='comment', link='', native=True,
     if not osp.isfile(path):
         raise FileNotFoundError(f'tracker: no such file {path}')
     leaf, why, m = osp.basename(path), 'the tracker takes no attachments', ''
+    one = kind == 'qa-result'   # one result comment per task on every route: edited, never one more per result
+    say_on = lambda t: set_comment(task_id, kind, t) if one else add_comment(task_id, t, kind)
     if re.search(_REPORT_RX, leaf) and _drive_on() and _ensure() not in ('none', 'local'):   # no tracker: nothing leaves the machine
         say = _report_summary(path, text)
         name = f"report-{hash_text(key or f'{task_id}:{osp.abspath(path)}')[:8]}{osp.splitext(leaf)[1].lower()}"   # never the file's own name
         url, dwhy = _drive_link(task_id, path, kind, key, name)
         if url:
-            return {'how': 'drive', 'out': add_comment(task_id, f'{say} [Report]({url})', kind), 'why': ''}
+            return {'how': 'drive', 'out': say_on(f'{say} [Report]({url})'), 'why': ''}
         print(f'WARN tracker attach: {leaf} not linked to {task_id} ({dwhy}): summary comment posted', file=sys.stderr)
         return {'how': 'text', 'why': dwhy,
-                'out': add_comment(task_id, f"{say}\n\nThe report file could not be linked (the Drive upload failed): {link or 'kept with the run'}", kind)}
+                'out': say_on(f"{say}\n\nThe report file could not be linked (the Drive upload failed): {link or 'kept with the run'}")}
     if native and tr_can('attach'):
-        one = kind == 'qa-result'   # one result comment per task: edited, never one more per result
         try:
             out = add_attachment(task_id, path, '' if one else text)
         except Exception as e:
@@ -1469,7 +1470,10 @@ def attach_or_link(task_id, path, text='', kind='comment', link='', native=True,
             why = 'tracker storage full or file too large' if re.search(_FULL_RX, m) else 'the tracker refused the attachment'
         else:
             if one:
-                out = set_comment(task_id, kind, f'{text} (attached: {leaf})'.strip())
+                try:
+                    out = say_on(f'{text} (attached: {leaf})'.strip())
+                except Exception as e:   # the file is up: a raise here would upload it again next run
+                    print(f'WARN tracker attach: {leaf} is attached to {task_id}, its comment was refused: {tr_short(str(e))}', file=sys.stderr)
             return {'how': 'attached', 'out': out, 'why': ''}
     url, dwhy = _drive_link(task_id, path, kind, key)   # key: one upload shared by every task that posts the same file
     if not native and not url:   # docs.codeSink drive: a config gap, not an attach failure
@@ -1478,12 +1482,12 @@ def attach_or_link(task_id, path, text='', kind='comment', link='', native=True,
         print(f"WARN tracker attach: {leaf} not attached to {task_id} ({why}{': ' + m if m else ''}){'' if url else '; ' + dwhy}: "
               f"{'Drive link' if url else 'text'} comment posted", file=sys.stderr)
     if url:
-        return {'how': 'drive', 'out': add_comment(task_id, f"{text + ' ' if text else ''}[{leaf}]({url})", kind), 'why': why}
+        return {'how': 'drive', 'out': say_on(f"{text + ' ' if text else ''}[{leaf}]({url})"), 'why': why}
     shown = leaf
     if re.search(_REPORT_RX, leaf):   # a report: its summary, never its own name
         text, shown = _report_summary(path, text), 'The report file'
     tail = f'{shown} could not be attached ({why})' + (f': {link}' if link else ': kept with the run')
-    return {'how': 'text', 'out': add_comment(task_id, f"{text}\n\n{tail}".strip(), kind), 'why': f'{why}; {dwhy}'}
+    return {'how': 'text', 'out': say_on(f"{text}\n\n{tail}".strip()), 'why': f'{why}; {dwhy}'}
 
 
 # ---- prior: check before creating (reuse an existing task, branch, MR or doc)

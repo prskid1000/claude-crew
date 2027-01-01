@@ -3,8 +3,8 @@ Usage: python -X utf8 <kit>/skills/reversy/scripts/reversy.py web <file|folder> 
 Engines: @babel/parser with error recovery (node, installed into the tools folder on first need; regex fallback), our asar
   reader, our wasm name reader (show: wasm2wat). --source: score local source files against the source map (digest 100 · path 70 ·
   exact name 60 · suffix 40 · basename 20; under 20 dropped). Exit codes: as reversy.py.
-Sections: L20-25 args · L27-115 ast · L117-179 collect · L181-253 sourcemaps · L255-279 electron · L281-356 wasm-har ·
-  L358-424 run · L426-451 show
+Sections: L20-25 args · L27-115 ast · L117-183 collect · L185-257 sourcemaps · L259-283 electron · L285-360 wasm-har ·
+  L362-428 run · L430-455 show
 """
 import base64
 import hashlib
@@ -148,16 +148,20 @@ def asar_extract(path, dest):
     walk(header, '')
     return n, refused, left
 
-def collect(path, cache, out, lims):
+def collect(path, cache, out, lims=None):
     files, exes, others = [], [], []
-    roots = [path]
+    roots, lims = [path], [] if lims is None else lims
 
     def unpack(p, name):
         d, got = lib.made(osp.join(cache, name), lambda d: (True, asar_extract(p, d)))
         if got:
             out.add(f'asar {osp.basename(p)}: {got[0]} files extracted to {d}' + (f' · refused {got[1][:5]}' if got[1] else ''))
             if got[2]:
-                lims.append(f'asar {osp.basename(p)}: {got[2]} files not extracted (20000-file or size limit)')
+                with open(d + '.left', 'w', encoding='utf-8') as fh:   # the extracted folder is reused: so is the count
+                    fh.write(str(got[2]))
+        if osp.isfile(d + '.left'):
+            with open(d + '.left', encoding='utf-8') as fh:
+                lims.append(f'asar {osp.basename(p)}: {fh.read()} files not extracted (20000-file or size limit)')
         return d
     if osp.isfile(path) and path.endswith('.asar'):
         roots = [unpack(path, 'asar')]

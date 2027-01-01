@@ -1,7 +1,7 @@
 """pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, QA findings Items, [Bug] tasks, indexes);
 re-run safe. Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
 Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage (cli.stop; EXIT=2 last).
-Sections: L21-251 helpers · L254-301 evidence · L304-500 guards · L503-733 check · L736-868 entry · L871-880 moved"""
+Sections: L21-255 helpers · L258-305 evidence · L308-504 guards · L507-737 check · L740-872 entry · L875-884 moved"""
 import contextlib, datetime as dt, importlib, io, json, os, os.path as osp, re, shlex, shutil, sys, time
 
 from _kit import cli, os_, paths
@@ -118,18 +118,22 @@ def qa_items(desc, checks, done, key, code, evidence=lambda c: ''):
     """Item lines for same-feature QA findings not yet in done (bugs.json: key(check) -> QA<n>, filled here); numbers go on from
     the task's highest QA<n> (owner 2026-12-18: an Item on the task, never a subtask)."""
     cut = lambda v, n=140: (lambda t: t if len(t) <= n else t[:n - 1] + '…')(re.sub(r'\s+', ' ', s(v)).strip())
+    from _kit import tracker
     n, add = max([int(v) for v in re.findall(r'\bQA(\d+)\b', s(desc))] + [0]), []
     for c in [c for c in checks if not done.get(key(c))]:
-        # written by a run that died before saving, or by an earlier run's retest: a finding without a signature has nothing else to match
-        old = next((m[1] for ln in s(desc).split('\n') if '[x]' not in ln.lower()
-                    and (m := re.search(rf"\bQA(\d+)\b.*? check {re.escape(code)} {re.escape(s(c.get('id')))} ·", ln))), None)
+        # written by a run that died before saving, or by an earlier run: a finding without a signature matches by screen + check, one with
+        # a signature (another defect may hold the same screen and check) only by its whole text
+        head = f"(QA findings): {cut(c.get('screen'), 60)} · check {code} {s(c.get('id'))} ·"
+        body = f"{head} steps: {cut(c.get('what_was_done'))} · saw: {cut(c.get('observed'))} ·"
+        want = body if tracker.defect_sigs(c) else head
+        old = next((m[1] for ln in s(desc).split('\n') if '[x]' not in ln.lower() and want in ln
+                    and (m := re.search(r'\bQA(\d+)\b', ln))), None)
         if old:
             done[key(c)] = f'QA{old}'
             continue
         n += 1
         done[key(c)] = f'QA{n}'
-        add.append(f"QA{n} (QA findings): {cut(c.get('screen'), 60)} · check {code} {s(c.get('id'))} · steps: {cut(c.get('what_was_done'))} · saw: "
-                   f"{cut(c.get('observed'))} · evidence: {evidence(c) or 'none'}")
+        add.append(f"QA{n} {body} evidence: {evidence(c) or 'none'}")
     return add
 
 
