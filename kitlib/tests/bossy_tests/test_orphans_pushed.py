@@ -484,6 +484,14 @@ def test_work_in_other_hands_is_no_orphan(kit_env, tmp_path, monkeypatch, origin
         git(kc, 'update-ref', *(['refs/remotes/origin/wip/kit/done', wip] if on else ['-d', 'refs/remotes/origin/wip/kit/done']))
         return flag(taker)
     assert copied(True) == ['ACT'] and copied(False) == []
+    for tree, parent, at in ((tip, f'{tip}~1', ''), ('origin/main', tip, '2020-01-01T00:00:00Z')):   # the same work; an older copy
+        with monkeypatch.context() as m:
+            if at:
+                m.setenv('GIT_COMMITTER_DATE', at)
+            sha = git(kc, 'commit-tree', tree + '^{tree}', '-p', parent, '-m', 'wip').stdout.strip()
+        git(kc, 'update-ref', 'refs/remotes/origin/wip/kit/done', sha)
+        assert flag(taker) == [], at
+    copied(False)
     os.remove(box)
     git(join, 'reset', '-q', '--hard', tip)   # goes on from its tip, no commit of its own yet
     assert flag(taker) == []
