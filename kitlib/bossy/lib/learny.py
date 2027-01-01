@@ -2,7 +2,7 @@
 issue group across retros), the run record and the ship job (moved from outcomes.py; outcomes re-exports the names).
 Usage: library of bossy.py verb learny (run_learny) and kit_admin upkeep; no CLI of its own. Exit codes: none (library); run_learny
 returns the verb's code.
-Sections: L21-599 learny · L602-780 the issue ledger · L783-1074 the run record
+Sections: L21-592 learny · L595-773 the issue ledger · L776-1067 the run record
 """
 import contextlib, datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
@@ -547,13 +547,6 @@ def _behind(live):
     return any(x in _s(live) for x in ('not pulled', 'pull failed', 'fetch failed'))
 
 
-def _alarm(live, lint=()):
-    """Lines the sweep flags: a failed pull or fetch, lint problems."""
-    out = [f'live clone: {live}'] if ' failed' in live else []
-    out += [x for x in lint if re.search(r'kitbag lint: .*\b[1-9]\d* problem', x)][:1]
-    return [f'WATCH background upkeep: {x}' for x in out]
-
-
 def upkeep(dry_run=False, no_pull=False, pull_only=False):
     """`bossy.py upkeep [-NoPull | -PullOnly]`: the live clone's lag (pulled when no run is live; -NoPull: a stop) and kit lint ->
     <retros>/upkeep.json (learny prep reads both); it holds no lease or lane, so it runs while agents work (owner 2026-12-10)."""
@@ -561,14 +554,14 @@ def upkeep(dry_run=False, no_pull=False, pull_only=False):
     if pull_only:   # the lint fields stay as the last full upkeep wrote them
         if not dry_run:
             jsonio.write_atomic(_upkeep_file(), jsonio.compact(dict(jsonio.read_json(_upkeep_file()) or {}, live=live)))
-        _out([f'live clone: {live}'] + _alarm(live))
+        _out([f'live clone: {live}'])
         return 0
     r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'kitbag.py'), 'lint', '--warn', '--no-flow'], timeout=600)   # param-ok: hang bound
     l = ((r.out or '') + (r.err or '')).splitlines()
     o = {'at': _stamp(util.now()), 'rc': r.code, 'live': live, 'lint': [x for x in l if x.startswith('kitbag lint:')] + [x for x in l if not x.startswith('kitbag lint:')][:10]}
     if not dry_run:
         jsonio.write_atomic(_upkeep_file(), jsonio.compact(o))
-    _out((o['lint'][:1] or [f'kitbag lint: exit {r.code}']) + _alarm(live, o['lint']))
+    _out(o['lint'][:1] or [f'kitbag lint: exit {r.code}'])
     return 0
 
 

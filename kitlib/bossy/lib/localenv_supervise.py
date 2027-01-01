@@ -4,7 +4,7 @@ status -Json (never the env's state files) except the controller beat (status wa
 Hooks (bossy.lib.hooks): supervise_prefetch_local_env, supervise_guard_local_env, supervise_flags_local_env (sw = the Sweep: now,
 state, within, deadline), cpu_groups_local_env, status_wait_local_env (status rows).
 Usage: imported by the hooks, no CLI. Exit codes: none (library).
-Sections: L20-63 helpers · L66-143 logs · L146-199 rows · L202-288 spike · L291-628 status · L631-650 waits · L653-666 cpu
+Sections: L20-63 helpers · L66-143 logs · L146-199 rows · L202-286 spike · L289-626 status · L629-648 waits · L651-664 cpu
 """
 import contextlib, datetime, json, os, re, socket, subprocess, time
 import os.path as osp
@@ -222,14 +222,13 @@ def _answers(dep):
         return False
 
 
-def _product(env):
-    """The env a lane copies: its group (rm-falcon -> rm); unknown: its name without an end number."""
+def _expected(env):
+    """A lane's expected errors: envy's resolved config holds its product's list; unknown lane: the env its name numbers."""
     from envy.lib import config as envs
     try:
-        g = envs.get_env_cfg(env).get('group')
+        return list(envs.get_env_cfg(env).get('expectedErrors') or [])
     except Exception:   # noqa: BLE001 (no localEnv config here)
-        g = ''
-    return str(g or re.sub(r'\d+$', '', env))
+        return list(config.setting(f"localEnv.envs.{re.sub(r'[0-9]+$', '', env)}.expectedErrors", []) or [])
 
 
 def _is_up(ev, svc):
@@ -252,8 +251,7 @@ def spike_flag(lg, envs, auto_fix=False, known=(), sw=None):
     def sig(x):
         return f"noise:{ev['env'] if ev else base}:{error_signature(x)}"
     # expected on a local env:localEnv.expectedErrors and localEnv.envs.<env>.expectedErrors (a lane uses its env's)
-    be = '' if not ev else str(ev['env']) if config.setting(f"localEnv.envs.{ev['env']}", None) is not None else _product(str(ev['env']))
-    exp = [x for x in list(config.setting('localEnv.expectedErrors', []) or []) + (list(config.setting(f'localEnv.envs.{be}.expectedErrors', []) or []) if be else []) if x]
+    exp = [x for x in list(config.setting('localEnv.expectedErrors', []) or []) + (_expected(str(ev['env'])) if ev else []) if x]
 
     def keep(x):
         if sig(x) in known:

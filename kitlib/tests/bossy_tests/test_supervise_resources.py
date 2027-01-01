@@ -576,31 +576,26 @@ def test_a_real_error_behind_200_known_ones_is_seen(kit_env, monkeypatch):
         mp.setattr(le.jsonio, 'read_text', lambda p: held.pop() if held and str(p) == sizes else text(p))
         assert le._kept(sizes) == ({}, False)
     assert ['failed to start' in f['what'] and '1 new error' in f['problem'] for f in le.log_spikes([])] == [True]
-
-
-def test_a_new_log_is_read_from_its_start_and_a_saved_copy_is_no_service(kit_env):
-    """A service that fails while starting writes a new log (N50); the kept copy of a failed start is no second service (N404)."""
-    from _kit import paths
-    from bossy.lib import localenv_supervise as le
-    d = paths.kit_path('localenv-logs', create=True)
-
-    def put(n, text):
-        with open(osp.join(d, n), 'a', encoding='utf-8') as fh:
-            fh.write(text)
-    put('rm-api.log', 'ERROR old\n')
-    assert le.log_spikes([]) == []   # the first run ever: old lines are no news
-    put('rm-web.log', 'ERROR at start\n')
-    put('rm-web.fail-r12.log', 'ERROR at start\n')
+    d = osp.dirname(lg)
+    for n in ('rm-web.log', 'rm-web.fail-r12.log'):   # a new log is read from its start (N50); the kept copy of a failed start is no service (N404)
+        with open(osp.join(d, n), 'w', encoding='utf-8') as fh:
+            fh.write('ERROR at start\n')
     assert [f['what'] for f in le.log_spikes([])] == [f"ERROR SPIKE: 1 new error line(s) in {osp.abspath(osp.join(d, 'rm-web.log'))}"]
+    le.jsonio.write_atomic(sizes, '{"pending rm/api": "localhost:1"}')   # no log read yet: old lines are no news
+    assert le.log_spikes([]) == []
 
 
-def test_a_lane_with_a_bird_name_takes_its_products_expected_errors(monkeypatch):
+def test_a_lane_with_a_bird_name_takes_its_products_expected_errors(kit_env, monkeypatch):
+    """N405: envy's resolved lane config carries the product's list, with or without a lane entry of its own."""
     from bossy.lib import localenv_supervise as le
     from envy.lib import config as envs
 
     def cfg(e):
-        if e == 'rm-falcon':
-            return {'group': 'rm'}
+        if e == 'rm-kestrel':
+            return {'expectedErrors': ['listed']}
         raise RuntimeError('unknown env')
     monkeypatch.setattr(envs, 'get_env_cfg', cfg)
-    assert [le._product(e) for e in ('rm-falcon', 'hm2')] == ['rm', 'hm']
+    monkeypatch.setattr(le.config, 'setting', lambda k, d=None: ['listed'] if k == 'localEnv.envs.hm.expectedErrors' else d)
+    flag = lambda env, line: le.spike_flag({'path': f'x/{env}-api.log', 'expected': 0, 'lines': [line], **le.log_class([line])}, [{'env': env, 'leases': 1}], False, {}, None)
+    for env in ('rm-kestrel', 'hm2'):
+        assert flag(env, 'ERROR listed') is None and flag(env, 'ERROR other'), env
