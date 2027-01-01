@@ -120,15 +120,18 @@ def test_auto_merge_waits_for_green_in_the_kit(kit_conf, fake_exe, checks, why):
     assert invoke('mr.unauto', {'repo': 'o/r', 'n': 7})['iid'] == 7 and not merges()   # not armed on GitHub: nothing to cancel there
 
 
-@pytest.mark.parametrize('code', [0, 1])
-def test_unauto_cancels_only_githubs_own_auto_merge(kit_conf, fake_exe, code):
-    """An auto-merge armed on GitHub is cancelled there; a refused cancel is a failure the caller sees (_unauto)."""
+@pytest.mark.parametrize('code,err,down', [(0, '', 0), (1, 'GraphQL: refused', 0), (1, 'read: connection reset by peer', 1)])
+def test_unauto_cancels_only_githubs_own_auto_merge(kit_conf, fake_exe, code, err, down):
+    """An auto-merge armed on GitHub is cancelled there; a refused cancel, or a refused merge, is a failure the caller sees, a lost one counts as down (_unauto, _mr_merge)."""
     from _kit import host
     kit_conf({'gitHostType': 'github'})
     pr = '{"number":7,"title":"T","state":"open","auto_merge":{"merge_method":"squash"},"head":{"ref":"f/x","sha":"abc"},"base":{"ref":"main"},"html_url":"https://github.com/o/r/pull/7"}'
-    calls = fake_exe('gh', lambda args, stdin: (code, '', 'GraphQL: refused' if code else '') if args[:2] == ['pr', 'merge'] else pr)
+    calls = fake_exe('gh', lambda args, stdin: (code, '', err) if args[:2] == ['pr', 'merge'] else pr)
+    was = host._downs()
     host.invoke('mr.unauto', {'repo': 'o/r', 'n': 7})
-    assert [c for c in calls if c.startswith('gh pr merge')] == ['gh pr merge 7 -R o/r --disable-auto'] and bool(host.LAST_FAILED) == bool(code)
+    assert [c for c in calls if c.startswith('gh pr merge')] == ['gh pr merge 7 -R o/r --disable-auto'] and bool(host.LAST_FAILED) == bool(code) and host._downs() - was == down
+    host.invoke('mr.merge', {'repo': 'o/r', 'n': 7, 'sha': 'abc'})
+    assert host._downs() - was == 2 * down
 
 
 # github tracker on recorded answers (the old script's Expect-Each on an expression: no map name); an unknown call fails
