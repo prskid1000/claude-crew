@@ -159,6 +159,13 @@ def test_a_reuse_counts_every_area_a_change_can_reach(monkeypatch, kitbag):
     m['trees'] = dict.fromkeys(('far', 'near', 'r1', 'r2'), 'M')
     assert reach(f) == ['new', 'r1', 'r2']   # far is real, but nothing of it loads zed
     assert fl._loads(texts)['kitlib/crafty/run.py'][0] == {f} and fl.load_readers(texts, 'kitlib/crafty/adapters/x.py') is None   # picked by name at run time: unknown
+    for named in ("T = 'lib.zed:fn'\n", "importorskip('zed')\n"):   # a hook table's module:function, a bare module name
+        assert fl.load_readers({**texts, 'kitlib/tests/core/test_h0.py': named}, f) == {'r2', 'h0'}, named
+    m['by'][f + '#g'].add(3)   # the map saw far run another part of the file: nothing else says so
+    monkeypatch.setattr(fl, 'changed_units', lambda *a: {f + '#f': 1})
+    assert reach(f) == ['far', 'new', 'r1', 'r2']
+    m['by'][f + '#g'].discard(3)
+    monkeypatch.setattr(fl, 'changed_units', lambda *a: {f + '#h': 1})
     texts = {**texts, 'kitlib/tests/core/test_near.py': "kitfn('crafty.lib.zed')\n"}
     assert reach(f) == ['near', 'new', 'r1', 'r2']
     texts = {**texts, 'kitlib/tests/helpers.py': 'from lib import zed\n'}   # shared setup loads it: every real area can

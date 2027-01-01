@@ -5,7 +5,7 @@ test-area pick per changed file and its coverage gap (moved from kitbag_flow.py 
 
 kitbag.py loads it and shares its own names; kitbag_flow.py lends STR, TESTF, page_data, short; kitbag_tests.py lends CODE_EXT,
 keep_reasons, load_map.
-Sections: L21-140 impact · L142-660 receipt · L663-873 coverage
+Sections: L21-140 impact · L142-663 receipt · L666-876 coverage
 Exit codes: 0 ok · 1 --impact: no match · 2 usage error.
 """
 import ast, contextlib, io, json, os, re, sys, tokenize
@@ -331,8 +331,10 @@ def _loads(texts):
                 v = n.value.replace('\\', '/')
                 got = names.get(v.rsplit('/', 1)[-1], set())
                 said |= {g for g in got if g.endswith(v)} if '/' in v else got
-                if '.' in v and not v.endswith('.py'):
-                    said |= mods.get(v, set())
+                if '.' in v:   # 'pkg.lib.mod' and a hook table's 'pkg.lib.mod:function'
+                    said |= mods.get(v.partition(':')[0], set())
+                if AREA_RX.match(f):   # a test that puts a folder on sys.path names the bare module
+                    said |= names.get(f'{v}.py', set())
                 said |= {g for g in names.get(f'kitbag_{v}.py', ())}
         by[f] = imported(ast.walk(tree)), imported(tree.body), said
     _LOADS.update({'of': texts, 'by': by})
@@ -385,7 +387,8 @@ def reach_areas(kit, data, texts, path, mb):
         if is_code(path):   # a real test may start a child process, which the coverage map does not trace
             near |= {a for a, t in area_texts(texts).items() if 'mark.real' in t}
     else:   # N656: only what an area's test can load, so a leaf file of another skill keeps the other areas' green runs
-        near = own | readers
+        ran_any = {m['area'][i] for u, ids in m['by'].items() if u.startswith(path + '#') for i in ids} if m else set()
+        near = own | readers | (ran_any & set(area_texts(texts)))   # and who was seen running any part of it
     if not m or not is_code(path):
         return sorted(near | far)
     cu = changed_units(kit, data, path, mb)

@@ -727,8 +727,9 @@ def test_end_to_end_green_writes_no_fail_log_red_keeps_one(mini_kit, tmp_path):
     moved = _run(mini_kit, tmp_path, '--area', 'm')   # its test edits the kit: the green it ran belongs to no tree
     assert moved.returncode == 5 and 'TREE-MOVED' in moved.stdout, moved.stdout + moved.stderr
     assert len(Path(mini_kit, '.runtime', 'logs', 'kit-tests-areas.jsonl').read_text(encoding='utf-8').splitlines()) == len(receipts)
-    chunk = _run(mini_kit, tmp_path, '--area', 'g', '--no-reuse', '--smoke', '')   # a pick's next chunk adds its rows to the same log
-    assert chunk.returncode == 0 and re.findall(r'(?m)^== (\w) \(', Path(last).read_text(encoding='utf-8')) == ['m', 'g'], chunk.stdout + chunk.stderr
+    again = _run(mini_kit, tmp_path, '--area', 'g', '--no-reuse', '--smoke-red', 'g')   # each run writes its own log; an old conductor's red smoke still fails
+    assert again.returncode == 0 and re.findall(r'(?m)^== (\w) \(', Path(last).read_text(encoding='utf-8')) == ['g'], again.stdout + again.stderr
+    assert json.loads(Path(mini_kit, '.runtime', 'logs', 'kit-tests-areas.jsonl').read_text(encoding='utf-8').splitlines()[-1])['areas'] == {'g': 'fail'}
 
 
 @pytest.mark.real   # two whole runs of the mini kit, one with xdist's workers
@@ -812,3 +813,15 @@ def test_a_run_that_finishes_no_test_for_long_is_killed(monkeypatch, tmp_path, k
     monkeypatch.setenv('KIT_TESTS_STALL_MIN', '0.01')
     with pytest.raises(TimeoutError, match='no test finished'):
         kt.run_pytest([sys.executable, '-c', 'import time; time.sleep(30)'], lambda s: None, beat=1, env={**os.environ, 'KIT_TESTS_DONE': str(tmp_path / 'done.txt')})
+
+
+def test_a_cut_runs_passes_become_the_receipt_of_their_own_tree(kt, tmp_path):
+    saves = kt.Saves('', False)
+    saves.file, saves.key, saves.of = str(tmp_path / 'saved.json'), 'k1', {'tree': 't1', 'clean': True, 'branch': 'b', 'sha': 's1'}
+    saves.change(add={'sa': {'smoke': False}, 'sb': {'smoke': True}})
+    receipts = tmp_path / 'kit-tests-areas.jsonl'
+    saves.hand_over('t1', str(tmp_path))   # the same tree: the save still counts
+    assert not receipts.exists() and os.path.exists(saves.file)
+    saves.hand_over('t2', str(tmp_path))
+    row = json.loads(receipts.read_text(encoding='utf-8'))
+    assert (row['tree'], row['areas'], row['sha']) == ('t1', {'sa': 'pass'}, 's1') and not os.path.exists(saves.file)
