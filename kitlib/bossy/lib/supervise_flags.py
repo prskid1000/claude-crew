@@ -4,7 +4,7 @@ browsers, RAM, worktree pool, reclaims), kit to-do, prior-run and untracked-MR f
 Moved from supervise_resources.py (re-exported there); hooks take auto_fix, sw (bossy.lib.supervise.Sweep), board.
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L23-891 supervise"""
+Sections: L23-894 supervise"""
 import contextlib, datetime, glob, json, os, re, sys, time
 import os.path as osp
 
@@ -628,16 +628,19 @@ def supervise_guard_resources(auto_fix=False, sw=None):
     quiet_min = 3 * _p('idle.graceMinutes')
     idf = osp.join(paths.kit_path('cache', create=True), 'idle-holders.json')
     id_old, id_new = jsonio.read_json(idf, {}) or {}, {}
+    slot_ls = [x for x in _json_files(paths.kit_path('wt-slots')) if isinstance(x, dict)]
     for ir in resource_rows(now - datetime.timedelta(hours=_p('supervise.windowHours'))):
         if ir.get('quiet') is None:
             continue
-        if ir['key'].startswith('land|'):   # the lock state is the land store: a log row it no longer holds is closed, never flagged
-            gone_l = land_log_gone(ir, land_line(lks))
+        store, rn = ir['key'].split('|', 1)
+        if store in ('land', 'slot'):   # the lock state, the slot files: a log row its store does not hold is closed, never flagged
+            gone_l = land_log_gone(ir, land_line(lks) if store == 'land' else [x for x in slot_ls if str(x.get('slot')) == rn and not x.get('released')])
+            why_l = 'not in the land queue' if store == 'land' else 'no slot file holds it'
             if gone_l and auto_fix:
                 from _kit import leases
                 for a in gone_l:
-                    leases.write_lease_log('release', 'land', ir['key'].split('|', 1)[1], {'agent': a}, 'reclaim: not in the land queue (log row closed)')
-                out.append(flag('INFO', f"auto-fixed: closed {ir['resource']} log rows of {', '.join(gone_l)} (not in the land queue)", 'Nothing to do.'))
+                    leases.write_lease_log('release', store, rn, {'agent': a}, f'reclaim: {why_l} (log row closed)')
+                out.append(flag('INFO', f"auto-fixed: closed {ir['resource']} log rows of {', '.join(gone_l)} ({why_l})", 'Nothing to do.'))
             if len(gone_l) == len(ir['agents']):
                 id_new.pop(ir['resource'], None)
                 continue
@@ -762,7 +765,7 @@ def no_mrs(started, results, label, result, summary, tracking=None):
 
 
 def land_log_gone(row, line):
-    """Agents a land row of leases.jsonl names that the land queue (lock state) no longer holds."""
+    """Agents a row of leases.jsonl names that its store (the land queue, the slot files) does not hold."""
     on = {str(e.get('agent')) for e in line}
     return [a for a in row['agents'] if a not in on]
 

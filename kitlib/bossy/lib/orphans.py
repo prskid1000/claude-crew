@@ -16,12 +16,13 @@ only on disk is rescued by the script, no model needed.
 - A pool slot record whose task is in test, promoted or closed, with no work only on disk, is stale: removed, an INFO flag says so.
 - No flag, the record kept: a live lease holds the slot's branch again, its open or merged MR holds the rescued work (in_mr; an MR
   only newer than the rescue: WATCH, compare), or
-  the kit branch's landing holds every tip of it (_taken_up).
+  the kit branch's landing holds every tip of it (_taken_up), its tip was handed over on the board to a live agent (_handed_over),
+  a live agent's branch has all its commits (_joined; all on main, some changed there: WATCH, compare), a live process names its agent.
 Usage: from bossy.lib import orphans; hooks supervise_prefetch_orphans, supervise_flags_orphans, health_lines_orphans; status_agents for bossy status -Agents;
   bossy.py orphan [list] | rescue | done -Name <record|branch> -Why <reason>.
 Exit codes: library; orphan: 0 ok · 1 no open record of that name · 2 usage.
-Sections: L33-174 helpers · L177-313 work · L316-335 slot · L338-450 records · L453-588 flags · L591-623 status agents ·
-  L626-663 verb"""
+Sections: L34-180 helpers · L183-320 work · L323-342 slot · L345-457 records · L460-667 flags · L670-702 status agents ·
+  L705-742 verb"""
 import datetime, hashlib, json, os, re, sys, threading, time, types
 import os.path as osp
 from typing import Literal
@@ -154,6 +155,8 @@ def save(rec):
         rec['since'] = old['since']
     if isinstance((old or {}).get('retired'), dict) and 'retired' not in rec:
         rec['retired'] = old['retired']   # orphan done survives a sweep; orphan_records reopens it on a moved tip
+    if (old or {}).get('handedIn') and not rec.get('files') and old.get('done') == rec.get('done') and str(rec.get('kind')).startswith('kit '):
+        rec['handedIn'] = old['handedIn']   # _joined proved it; the next flags read it again
     jsonio.write_atomic(f, json.dumps(rec, ensure_ascii=False, indent=2))
     return f
 
@@ -168,10 +171,13 @@ def _shells_at():
             for r in os_.sys_procs(r'^(\w*sh(ell)?|cmd|python[\d.]*|py|node)(\.exe)?$') if r['Id'] != os.getpid() and not (r.get('Created') and r['Created'] < since)]
 
 
-def _worked_in(path, shells=None):
-    """True while a live shell or script stands in the tree or names it on its command line: an agent whose row does not claim it, or a test run."""
-    tree = re.compile(re.escape(str(_full(path) or '').replace('\\', '/').lower()) + r'(?![\w.-])')
-    return any(tree.search(cmd) or tree.match(cwd) for cmd, cwd in (_shells_at() if shells is None else shells))
+def _worked_in(path, shells=None, agents=()):
+    """True while a live shell or script stands in the tree, or names it or one of these agents (-Agent <id>: its wait, its tests) on its
+    command line: an agent whose row does not claim it, or a test run."""
+    tree = re.compile(re.escape(str(_full(path) or '').replace('\\', '/').lower()) + r'(?![\w.-])') if path else re.compile(r'(?!)')
+    ids = '|'.join(re.escape(a.lower()) for a in agents if a)
+    who = re.compile(rf'''(?<![\w-])--?agent[\s=]+["']?(?:{ids})(?![\w.-])''') if ids else re.compile(r'(?!)')
+    return any(tree.search(cmd) or tree.match(cwd) or who.search(cmd) for cmd, cwd in (_shells_at() if shells is None else shells))
 
 
 # ---- work: kit worktrees and origin kit/* branches
@@ -220,7 +226,8 @@ def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, 
             ts += [t] if t else []
         ts += [datetime.datetime.fromtimestamp(osp.getmtime(fp), datetime.timezone.utc) for fp in (osp.join(p, _path_of(x)) for x in dirty) if osp.exists(fp)]
         mins = int((now - max(ts)).total_seconds() // 60) if ts else int(grace)
-        if mins < grace or _worked_in(p):
+        mine = {str(r.get('agent') or '') for r in all_ if orphan_live(p, b, [r])}
+        if mins < grace or _worked_in(p, agents=mine):
             continue
         said = f'{len(dirty)} uncommitted file(s), {ahead} unpushed commit(s)'
         held = any(_own_holder(r) is True for r in all_ if orphan_live(p, b, [r]))   # a claiming row's own session process lives (a sweep may have marked it left): never touched
@@ -233,7 +240,7 @@ def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, 
                 t_dirs, t_brs = land_train.land_busy()
             except Exception:
                 pass
-            if orphan_live(p, b, rows) or b in t_brs or osp.normcase(osp.abspath(p)) in t_dirs or _worked_in(p):
+            if orphan_live(p, b, rows) or b in t_brs or osp.normcase(osp.abspath(p)) in t_dirs or _worked_in(p, agents=mine):
                 continue
             fix = not (any(_own_holder(r) is True for r in all_ if orphan_live(p, b, [r])) or util.active_pause('') or util.active_pause('kit-sweep'))
         sec = [x for x in dirty if x.startswith('??') and host.secret_named(osp.basename(x[3:].strip('"')))]
@@ -492,9 +499,74 @@ def in_mr(o):
     return next((s for s in heads if at and made(s) > at), ''), False
 
 
-def _handed_in(o):
-    """in_mr; the head that holds the whole work is kept in the record (handedIn; a newer rescue's save drops it): session start reads it and asks no host."""
-    (sha, whole), f = in_mr(o), str(o.get('file') or '')
+def _workers(now, board):
+    """The rows that own work now: live, not paused (a stopped agent's record stays listed, as held), no reviewer."""
+    rows = _live_rows(util.read_json_files(paths.kit_path('board')) if board is None else board, now or util.now(), util.fparam('idle.graceMinutes', 10))
+    return [r for r in rows if not r.get('paused') and r.get('type') != 'revy']
+
+
+def _loose(o):
+    """A record's work that is in no commit: a patch file, a dirty (or unread) worktree."""
+    p = str(o.get('path') or '')
+    c, rows = _g(p, 'status', '--porcelain') if p and osp.exists(p) else (0, [])
+    return bool(c or rows or _patch_key(o))
+
+
+def _handed_over(recs, rows):
+    """The kit branches whose tip a handoff message names to a live agent (the landing helper; the coordinator lands nothing): one more commit ends it."""
+    from bossy.lib import supervise_report
+    said = []
+    for a in {str(r.get('agent') or '') for r in rows if r.get('type') != 'coordinator'} - {'', 'coordinator'}:
+        if osp.isfile(f := supervise_report.inbox_file(a)):
+            with open(f, encoding='utf-8-sig', errors='replace') as fh:
+                said += [x for x in fh if '"handoff"' in x]
+    out = set()
+    for o in recs if said else ():
+        b, repo = str(o.get('branch') or ''), str(o.get('repo') or '') or paths.KIT_DIR
+        hit = [x for x in said if re.search(rf'(?<![\w/.-]){re.escape(b)}(?![\w/-])', x)] if b.startswith('kit/') else []
+        tip = _tip(repo, b) if hit else ''
+        if tip and any(tip.startswith(s) for x in hit for s in re.findall(r'\b[0-9a-f]{7,40}\b', x)) and not _loose(o):
+            out.add(b)
+    return out
+
+
+def _commits(repo, *range_):
+    """The commits of a range by author, author time and subject (as land_train.carried): a rebase or a solved conflict keeps these three."""
+    return set(_g(repo, 'log', '--format=%ae %at %f', *range_, '--')[1])
+
+
+def _joined(o, heads):
+    """(head, whole) of a kit record whose every commit was taken into other work. whole: main with a live agent's branch (heads: its worktree, its
+    commit) has them; else main alone has them, with other content (the same content: LANDED): to compare. ('', False): a commit or a file is in neither."""
+    b, repo = str(o.get('branch') or ''), str(o.get('repo') or '') or paths.KIT_DIR
+    base, tip = f'origin/{orphan_base(repo)}', _tip(repo, b)
+    fork = _g1(repo, 'merge-base', base, tip) if tip else ''
+    mine = _commits(repo, tip, f'^{base}') if fork else set()
+    if not mine or str(o.get('relaunch')).startswith(LANDED) or _loose(o):
+        return '', False
+    main = _commits(repo, base, f'^{fork}')
+    if mine <= main:
+        return _g1(repo, 'rev-parse', base), False
+    got = next((h for p, h in heads if p != _full(o.get('path') or '') and h != tip and mine <= main | _commits(repo, h, f'^{fork}')), '')
+    return got, bool(got)
+
+
+def _heads(rows):
+    """(worktree, commit) of each worktree these rows claim and of each branch the train or a landing job owns."""
+    from bossy.lib import land_train
+    try:
+        boarded = land_train.land_busy()[1]
+    except Exception:
+        boarded = set()
+    at = {_full(w): str(w) for r in rows for w in config.split_list(r.get('worktrees') or []) if osp.isdir(str(w))}
+    got = [(p, _g1(w, 'rev-parse', 'HEAD')) for p, w in at.items()] + [('', _tip(paths.KIT_DIR, b)) for b in boarded if b]
+    return [x for x in got if x[1]]
+
+
+def _handed_in(o, heads=()):
+    """in_mr, for a kit record _joined; the head that holds the whole work is kept in the record (handedIn; a newer rescue's save drops it): session start
+    reads it and asks no host."""
+    (sha, whole), f = _joined(o, heads) if str(o.get('kind')).startswith('kit ') else in_mr(o), str(o.get('file') or '')
     kept = sha if whole else ''
     if kept != str(o.get('handedIn') or '') and isinstance(was := jsonio.read_json(f) if osp.isfile(f) else None, dict):
         jsonio.write_atomic(f, json.dumps({**was, 'handedIn': kept}, ensure_ascii=False, indent=2))
@@ -505,14 +577,22 @@ def unowned(recs, now=None, board=None):
     """The records no live agent works on now, none took up again (_taken_up) and no train carries: a record outlives its agent's return
     (12-23: 10 beats of ORPHAN on a branch its agent had rejoined)."""
     from bossy.lib import land_train
-    rows = _live_rows(util.read_json_files(paths.kit_path('board')) if board is None else board, now or util.now(), util.fparam('idle.graceMinutes', 10))
+    rows = _workers(now, board)
     try:
         boarded = land_train.land_busy()[1]
     except Exception:
         boarded = set()
-    rows = [r for r in rows if not r.get('paused') and r.get('type') != 'revy']   # a stopped agent's record stays listed, as held; a reviewer owns no work
     claims = [{**r, 'run': ''} if r.get('worktrees') else r for r in rows]   # its worktrees say what it works on, its run only when it claims none
-    return [o for o in recs if o.get('branch') not in boarded and not orphan_live(o.get('path'), o.get('branch'), claims if o.get('path') else rows) and not _taken_up(o)]
+    left = [o for o in recs if o.get('branch') not in boarded and not orphan_live(o.get('path'), o.get('branch'), claims if o.get('path') else rows) and not _taken_up(o)]
+    over = _handed_over(left, rows)
+    return [o for o in left if o.get('branch') not in over]
+
+
+def _quiet(recs):
+    """The records no live process works on (_worked_in): one process list for all."""
+    here = lambda o: o.get('path') if o.get('path') and osp.isdir(str(o['path'])) else ''   # noqa: E731
+    shells = _shells_at() if any(here(o) or _agent_of(o) for o in recs) else []
+    return [o for o in recs if not _worked_in(here(o), shells, [_agent_of(o)])]
 
 
 NO_RESCUE = 'orphan rescue: nothing to push'
@@ -558,16 +638,15 @@ def supervise_flags_orphans(auto_fix=False, at=None, kit=None, board=None, sw=No
     if not (sw is not None and auto_fix):
         orphan_work(now=at, auto_fix=auto_fix, kit=kit, board=board)
     dropped = []
-    recs = unowned(orphan_records(kit, dropped), at, board)
-    here = [o for o in recs if o.get('path') and osp.isdir(str(o['path']))]
-    shells = _shells_at() if here else []
-    recs = [o for o in recs if o not in here or not _worked_in(o['path'], shells)]
+    recs = _quiet(unowned(orphan_records(kit, dropped), at, board))
+    heads = _heads(_workers(at, board)) if any(str(o.get('kind')).startswith('kit ') for o in recs) else []
     out = [{'level': 'INFO', 'what': r, 'kind': 'ORPHAN', 'action': 'Nothing to do.'} for r in dropped]
     from bossy.lib import crash_gate
-    for o, (sha, whole) in zip(recs, _side_by_side(_handed_in, recs)):
+    for o, (sha, whole) in zip(recs, _side_by_side(lambda o: _handed_in(o, heads), recs)):
         if whole:
             continue
-        lvl, do = ('WATCH', f"Its MR's head {sha[:9]} is newer but not all of origin/wip/{o.get('branch')}: compare them, then bossy.py orphan done -Name {o.get('name')} -Why <reason>; work missing there: {o.get('relaunch')}") \
+        lvl, do = ('WATCH', f"All its commits are on main ({sha[:9]}), some changed there: compare them, then bossy.py orphan done -Name {o.get('name')} -Why <reason>; work missing there: {o.get('relaunch')}") \
+            if sha and str(o.get('kind')).startswith('kit ') else ('WATCH', f"Its MR's head {sha[:9]} is newer but not all of origin/wip/{o.get('branch')}: compare them, then bossy.py orphan done -Name {o.get('name')} -Why <reason>; work missing there: {o.get('relaunch')}") \
             if sha else ('WATCH' if str(o.get('relaunch')).startswith(LANDED) else 'ACT', o.get('relaunch'))
         age = int(util.minutes_since(o.get('since'), at) or 0)
         out.append({'level': lvl, 'what': f"ORPHAN: {_area_of(o)}: {o.get('kind')} {o.get('name')} ({o.get('branch')}), idle {age} min: {o.get('done')}", 'kind': 'ORPHAN',
@@ -641,8 +720,8 @@ def orphan(action: Literal['list', 'rescue', 'done'] = 'list', *, name='', why='
         return 0
     recs = orphan_records(kit)
     if action == 'list':
-        free = {o.get('file') for o in unowned(recs)}
-        note = lambda o: 'its work is in a merge request: start nobody; ' if o.get('handedIn') else '' if o.get('file') in free else 'an agent works on it: start nobody; '
+        free = {o.get('file') for o in _quiet(unowned(recs))}
+        note = lambda o: "its work is in a merge request or a live agent's branch: start nobody; " if o.get('handedIn') else '' if o.get('file') in free else 'an agent works on it: start nobody; '
         util.emit([f"{o.get('name')}  {o.get('kind')}  {o.get('branch')}: {note(o)}{o.get('done')}" for o in recs] or ['orphans: none open'])
         return 0
     if not (name and why.strip()):

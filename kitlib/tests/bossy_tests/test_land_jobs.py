@@ -744,6 +744,24 @@ def test_land_log_row_without_queue_entry_is_gone(kit_env):
     assert sr.land_log_gone(row, [{'agent': 'k1'}]) == []
 
 
+def test_a_slot_log_row_no_slot_file_holds_is_closed(kit_env, monkeypatch):
+    """An acquire row of a slot that has no slot file (a repro script wrote it to the live log) is closed by the sweep, never flagged; a held slot's stays."""
+    from _kit import jsonio, leases, paths
+    from bossy.lib import supervise_flags as sf
+    old = '2026-01-01T00:00:00Z'
+    now = sf.util.parse_at('2026-01-01T09:00:00Z')
+    monkeypatch.setattr(sf.util, 'now', lambda: now)
+    jsonio.write_atomic(leases.slot_file('kestrel-web'), json.dumps({'slot': 'web·Kestrel', 'agent': 'devy-a', 'path': 'D:/w/kestrel-web', 'parked': True, 'parkedAt': old}))
+    rows = [{'key': f'slot|{n}', 'resource': f'slot {n}', 'agents': [a], 'holder': a, 'quiet': 400} for n, a in (('good·Falcon', 'devy-x'), ('web·Kestrel', 'devy-a'))]
+    monkeypatch.setattr(sf, 'resource_rows', lambda *a: rows)
+    jsonio.write_atomic(osp.join(paths.kit_path('cache', create=True), 'idle-holders.json'), json.dumps({r['resource']: old for r in rows}))
+    closed = []
+    monkeypatch.setattr(leases, 'write_lease_log', lambda *a: closed.append(a[:4]))
+    said = [f['what'] for f in sf.supervise_guard_resources(auto_fix=True) if 'what' in f and ('Falcon' in f['what'] or 'Kestrel held' in f['what'])]
+    assert closed == [('release', 'slot', 'good·Falcon', {'agent': 'devy-x'})]
+    assert len(said) == 2 and 'closed slot good·Falcon' in said[0] and 'slot web·Kestrel held by devy-a' in said[1], said
+
+
 @pytest.mark.parametrize('call', ['rev-parse', 'rev-list', 'diff-tree', 'check-ignore', 'diff', 'ls-tree'])
 def test_a_push_is_blocked_when_git_does_not_list_it(kit_env, monkeypatch, capsys, call):
     """N605: a failed or hung git gave an empty list, so the push gate had nothing to check and passed."""

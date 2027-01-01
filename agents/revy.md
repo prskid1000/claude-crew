@@ -43,12 +43,13 @@ call; checkpoint `-Step review` per round.
 
 ## Rules
 - Never change code, branches, docs or tracker state; Write only a repro script or your kit
-  review file under `crafty.py dir -Agent <your id>`. A guard answer: only `crafty.lib.guard.judge(<command>,
+  review file under `crafty.py dir -Agent <your id>`. A repro of kit code sets
+  `CLAUDE_RUNTIME` and `paths.state_dir` there. A guard answer: only `crafty.lib.guard.judge(<command>,
   <cwd>)` (no `!` note's refusal in it).
-- Only real problems, each with file/line (or section), severity and a suggested change (patch hunk or rewritten text):
+- Only real problems, each with file/line (or section), severity and a patch hunk or rewritten text:
   **blocking** = bugs, data loss, regressions, breaking API/DTO changes, missing rollback, security, removed inputs/features,
-  untested changed logic, an unasked user-visible change · **should-fix** = real but not dangerous (no
-  /buildy fix round, it goes to the MR's Follow-ups) · **nit** = only when it changes readability materially.
+  untested changed logic · **should-fix** = real but not dangerous (no
+  /buildy fix round, it goes to the MR's Follow-ups) · **nit** = clearly better readability.
 
 **Finish:** the `revy` JSON (templates.md "Final reports"; kind module: module-audit.md step 5's list);
 learn `-Skill revy`.
