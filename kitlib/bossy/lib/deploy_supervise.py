@@ -558,10 +558,10 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
             lines = bounded('bossy', ['deploy', 'intest'], start=None)
         named = {ln.split()[1] for ln in lines if re.match(r'^(MARKED|MARK|KEPT|HELD|SKIP|LIVE|GONE|STALE)\s+\S+', ln)}
         waiting = {ln.split()[1] for ln in lines if re.match(r'^(WAIT\s+\S+|SKIP\s+\S+\s+not checked)', ln)}
-        began = max(util.parse_at(swj.get(x)) or clock.MIN for x in ('at', 'dueAt'))   # the finished job's start
+        began = util.parse_at((jsonio.read_json(osp.join(paths.kit_path('background'), paths.slug('bossy.py deploy intest') + '.json')) or {}).get('at')) or clock.MIN   # the finished job's own start: swj also holds refused starts
         since = {i: util.parse_at((t or {}).get('inTestDue')) for i, t in jsonio.read_tracking()['tasks'].items()}
         for t1 in due:
-            if t1 in named and t1 not in waiting and (k or since[t1] <= began):   # an outcome that names it; not live yet: due until deploy.inTestDueHours
+            if t1 in named and t1 not in waiting and (k or (since.get(t1) or clock.MIN) <= began):   # an outcome that names it; not live yet: due until deploy.inTestDueHours
                 jsonio.set_task_fields(t1, {'inTestDue': None})
         for l2 in lines:
             if l2.startswith('WATCH '):
