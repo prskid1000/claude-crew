@@ -568,3 +568,27 @@ def test_known_bug_tests_are_left_out_and_counted(tmp_path, monkeypatch):
     from _kit import proc
     monkeypatch.setattr(proc, 'git', lambda *a, **k: proc.ExeResult(-1, '', ''))
     assert 'no answer' in leave('mvn test', d, g)[1]
+
+
+@pytest.mark.real
+def test_a_named_java_class_without_a_report_fails_unless_it_has_none_by_design(kit_env, tmp_path, monkeypatch, capsys):
+    import importlib, subprocess
+    gate = importlib.import_module('crafty.lib.gate')
+    ck = importlib.import_module('crafty.lib.check')
+    (tmp_path / 'pom.xml').write_text('<project/>', encoding='utf-8')
+    (tmp_path / 'BaseTest.java').write_text('public abstract class BaseTest {}', encoding='utf-8')
+    (tmp_path / 'PlainTest.java').write_text('class PlainTest {}', encoding='utf-8')
+    subprocess.run(['git', 'init', '-q', str(tmp_path)], check=True)
+
+    def fake(cmd='', dir='', log='', **k):
+        (tmp_path / 'target' / 'surefire-reports').mkdir(parents=True, exist_ok=True)
+        (tmp_path / 'target' / 'surefire-reports' / 'TEST-p.PlainTest.xml').write_text('<testsuite tests="1"/>', encoding='utf-8')
+        with open(log, 'w', encoding='utf-8') as f:
+            f.write('Tests run: 1, Failures: 0, Errors: 0, Skipped: 0')
+        return 0
+    monkeypatch.setattr(gate, 'gate', fake)
+    monkeypatch.setattr(ck, 'gate', fake, raising=False)
+    ck.check(dir=str(tmp_path), step='test', tests='BaseTest,PlainTest')
+    assert 'no such test class' not in capsys.readouterr().out
+    assert ck.check(dir=str(tmp_path), step='test', tests='BaseTest,PlainTest,GoneTest', force=True) == 5
+    assert 'no test ran for GoneTest:' in capsys.readouterr().out

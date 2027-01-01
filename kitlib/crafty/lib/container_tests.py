@@ -3,7 +3,7 @@ Shared with envy lane builds (envy.lib.shared_builds: pom_info, reactor_*, java_
 Check-step functions take `ck`: the check context dict {dir, tests, all_tests, show, force, repo() -> {top, conf}, changed() -> [paths],
 state: {main_skip, java_inc}}.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); exit_container_local raises SystemExit(0) (NOT RUN; 5 where no pipeline runs them).
-Sections: L18-236 poms · L239-297 reactor · L300-400 engine · L403-779 java incremental
+Sections: L18-244 poms · L247-305 reactor · L308-408 engine · L411-787 java incremental
 """
 import contextlib, datetime as dt, fnmatch, hashlib, importlib, json, os, re, time
 import os.path as osp
@@ -78,6 +78,10 @@ def classes_not_run(d, since, names):
     return [n for n in plain if not any(r == n or r.endswith('.' + n) for r in ran)]
 
 
+def tag_rx(groups):
+    return r'@(?:[\w.]+\.)?Tag\s*\(\s*(?:value\s*=\s*)?"(?:%s)"\s*\)' % '|'.join(map(re.escape, groups))
+
+
 def skipped_by_design(d, name, cmd):
     """An abstract base class, or one whose tag the command leaves out, has no report of its own."""
     leaf = name.rsplit('.', 1)[-1]
@@ -85,8 +89,12 @@ def skipped_by_design(d, name, cmd):
     for f in proc.git(d, 'ls-files', '-co', '--exclude-standard', '--', f'*{leaf}.java', f'*{leaf}.kt').out.splitlines():
         if osp.splitext(osp.basename(f))[0] == leaf:
             text = _read(osp.join(d, f)) or ''
-            if re.search(rf'\babstract\s+(?:\w+\s+)*class\s+{leaf}\b', text) or any(f'Tag("{g}")' in text for g in groups):
+            if re.search(rf'(?m)^[^\n*/"]*\babstract\s+(?:\w+\s+)*class\s+{leaf}\b', text):
                 return True
+            hits = list(re.finditer(tag_rx(groups), text)) if groups else []
+            cls = re.search(rf'\bclass\s+{leaf}\b', text)
+            if hits and (cls and hits[0].start() < cls.start() or len(hits) >= len(re.findall(r'@(?:Test|ParameterizedTest|RepeatedTest|TestFactory)\b', text))):
+                return True   # the class's tag, or every test's
     return False
 
 
@@ -206,7 +214,7 @@ def leave_known_bugs(cmd, d, groups, names=()):
     groups = [str(g) for g in (groups if isinstance(groups, list) else [groups]) if g]
     if not groups or not re.search(r'\bmvn[wd]?\b', cmd):
         return cmd, ''
-    rx = r'@(?:[\w.]+\.)?Tag\s*\(\s*(?:value\s*=\s*)?"(?:%s)"\s*\)' % '|'.join(map(re.escape, groups))
+    rx = tag_rx(groups)
     stems = [re.sub(r'(?i)\.(java|kt)$', '', re.split(r'[/\\]', str(x).split('#')[0])[-1]).rsplit('.', 1)[-1] for x in names]
     n = 0
     r = proc.git(d, 'grep', '-l', '--untracked', '-F', '-e', 'Tag', '--', '*Test*.java', '*IT.java', '*Test*.kt', '*IT.kt')
