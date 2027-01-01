@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-242 helpers · L245-316 shell parse · L319-545 ps parse · L548-1190 guard state · L1193-1216 entry"""
+Sections: L31-242 helpers · L245-321 shell parse · L324-550 ps parse · L553-1195 guard state · L1198-1221 entry"""
 import copy, inspect, json, os, re, sys, time
 import os.path as osp
 
@@ -247,6 +247,9 @@ def _git_out(*args):
 _RUNS_FILE = re.compile(r'''(?im)(?:^|[\s;&|({`"'/\\])(?:(?:ba|z|da|k)?sh|pwsh|powershell|cmd|source|eval|exec|xargs|start)(?:-[\d.]+)?(?:\.exe)?["']?(?=\s|$)|(?:^|[;&|({`]|\b(?:do|then|else|sudo|env|nohup|time|timeout\s+\S+)\s)\s*(?:\.\s|["']?(?:[$~]|[^\s"';&|<>()=]*[\\/][^\s;&|]*|[^\s"';&|<>()=]+\.(?:sh|bash|zsh|ps1|bat|cmd)\b))''')   # ref-ok: shells that run a script file
 
 
+_LOOKS = re.compile(r'''(?m)(^|[;&|][ \t]*)(?:chmod|ls|cat|wc|head|tail|git[ \t]+add|echo|sed[ \t]+-n|bash[ \t]+-n)\b(?![^\n]*\|)[^;&|\n<>$`(]*(?=[;&\n]|$)''')   # a command that only looks at a file
+
+
 def strip_docs(t):
     """Heredoc bodies (not fed to a shell) and here-strings are data."""
     def hd(m):
@@ -256,7 +259,9 @@ def strip_docs(t):
         if not re.search(r'\b(?:ba|z|da)?sh\b|pwsh|powershell|\.(?:bat|cmd|ps1)\b', line, re.I):   # ref-ok: no script is written
             return m.group(1) + '<<heredoc'
         rest = '\n'.join((m.string[:m.start()], line, m.string[m.end():]))   # the heredoc's own line can run it: cat > a.sh <<'E'; bash a.sh
-        return m.group(0) if _RUNS_FILE.search(rest) else m.group(1) + '<<heredoc'
+        to = re.search(r'''(?:>\|?|\btee(?:\s+-a)?\s)\s*["']?(?:[^\s"';|&<>]*[\\/])?([^\s"';|&<>\\/]+\.(?:sh|bash|zsh|ksh|ps1|bat|cmd))\b''', line, re.I)
+        named = to and to.group(1) in _LOOKS.sub(r'\1', rest.replace(to.group(0), '', 1))   # FOO=1 ./a.sh, if ./a.sh, bash<a.sh: any use but a look
+        return m.group(0) if named or _RUNS_FILE.search(rest) else m.group(1) + '<<heredoc'
     t = re.sub(r'''(?ms)^([^\n]*?)<<-?\s*\\?(['"]?)(\w[\w.-]*)\2[^\n]*\n.*?^\s*\3\s*$''', hd, t or '')
     return re.sub(_HS_RX, '""', t)
 
