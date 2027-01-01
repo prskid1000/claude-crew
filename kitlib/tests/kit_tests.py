@@ -3,11 +3,11 @@ change since origin/main (the pre-push gate requires the same pick), or named ar
 Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py [--area a[,b]] [--marker core[,crafty]] [--set essential|extended|all] [--full] [--slow] [--detail] [--detached] [--no-reuse] [--agent <you>] | --test <name>[,<name>] | --failed (fixloop.py: only these / only my red tests, no area counts as green) | --mutants <spec.json> (mutants.py) | --ask-full
  (none): the picked areas plus the `smoke` tests (@pytest.mark.smoke) of each picked file's marker folder ("real smoke"); --area: those of an area whose newest run on this same tree failed.
  An area = one kitlib/tests/<folder>/test_<name>.py (folder core, runner or <pkg>_tests; area name: _ as -).
- rule-full-near: --full, --set, --marker and over kitTests.maxAreas areas left to run (a pick: --area chunks of that many, in turn) run only with KIT_TESTS_WIDE=idle (the idle run),
+ rule-full-near: --full, --set, --marker and over kitTests.maxAreas areas left to run (not a pick nor the land train: one pytest, its files side by side over the test slots) run only with KIT_TESTS_WIDE=idle (the idle run),
  KIT_TESTS_WIDE=1 outside an agent session (no CLAUDECODE) or KIT_DECISION=<the owner's full-suite yes>; else exit 2. --ask-full (the coordinator, on the owner's ask): the idle run
  runs the full suite at its next beat. A pick or --area run reuses an area green on a tree whose differences it does not touch (kit_admin.reusable_areas, the push gate's rule), a --set
  run one whose newest run on this exact tree passed: "<n> areas reused as green from <sha>: <names>"; --no-reuse (a flake proof) reuses and takes no saved pass. A pick stops at the
- first failure (-x); a chunked one runs its real smokes once, in chunk 1, and goes on past a red chunk (all failures listed at its end).
+ first failure (-x); one over kitTests.maxAreas goes on past a red area.
  A cut run goes on (class Saves): the next run prints "from the save" and runs the rest, the failed areas and the open smokes.
  Test slots (_kit/test_slots.py, machine-wide): one per xdist worker, the land train first; queued 60 min -> exit 3.
 Outputs: root: <the kit under test> (WARN: your folder is another checkout), the picked areas and what the author must act on (WARN, NO OWN AREA, GAP, RENAME), the reused areas, per failed area "== <area> (<s> s): N passed, M failed[, K pending]" and its first 40 failure lines (all else: --detail or the log of the `full:` line), TEST-ROOT (a new entry at a drive root), TEST-MYSQLD (mysqld started twice), the failed checks, "<n> pending: ..." (a skip whose reason holds "never here: "; any other is a failure), a total with the tree it ran.
@@ -623,41 +623,6 @@ def cov_build(cov, tree, out, kit=KIT):
 
 
 # ---- main
-def run_chunks(areas, o, out, runner=None):
-    """An impact pick over kitTests.maxAreas: --area runs of at most that many areas, in turn (each counts for the push gate); -> the first non-zero exit, else 0.
-    A red chunk does not stop the pick: every chunk runs, then one list of all failures; a run without a result (queued, files changed, usage) stops it.
-    A red real smoke stays red for its folder's areas in the later chunks (--smoke-red): their own pass never replaces it in the receipt."""
-    n, runner = max(1, int(param('kitTests.maxAreas', 10))), runner or run
-    flags = [f for f, on in (('--slow', o.slow), ('--detail', o.detail), ('--no-reuse', o.no_reuse)) if on] + (['--agent', o.agent] if getattr(o, 'agent', '') else [])
-    chunks = [areas[i:i + n] for i in range(0, len(areas), n)]
-    first, smoked, red, smoke_red, new, tree = 0, False, [], [], new_files(), work_tree()[0]
-    for i, chunk in enumerate(chunks, 1):
-        if i > 1 and new_files() != new:   # the same tree id, but the smokes ran on other kit copies
-            out(f'TREE-MOVED git tracks other files since chunk 1: rerun; not run: {",".join(a for c in chunks[i - 1:] for a in c)}')
-            first = first or 5
-            break
-        out(f'chunk {i} of {len(chunks)} (kitTests.maxAreas {n}): {",".join(chunk)}')
-        seen = []
-        smoke = '' if smoked else ','.join(areas)   # the pick's real smokes once (each chunk ran them: 54-69 s kit copies twice)
-        code = runner(['--area', ','.join(chunk), '--smoke', smoke, *(['--tree', tree] if tree else []), *(['--smoke-red', ','.join(smoke_red)] if smoke_red else []), *flags], lambda s, seen=seen: (seen.append(str(s)), out(s))[1])
-        smoked = smoked or not any(re.match(r'0 failure\(s\) in 0 area\(s\), \d+ reused', x) for x in seen)   # a chunk all reused meanwhile ran none: the next one does
-        first = first or code
-        red += [x for x in seen if 'a warning only' not in x and re.match(r'  \[[\w-]+\] |TEST-(MYSQLD|ROOT) |== .*(no test result|real smoke .* failed)', x)]
-        names = [m[1] for x in seen if (m := re.match(r'== ([\w-]+) real smoke .* failed', x))]
-        if names:
-            have = area_files()
-            smoke_red = smoke_areas([f for a in names for f in have.get(a, [])], areas, have)
-        if code not in (0, 1):
-            if i < len(chunks):
-                out(f'stopped: exit {code} in chunk {i}; not run: {",".join(a for c in chunks[i:] for a in c)}')
-            break
-    if red:
-        out(f'All failures of the {len(chunks)} chunks:')
-        for x in red:
-            out(x)
-    return first
-
-
 def run(argv=None, out=print):
     """One run: returns the exit code (see the header); --slow's KIT_TESTS_SLOW is restored after (an in-process caller must not leak it).
     The land train and the idle run test the defaults: the KIT_PARAM_* of the shell that started them are off for the run."""
@@ -690,10 +655,8 @@ def _run(argv, out):
     ap.add_argument('--mutants', default=None)   # a spec file: mutants.py
     ap.add_argument('--test', action='append', default=[])   # fixloop.py, --failed too
     ap.add_argument('--failed', action='store_true')
-    ap.add_argument('--smoke', default=None, help=argparse.SUPPRESS)   # run_chunks, the land train: an --area chunk; the areas whose real smokes it runs ('': none)
+    ap.add_argument('--smoke', default=None, help=argparse.SUPPRESS)   # the land train: the areas whose real smokes its --area run takes ('': none)
     ap.add_argument('--smoke-own', default=None, help=argparse.SUPPRESS)   # the land train: those of --smoke that run as areas, not reused
-    ap.add_argument('--tree', default='', help=argparse.SUPPRESS)   # run_chunks: the tree the pick started on (its real smokes ran there only)
-    ap.add_argument('--smoke-red', default='', help=argparse.SUPPRESS)   # run_chunks: the areas an earlier chunk's red smoke fails
     try:
         o = ap.parse_args(argv)
     except SystemExit as e:
@@ -718,7 +681,7 @@ def _run(argv, out):
             return 2
         import fixloop
         return fixloop.run(o, out)
-    if o.smoke is None:   # a chunk of a pick: printed once by the pick
+    if o.smoke is None:
         root = root_line()
         (out if 'WARN' in root else keep)(root)
         if param_overrides():
@@ -775,14 +738,10 @@ def _run(argv, out):
     if not areas and not o.smoke:
         out('no area file to run: nothing ran')
         return 2
-    mode = 'a' if o.tree or o.smoke == '' else 'w'   # a chunk adds to the pick's log
     started = time.time()
     new = new_files()   # before the tree: a git add meanwhile hides them
     tree, clean = work_tree()
     clean = clean and not new   # git status can hide them
-    if o.tree and tree != o.tree:
-        out('TREE-MOVED the working files changed since the pick started: this chunk did not run; rerun once the edits stop')
-        return 5
     branch, sha = head_line()
     hint = tested_hint(sha, branch, areas, clean)
     if hint:
@@ -799,11 +758,9 @@ def _run(argv, out):
                                               and (not wide_cov or r.get('cov') == '' or osp.isdir(r.get('cov') or ''))}   # a full / set run: with its coverage only
     covs = sorted({r['cov'] for r in saved.values() if wide_cov and r.get('cov')})
     areas = [a for a in areas if a not in saved]
-    msg = refuse_wide(False, '', len(areas), False) if narrow else ''
-    if msg and kind == 'pick':   # the refusal's own advice, done here (6x friction: agents split picks by hand)
-        with contextlib.suppress(OSError), open(last_log(), 'w', encoding='utf-8') as fh:   # the chunks add their rows
-            fh.write('\n'.join(kept) + '\n')
-        return run_chunks(picked, o, out)   # each chunk takes its own saved areas
+    # a pick and the land train run over the cap as one pytest: xdist spreads their files over the test slots, whose CPU and memory limits hold (N663)
+    msg = refuse_wide(False, '', len(areas), False) if narrow and kind != 'pick' and branch != 'kit/train' else ''
+    first = kind == 'pick' and len(picked) <= int(param('kitTests.maxAreas', 10))   # -x: a small pick only; a large one goes on to list all failures
     if msg:
         out(msg)
         return 2
@@ -826,13 +783,13 @@ def _run(argv, out):
         smokes = real_smokes({f for a in owed for f in have[a]}, skip={f for a in [*reused, *areas] for f in have[a]}) if owed else {}
     if not areas and not smokes:
         with contextlib.suppress(Exception):
-            write_receipt(logs_dir(), tree, clean, branch, {a: 'fail' if a in o.smoke_red.split(',') else 'pass' for a in [*saved, *reused]}, reused=reused, sha=sha, new=new)
+            write_receipt(logs_dir(), tree, clean, branch, {a: 'pass' for a in [*saved, *reused]}, reused=reused, sha=sha, new=new)
             saves.change(drop=saved)
         for d in covs:
             cov_build(d, tree, out)
         out(f'0 failure(s) in 0 area(s), {len(reused)} reused' + (f', {len(saved)} from the save' if saved else ''))
         try:
-            with open(last_log(), mode, encoding='utf-8') as fh:
+            with open(last_log(), 'w', encoding='utf-8') as fh:
                 fh.write('\n'.join(kept) + '\n')
             out(f'full: {last_log()}')
         except OSError as e:
@@ -850,9 +807,9 @@ def _run(argv, out):
     cov = cov_start(kind, rt, out)
     env = pytest_env(rt, slots, tree, cov)
     saves.change(drop=areas)   # a pass never stands while its area runs again
-    saves.start(osp.join(rt, 'done.txt'), {a: have[a] for a in areas}, [*smoke_areas([i for ids in smokes.values() for i in ids], areas, have), *o.smoke_red.split(',')], cov if wide_cov else None)
+    saves.start(osp.join(rt, 'done.txt'), {a: have[a] for a in areas}, smoke_areas([i for ids in smokes.values() for i in ids], areas, have), cov if wide_cov else None)
     try:
-        proc = run_pytest(pytest_args(files + [i for ids in smokes.values() for i in ids], markers, o.slow, junit, first_fail=kind == 'pick', basetemp=osp.join(rt, 'tmp'), workers=len(slots.dirs) if slots and os.environ.get('KIT_TESTS_WORKERS') != '0' else 0), out, cwd=KIT, env=env)
+        proc = run_pytest(pytest_args(files + [i for ids in smokes.values() for i in ids], markers, o.slow, junit, first_fail=first, basetemp=osp.join(rt, 'tmp'), workers=len(slots.dirs) if slots and os.environ.get('KIT_TESTS_WORKERS') != '0' else 0), out, cwd=KIT, env=env)
     finally:
         saves.end()
         if slots:
@@ -863,7 +820,7 @@ def _run(argv, out):
         proc.returncode = 2
     fails, state, log_lines, unfinished = 0, {a: 'pass' for a in saved}, [], []
     wall = time.time() - started
-    stopped = kind == 'pick' and proc.returncode in (1, 2) and any(r['fail'] for r in res.values())   # -x (xdist: exit 2 Interrupted): the other areas did not finish
+    stopped = first and proc.returncode in (1, 2) and any(r['fail'] for r in res.values())   # -x (xdist: exit 2 Interrupted): the other areas did not finish
     if not stopped and proc.returncode not in (0, 1):   # pytest crashed: a part of an area's tests is no pass
         res = {a: r for a, r in res.items() if r['fail']}
     if stopped:   # the smokes may not have run: the saved areas wait in the save
@@ -901,12 +858,11 @@ def _run(argv, out):
         for x in area_print(r['out'], a, None if o.detail else AREA_PRINT_LINES) if r['fail'] else []:
             out(x)
         if r['fail']:   # a red smoke fails the picked areas of its folder: the push gate reads the receipt
-            for p in smoke_areas(smokes[a], [*saved, *areas] if o.smoke is None else [x for x in o.smoke.split(',') if x in have], have):   # a chunk's smokes: the whole pick's
+            for p in smoke_areas(smokes[a], [*saved, *areas] if o.smoke is None else [x for x in o.smoke.split(',') if x in have], have):   # the train's smokes: its reused areas too
                 state[p] = 'fail'
     for a in owed if kind == 'area' else ():   # a smoke of its folder ran as part of a named area: red there, red here
         if any(state.get(s) == 'fail' for s in real_smokes({*have[a]})):
             state[a] = 'fail'
-    state.update({a: 'fail' for a in o.smoke_red.split(',') if a in state})
     unfinished = [a for a in unfinished if a not in state]   # a red smoke failed it: recorded
     held = {a: r for a, r in saves.read().items() if a in saved or a in unfinished} if stopped else {}
     owing = {*smoke_areas([i for ids in smokes.values() for i in ids], held, have), *state}
@@ -970,7 +926,7 @@ def _run(argv, out):
     # logs, receipt, history, failed-area logs (a write problem is a line, never a failed run)
     try:
         logs = logs_dir()
-        with open(last_log(), mode, encoding='utf-8') as fh:
+        with open(last_log(), 'w', encoding='utf-8') as fh:
             fh.write('\n'.join([*kept, *log_lines]) + '\n')
         out(f'full: {last_log()}')
         if tree and not moved:

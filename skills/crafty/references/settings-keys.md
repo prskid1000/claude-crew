@@ -491,7 +491,7 @@ slotRoot: the kit test slots (`_kit/test_slots.py`: kitTests.slots machine-wide,
 | `kitTests.slots` | "auto" | number count | Machine-wide kit test slots, one test worker each, one kept for the train; auto = follows CPU use and free memory; a number (min 2) = fixed, max 3 per agent run; higher = more runs, more RAM |
 | `kitTests.stableDays` | 14 | number d | Days of green history kit test area needs for stable tier, and how long per-check results are kept; higher = later |
 | `kitTests.stableRuns` | 20 | number runs | Green runs in row before kit test area enters stable tier (weekly full run, or changed file it names); higher = later (runs) |
-| `kitTests.trainChunkMinutes` | 30 | number min | Most time one train kit_tests chunk may run before its tree is killed and rerun once; higher = slower hang catch |
+| `kitTests.trainChunkMinutes` | 30 | number min | Most time the train's kit_tests run may take per kitTests.maxAreas areas before its tree is killed and rerun once; higher = slower hang catch |
 | `kitTests.trainNetRetryMinutes` | 10 | number min | Wait before a train stopped on a network error, a hung test or a git call without an answer resumes; higher = later retry |
 
 ## launch

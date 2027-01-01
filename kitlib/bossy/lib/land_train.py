@@ -5,7 +5,7 @@ one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, te
 `wait` = one background wait for a branch's train result.
 Exit codes: 0 ok / land wait LANDED · 1 refused (land board) / land wait BOUNCED · 2 usage · 3 not run: land take queued, land board on
   a stopped train, land wait on a branch never boarded · 4 land wait: still boarded at -MaxMinutes.
-Sections: L21-180 land · L183-1106 land train"""
+Sections: L21-180 land · L183-1103 land train"""
 import glob, json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -827,52 +827,49 @@ class TrainStop(Exception):
 
 
 def train_test(wt, areas, smoke=None):
-    """Run the areas in chunks of kitTests.maxAreas (rule-full-near) through kit_tests.py; -> the failed ones (TrainStop: no result).
-    smoke: the areas (default: these) whose folders' smokes run once, beside the first chunk: a red one fails its folder's areas, reused ones too.
-    The train's turn holds the test slot queue (_kit/test_slots.py train_hold): agent runs wait between its chunks too."""
+    """Run the areas in one kit_tests.py run (xdist spreads them over the test slots); -> the failed ones (TrainStop: no result).
+    smoke: the areas (default: these) whose folders' smokes run beside them: a red one fails its folder's areas, reused ones too.
+    The train's turn holds the test slot queue (_kit/test_slots.py train_hold): agent runs wait."""
     from _kit import test_slots
     with test_slots.train_hold(test_slots.root(wt)):
-        return _train_chunks(wt, areas, smoke)
+        return _train_run(wt, areas, smoke)
 
 
-def _train_chunks(wt, areas, smoke=None):
-    areas, failed, smoke_red = list(areas), set(), set()
+def _train_run(wt, areas, smoke=None):
+    areas = list(areas)
     smoke = areas if smoke is None else list(smoke)
-    n = max(1, int(util.fparam('kitTests.maxAreas', 10)))
-    cap = util.fparam('kitTests.trainChunkMinutes')
+    if not areas and not smoke:
+        return set()
+    chunks = max(1, -(-len(areas) // max(1, int(util.fparam('kitTests.maxAreas', 10)))))
+    cap = util.fparam('kitTests.trainChunkMinutes') * chunks   # the setting is per kitTests.maxAreas areas
     qmax = float(os.environ.get('KIT_TESTS_QUEUE_MINUTES') or 60)   # the kill bounds the run, never kit_tests' own queue wait (exit 3)
-    for i in range(0, max(len(areas), 1 if smoke else 0), n):
-        part, hung, queued = areas[i:i + n], 0, 0
-        args = [*(['--area', ','.join(part)] if part else []), '--smoke', '' if i else ','.join(smoke), *([] if i else ['--smoke-own', ','.join(areas)]),
-                *(['--smoke-red', ','.join(sorted(smoke_red))] if smoke_red else [])]
-        what = ' '.join(args[:2])   # --area <areas>, or --smoke <areas> alone
-        while True:   # exit 3 (queued): up to 3 tries; a hang (tree killed): one more run
-            _phase(f"test {','.join(part) or 'the smokes'}")
-            r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(wt, 'kitlib', 'tests', 'kit_tests.py'), *args], cwd=wt, timeout=(cap + qmax) * 60)
-            err = '\n'.join((r.err or '').splitlines()[-8:]) if r.code else ''
-            _say(f'kit_tests exit {r.code}:', '\n'.join((r.out or '').splitlines()[-8:]), *(['\nstderr:', err] if err else []))
-            if r.timed_out:
-                hung += 1
-                if hung >= 2:   # a hang that repeats on every resume needs a person: the second stop in a row is not transient
-                    stops = train_state(lambda s: s.update(hangStops=int(s.get('hangStops') or 0) + 1) or s['hangStops'])
-                    raise TrainStop(f"kit_tests.py {what} hung past kitTests.trainChunkMinutes ({util._num(cap)} min) twice: process tree killed", transient=stops < 2)
-                _notify({'agent': 'coordinator'}, f"TRAIN chunk {what} hung past kitTests.trainChunkMinutes ({util._num(cap)} min): process tree killed, running it once more")
-                continue
-            queued += r.code == 3
-            if r.code != 3 or queued >= 3:
-                break
-        recs = area_recs()[-20:]   # a torn row is skipped, never a TRAIN STOPPED
-        rec = next((x for x in reversed(recs) if x.get('branch') == TRAIN_BRANCH and isinstance(x.get('areas'), dict) and set(part) <= set(x['areas'])), None)
-        if rec:
-            train_state(lambda s: s.pop('hangStops', None))
-        if r.code == 1 and not i and rec:
-            smoke_red = {a for a in smoke if a not in part and rec['areas'].get(a) == 'fail'}
-        unnamed = r.code and not part and not smoke_red and set((rec or {}).get('smokes', {'': ''}).values()) != {'pass'}   # smokes alone, red, no area named
-        if r.code not in (0, 1) or not rec or unnamed:
-            tail = next((x for x in (r.out or '').splitlines() if x.startswith('TREE-MOVED')), '')[:200] or (err.splitlines() or [''])[-1][:200]
-            raise TrainStop(f"kit_tests.py {what}: exit {r.code}, no area record{f' ({tail})' if tail else ''} (see {osp.join(main_path('logs'), 'land-train.log')})")
-        failed |= smoke_red | {a for a in part if rec['areas'].get(a) != 'pass'}
-    return failed
+    args = [*(['--area', ','.join(areas)] if areas else []), '--smoke', ','.join(smoke), '--smoke-own', ','.join(areas)]
+    what, hung, queued = ' '.join(args[:2]), 0, 0   # --area <areas>, or --smoke <areas> alone
+    while True:   # exit 3 (queued): up to 3 tries; a hang (tree killed): one more run
+        _phase(f"test {','.join(areas) or 'the smokes'}")
+        r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(wt, 'kitlib', 'tests', 'kit_tests.py'), *args], cwd=wt, timeout=(cap + qmax) * 60)
+        err = '\n'.join((r.err or '').splitlines()[-8:]) if r.code else ''
+        _say(f'kit_tests exit {r.code}:', '\n'.join((r.out or '').splitlines()[-8:]), *(['\nstderr:', err] if err else []))
+        if r.timed_out:
+            hung += 1
+            if hung >= 2:   # a hang that repeats on every resume needs a person: the second stop in a row is not transient
+                stops = train_state(lambda s: s.update(hangStops=int(s.get('hangStops') or 0) + 1) or s['hangStops'])
+                raise TrainStop(f"kit_tests.py {what} hung past kitTests.trainChunkMinutes ({util._num(cap)} min) twice: process tree killed", transient=stops < 2)
+            _notify({'agent': 'coordinator'}, f"TRAIN tests {what} hung past kitTests.trainChunkMinutes ({util._num(cap)} min): process tree killed, running them once more")
+            continue
+        queued += r.code == 3
+        if r.code != 3 or queued >= 3:
+            break
+    recs = area_recs()[-20:]   # a torn row is skipped, never a TRAIN STOPPED
+    rec = next((x for x in reversed(recs) if x.get('branch') == TRAIN_BRANCH and isinstance(x.get('areas'), dict) and set(areas) <= set(x['areas'])), None)
+    if rec:
+        train_state(lambda s: s.pop('hangStops', None))
+    red = {a for a in smoke if a not in areas and rec['areas'].get(a) == 'fail'} if r.code == 1 and rec else set()
+    unnamed = r.code and not areas and not red and set((rec or {}).get('smokes', {'': ''}).values()) != {'pass'}   # smokes alone, red, no area named
+    if r.code not in (0, 1) or not rec or unnamed:
+        tail = next((x for x in (r.out or '').splitlines() if x.startswith('TREE-MOVED')), '')[:200] or (err.splitlines() or [''])[-1][:200]
+        raise TrainStop(f"kit_tests.py {what}: exit {r.code}, no area record{f' ({tail})' if tail else ''} (see {osp.join(main_path('logs'), 'land-train.log')})")
+    return red | {a for a in areas if rec['areas'].get(a) != 'pass'}
 
 
 TRANSIENT_PUSH = re.compile(r'Could not resolve host|Failed to connect|Connection (timed out|reset|refused)|Operation timed out|'

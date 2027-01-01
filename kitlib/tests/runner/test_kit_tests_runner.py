@@ -146,62 +146,42 @@ def test_the_coverage_hook_writes_its_hits_without_an_error(tmp_path, kitbag):
     assert r.returncode == 0 and r.stderr == '' and any(ln.startswith('s\t') for f in hooked.iterdir() for ln in f.read_text(encoding='utf-8').splitlines()), r.stderr
 
 
-def test_pick_over_cap_runs_in_area_chunks(kt, tmp_path, monkeypatch):
-    """A pick over kitTests.maxAreas runs in chunks; the pick's real smokes run once; a red chunk stops nothing; --no-reuse reuses no green area."""
-    import types
+def test_pick_over_cap_runs_as_one_pytest_over_the_slots(kt, tmp_path, monkeypatch):
+    """N663: a pick or a land train over kitTests.maxAreas runs side by side in one pytest (xdist over the test slots), never chunk after chunk; no -x; an agent's --area over the cap stays refused."""
     monkeypatch.setenv('KIT_PARAM_KITTESTS_MAXAREAS', '2')
-    monkeypatch.setattr(kt, 'work_tree', lambda: ('t', True))
-    monkeypatch.setattr(kt, 'new_files', lambda *a: new.pop() if new else [])
-    new, said, calls, o = [[], ['skills/x.py'], ['skills/x.py']], [], [], types.SimpleNamespace(slow=False, detail=True, no_reuse=True)
-    assert kt.run_chunks(list('abcdef'), o, said.append, lambda argv, out: calls.append(argv) or 0) == 5 and len(calls) == 2 and said[-1].endswith('not run: e,f')   # added to git between two chunks: chunk 1's smokes never saw it
-    calls.clear()
-    assert kt.run_chunks(list('abcde'), o, lambda s: None, lambda argv, out: calls.append(argv) or 0) == 0
-    f = ['--detail', '--no-reuse']
-    f = ['--tree', 't', *f]
-    assert calls == [['--area', 'a,b', '--smoke', 'a,b,c,d,e', *f], ['--area', 'c,d', '--smoke', '', *f], ['--area', 'e', '--smoke', '', *f]]   # the pick's real smokes once
-    for name, fake in (('area_files', lambda: {'a': ['f']}), ('root_line', lambda: ''), ('work_tree', lambda: ('t', True)), ('head_line', lambda: ('main', 's')),
-                       ('tested_hint', lambda *a: ''), ('write_receipt', lambda *a, **k: None), ('reusable', lambda t, areas: dict.fromkeys(areas, 'abc123def')), ('param_overrides', list),
-                       ('refuse_wide', lambda full, s, n, m, env=None: f'left {n}' if n else '')):   # stops right after the reuse step
-        monkeypatch.setattr(kt, name, fake)
-    log = tmp_path / 'last.txt'
-    monkeypatch.setattr(kt, 'last_log', lambda *a: str(log))
-    for argv, want in ((['--area', 'a'], '0 failure(s) in 0 area(s), 1 reused'), (['--area', 'a', '--no-reuse'], 'left 1')):   # a flake proof reruns a green area
-        seen = []
-        kt.run(argv, out=seen.append)
-        assert want in seen and ('1 area reused as green from abc123def: a' in seen) == ('--no-reuse' not in argv), (argv, seen)
-    assert kt.reused_lines({'b': 's1', 'a': 's1', 'c': 'tree t2'}) == ['2 areas reused as green from s1: a, b', '1 area reused as green from tree t2: c']
-    log.write_text('chunk 1\n', encoding='utf-8')
-    seen = []
-    assert kt.run(['--area', 'a', '--smoke', ''], out=seen.append) == 0 and seen[-1] == f'full: {log}'
-    assert log.read_text(encoding='utf-8').startswith('chunk 1\n') and '1 area reused as green from abc123def: a' in log.read_text(encoding='utf-8')   # a chunk adds its rows
-    calls.clear()
-    assert kt.run_chunks(list('abcde'), o, lambda s: None, lambda argv, out: calls.append(argv) or out('0 failure(s) in 0 area(s), 2 reused') or 0) == 0
-    assert [c[3] for c in calls] == ['a,b,c,d,e'] * 3   # a chunk all reused meanwhile ran no smokes: the next one does
-    calls.clear()
-    monkeypatch.setattr(kt, 'area_files', lambda: {**{a: [f'kitlib/tests/{"m1" if a in "ac" else "m2"}/test_{a}.py'] for a in 'abcde'}, 's': ['kitlib/tests/m1/test_s.py']})
-
-    def red(argv, out):
-        calls.append(argv)
-        out(f'  [{argv[1][0]}] test_x')
-        if len(calls) == 1:
-            out('== s real smoke (1 s): 0 passed, 1 failed')
-            out('TEST-ROOT D:/x: new (no kit file names it: another program; a warning only)')
-        return 1
-    said = []
-    assert kt.run_chunks(list('abcde'), o, said.append, red) == 1 and len(calls) == 3   # every chunk runs, all failures at the end
-    assert said[-5:] == ['All failures of the 3 chunks:', '  [a] test_x', '== s real smoke (1 s): 0 passed, 1 failed', '  [c] test_x', '  [e] test_x']
-    assert '--smoke-red' not in calls[0] and [c[c.index('--smoke-red') + 1] for c in calls[1:]] == ['a,c'] * 2   # its folder's areas stay red
-    for stop in (3, 5):   # queued out or files changed: the later chunks cannot count
-        calls.clear()
-        assert kt.run_chunks(list('abcde'), o, lambda s: None, lambda argv, out, stop=stop: calls.append(argv) or stop) == stop and len(calls) == 1
-    said.clear()
-    assert kt.run(['--area', 'a', '--smoke', '', '--tree', 'old'], out=said.append) == 5 and said[-1].startswith('TREE-MOVED')   # files changed since chunk 1: its smokes do not count for the new tree
-    monkeypatch.setattr(kt, 'param_overrides', lambda: ['KIT_PARAM_X'])   # an override run takes no default pass
-    monkeypatch.setenv('KIT_PARAM_X', '1')
     monkeypatch.delenv('KIT_TESTS_WIDE', raising=False)
-    said.clear()
-    kt.run(['--area', 'a'], out=said.append)
-    assert 'left 1' in said and any(x.startswith('NO-RECEIPT') for x in said)
+    monkeypatch.setenv('KIT_TESTS_RUNNER_OUTER', '1')   # no slot of the machine's pool
+    ran, branch = [], ['main']
+    have = {a: [f'kitlib/tests/m/test_{a}.py'] for a in 'abc'}
+
+    def pytest_run(args, out, **kw):
+        ran.append(args)
+        raise KeyboardInterrupt   # the command line is the proof: nothing after it
+    for name, fake in (('area_files', lambda: have), ('root_line', lambda: ''), ('work_tree', lambda: ('t', True)), ('new_files', lambda *a: []), ('head_line', lambda: (branch[0], 's')),
+                       ('tested_hint', lambda *a: ''), ('param_overrides', list), ('reusable', lambda t, areas: {}), ('real_smokes', lambda *a, **k: {}), ('run_pytest', pytest_run),
+                       ('pick', lambda *a: (list('abc'), [], 3, 'origin/main')), ('run_temp', lambda *a, **k: str(tmp_path)), ('last_log', lambda *a: str(tmp_path / 'x-kit-tests-last.txt'))):
+        monkeypatch.setattr(kt, name, fake)
+
+    def files():
+        return [osp.basename(x) for x in ran[-1] if x.endswith('.py') and 'test_' in x]
+    said = []
+    with pytest.raises(KeyboardInterrupt):
+        kt.run([], out=said.append)
+    assert len(ran) == 1 and files() == ['test_a.py', 'test_b.py', 'test_c.py'] and '-x' not in ran[-1], (ran, said)
+    assert kt.run(['--area', 'a,b,c'], out=said.append) == 2 and len(ran) == 1 and 'refused (rule-full-near)' in said[-1]
+    branch[0] = 'kit/train'
+    with pytest.raises(KeyboardInterrupt):
+        kt.run(['--area', 'a,b,c', '--smoke', ''], out=said.append)
+    assert len(ran) == 2 and files() == ['test_a.py', 'test_b.py', 'test_c.py']
+    for name, fake in (('write_receipt', lambda *a, **k: None), ('reusable', lambda t, areas: dict.fromkeys(areas, 'abc123def'))):
+        monkeypatch.setattr(kt, name, fake)
+    branch[0] = 'main'
+    for argv, n in ((['--area', 'a'], 2), (['--area', 'a', '--no-reuse'], 3)):   # a flake proof reruns a green area
+        seen = []
+        with contextlib.suppress(KeyboardInterrupt):
+            kt.run(argv, out=seen.append)
+        assert len(ran) == n and ('1 area reused as green from abc123def: a' in seen) == ('--no-reuse' not in argv), (argv, seen)
+    assert kt.reused_lines({'b': 's1', 'a': 's1', 'c': 'tree t2'}) == ['2 areas reused as green from s1: a, b', '1 area reused as green from tree t2: c']
 
 
 def test_root_line_warns_when_run_from_another_kit_checkout(kt, tmp_path):
@@ -463,12 +443,6 @@ def test_a_stopped_pick_keeps_saved_areas_until_their_smokes_ran(kt, tmp_path, m
     assert kt.run([], out=seen.append) == 0 and ran[-1] == ['sb', 'sm'] and receipt() == {'sa': 'pass', 'sb': 'pass'} and saves().read() == {}
     owed, start = [], kt.Saves.start
     monkeypatch.setattr(kt.Saves, 'start', lambda self, done, need, open_, cov=None: (owed.append(list(open_)), start(self, done, need, open_, cov))[1])
-    for add in ({'sa': row}, {}):   # a later chunk after a red smoke (--smoke-red): saved or run green, the receipt keeps it red
-        saves().change(add=add)
-        n = len(ran)
-        kt.run(['--area', 'sa', '--smoke', '', '--smoke-red', 'sa'], out=seen.append)
-        assert receipt() == {'sa': 'fail'} and saves().read() == {} and len(ran) == n + (not add), (add, seen)
-    assert 'sa' in owed[-1]   # cut here, the saved area still owes the red smoke
     bad.append('sb')
     noted = lambda: json.loads((tmp_path / 'x-kit-tests-red.json').read_text(encoding='utf-8'))   # what --failed runs
     for red, smokes, want, kept in ((['sb'], {}, {'sa': 'pass', 'sb': 'fail'}, []),   # no smoke of its folder is open: its green outlives the stop and the fix of sb

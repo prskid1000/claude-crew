@@ -365,3 +365,20 @@ def test_order_apply_passes_the_links_to_take_off(monkeypatch, tmp_path):
     monkeypatch.setattr(ti, 'task_order', lambda p: {})
     tracker_verb.tracker_('order', 'P', '-Apply', str(f), '-Json')
     assert got == [('T1', [], '', ['B'])], got
+
+
+def test_item_holds_reads_the_tracked_hold_texts(kit_env, monkeypatch):
+    """item_holds: a named item is held with the rest of its entry as the reason, an entry of another task or item holds nothing here, one the
+    items' words name holds that item, one nothing matches holds the task, a planned area not done is not delivered."""
+    from bossy.lib import outcomes
+    holds = kitfn('crafty.lib.task_items', 'item_holds')
+    monkeypatch.setattr(outcomes, 'planned_areas', lambda task, since=None: ['web'])
+    items = [{'id': 'A1', 'desc': 'export the report'}, {'id': 'A2', 'desc': 'web screen', 'area': 'web'}, {'id': 'A3', 'desc': 'mail the report'}]
+    own = lambda text: {'T1': {'task': 'T1', 'holdPromotion': text}}
+    for tracking, want in (
+            (own('deferred items: A1 waits for the vendor'), {'A1': 'held: waits for the vendor', 'A2': 'not delivered: web'}),
+            (own('deferred items: export / report, T9-2 later, X-2 (a, b)'), {'A1': 'held: export / report', 'A2': 'not delivered: web'}),
+            (own('deferred items: the audit'), {'A2': 'not delivered: web', '': 'held: the audit'}),
+            ({'T9': {'task': 'T9', 'holdPromotion': 'deferred items: A3 with T1'}}, {'A3': 'held: with T1'}),
+            ({'T9': {'task': 'T9', 'done': True, 'holdPromotion': 'A3'}}, {})):
+        assert holds('T1', items, tracking) == want, tracking

@@ -154,6 +154,15 @@ def test_a_reuse_counts_every_area_a_change_can_reach(monkeypatch, kitbag):
     texts = {**texts, 'kitlib/tests/core/test_far.py': '@pytest.mark.real\n'}   # it may start a child process, which the map does not trace
     assert reach(f) == ['far', 'near', 'new', 'r1', 'r2']
     assert [reach(x) for x in ('kitlib/_kit/net.py', 'kitlib/_kit/gone.py', cfg, 'kitlib/crafty/hub.py')] == [None] * 4 and reach('README.md') == []
+    # N656: a file the tests load (an import, or a script they start) counts only for those; a real area that cannot load it keeps its green run
+    texts = {**texts, 'kitlib/crafty/run.py': 'from lib import zed\n', 'kitlib/tests/core/test_r2.py': "RUN = ['run.py']\n"}
+    m['trees'] = dict.fromkeys(('far', 'near', 'r1', 'r2'), 'M')
+    assert reach(f) == ['new', 'r1', 'r2']   # far is real, but nothing of it loads zed
+    assert fl._loads(texts)['kitlib/crafty/run.py'][0] == {f} and fl.load_readers(texts, 'kitlib/crafty/adapters/x.py') is None   # picked by name at run time: unknown
+    texts = {**texts, 'kitlib/tests/core/test_near.py': "kitfn('crafty.lib.zed')\n"}
+    assert reach(f) == ['near', 'new', 'r1', 'r2']
+    texts = {**texts, 'kitlib/tests/helpers.py': 'from lib import zed\n'}   # shared setup loads it: every real area can
+    assert reach(f) == ['far', 'near', 'new', 'r1', 'r2']
 
 
 def test_a_brace_in_a_js_regex_ends_no_function_later(kitbag):
@@ -296,3 +305,16 @@ def test_flow_split_plugins_reexport(kitbag):
         for m in mods:
             assert all(getattr(o, n) is getattr(kitbag.plugin(m), n) for n in o._MOVED[m]), (old, m)
     assert osp.isfile(kitbag.plugin('cost').COST_MJS)
+
+
+def test_diff_gap_counts_changed_lines_no_check_runs_or_names(tmp_path, monkeypatch, kitbag):
+    """diff_gap (the untested-code check): a changed function is covered when the map ran it, named when a test names it, else a gap."""
+    fl = kitbag.plugin('impact')
+    f = 'kitlib/crafty/lib/zed.py'
+    (tmp_path / 'kitlib/crafty/lib').mkdir(parents=True)
+    (tmp_path / f).write_text('def ran():\n    return 1\n\n\ndef named():\n    return 2\n\n\ndef bare():\n    return 3\n', encoding='utf-8')
+    for name, fake in (('load_map', lambda *a: {'by': {f + '#ran': {1}}}), ('diff_renames', lambda *a: {}), ('renamed_from', lambda *a: ''), ('diff_u0', lambda *a: ''),
+                       ('git', lambda *a: (1, '', '')), ('changed_units', lambda *a: {f + '#ran': 2, f + '#named': 2, f + '#bare': 2}), ('inbound', lambda data: {})):
+        monkeypatch.setattr(fl, name, fake)
+    got = fl.diff_gap(str(tmp_path), {'nodes': [], 'files': [], '_inn': {}}, {'kitlib/tests/core/test_a.py': 'y = named()\n'}, [f, 'README.md', 'kitlib/tests/core/test_a.py'], '')
+    assert (got['lines'], got['covered'], got['named'], got['gap'], got['units'], got['pct']) == (6, 2, 2, 2, [f + '#bare'], 66.7)
