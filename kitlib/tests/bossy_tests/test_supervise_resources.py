@@ -594,3 +594,31 @@ def test_a_sweep_writes_its_times_only_to_the_same_holder(kit_env):
     os.remove(f)
     save_times(f, old, contextlib.nullcontext)   # released since the read
     assert not osp.exists(f)
+
+
+def test_a_new_log_is_read_from_its_start_and_a_saved_copy_is_no_service(kit_env):
+    """A service that fails while starting writes a new log (N50); the kept copy of a failed start is no second service (N404)."""
+    from _kit import paths
+    from bossy.lib import localenv_supervise as le
+    d = paths.kit_path('localenv-logs', create=True)
+
+    def put(n, text):
+        with open(osp.join(d, n), 'a', encoding='utf-8') as fh:
+            fh.write(text)
+    put('rm-api.log', 'ERROR old\n')
+    assert le.log_spikes([]) == []   # the first run ever: old lines are no news
+    put('rm-web.log', 'ERROR at start\n')
+    put('rm-web.fail-r12.log', 'ERROR at start\n')
+    assert [f['what'] for f in le.log_spikes([])] == [f"ERROR SPIKE: 1 new error line(s) in {osp.abspath(osp.join(d, 'rm-web.log'))}"]
+
+
+def test_a_lane_with_a_bird_name_takes_its_products_expected_errors(monkeypatch):
+    from bossy.lib import localenv_supervise as le
+    from envy.lib import config as envs
+
+    def cfg(e):
+        if e == 'rm-falcon':
+            return {'group': 'rm'}
+        raise RuntimeError('unknown env')
+    monkeypatch.setattr(envs, 'get_env_cfg', cfg)
+    assert [le._product(e) for e in ('rm-falcon', 'hm2')] == ['rm', 'hm']

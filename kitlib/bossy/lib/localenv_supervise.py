@@ -4,7 +4,7 @@ status -Json (never the env's state files) except the controller beat (status wa
 Hooks (bossy.lib.hooks): supervise_prefetch_local_env, supervise_guard_local_env, supervise_flags_local_env (sw = the Sweep: now,
 state, within, deadline), cpu_groups_local_env, status_wait_local_env (status rows).
 Usage: imported by the hooks, no CLI. Exit codes: none (library).
-Sections: L20-63 helpers · L66-142 logs · L145-198 rows · L201-277 spike · L280-617 status · L620-639 waits · L642-655 cpu
+Sections: L20-63 helpers · L66-143 logs · L146-199 rows · L202-288 spike · L291-628 status · L631-650 waits · L653-666 cpu
 """
 import contextlib, datetime, json, os, re, socket, subprocess, time
 import os.path as osp
@@ -93,6 +93,7 @@ ERR_RX = re.compile(r'\b(ERROR|FATAL)\b|Exception\b|Traceback|^\s*\w*Error:|(?i:
 def log_errors(files, sizes):
     """Inspect each service log for new error lines since the last byte offset (from 0 on rotation, capped at 1 MB)."""
     sizes = sizes or {}
+    first = all(k.startswith('pending ') for k in sizes)   # nothing read yet: old lines are not news; later a new log is read from its start
     c = log_classes()
     for x in files:
         try:
@@ -101,7 +102,7 @@ def log_errors(files, sizes):
             continue
         frm = int(sizes.get(full) or 0)
         if full not in sizes:
-            frm = ln
+            frm = ln if first else 0
         elif frm > ln:
             frm = 0
         frm = max(frm, ln - MB)
@@ -221,6 +222,16 @@ def _answers(dep):
         return False
 
 
+def _product(env):
+    """The env a lane copies: its group (rm-falcon -> rm); unknown: its name without an end number."""
+    from envy.lib import config as envs
+    try:
+        g = envs.get_env_cfg(env).get('group')
+    except Exception:   # noqa: BLE001 (no localEnv config here)
+        g = ''
+    return str(g or re.sub(r'\d+$', '', env))
+
+
 def _is_up(ev, svc):
     return any(s.get('service') == svc and str(s.get('state') or '').startswith('up') for s in ev.get('services') or [])
 
@@ -241,7 +252,7 @@ def spike_flag(lg, envs, auto_fix=False, known=(), sw=None):
     def sig(x):
         return f"noise:{ev['env'] if ev else base}:{error_signature(x)}"
     # expected on a local env:localEnv.expectedErrors and localEnv.envs.<env>.expectedErrors (a lane uses its env's)
-    be = '' if not ev else str(ev['env']) if config.setting(f"localEnv.envs.{ev['env']}", None) is not None else re.sub(r'\d+$', '', str(ev['env']))
+    be = '' if not ev else str(ev['env']) if config.setting(f"localEnv.envs.{ev['env']}", None) is not None else _product(str(ev['env']))
     exp = [x for x in list(config.setting('localEnv.expectedErrors', []) or []) + (list(config.setting(f'localEnv.envs.{be}.expectedErrors', []) or []) if be else []) if x]
 
     def keep(x):
@@ -584,7 +595,7 @@ def log_spikes(envs, auto_fix=False, sw=None):
     cut = time.time() - fparam('localEnv.logWindowHours', 2) * 3600
     for f in os.listdir(ld) if osp.isdir(ld) else []:
         p = osp.abspath(osp.join(ld, f))
-        if not f.endswith('.log') or re.search(r'-build$|^loop', osp.splitext(f)[0]):
+        if not f.endswith('.log') or re.search(r'-build$|^loop|\.fail-', osp.splitext(f)[0]):
             continue
         try:
             if osp.getmtime(p) > cut:
