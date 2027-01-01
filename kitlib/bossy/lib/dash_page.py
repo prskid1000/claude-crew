@@ -2,7 +2,7 @@
 band, the Performance band (format_delivery_html), their day rows and the page CSS / JS (byte-equal pages).
 Moved from supervise_resources.py (data: write_supervise_html) and outcomes.py; both re-export the names.
 Usage: imported by dash_live (write_dash_files); no CLI of its own. Exit codes: none (library).
-Sections: L17-49 rows · L52-740 page · L743-943 delivery · L946-1314 page assets
+Sections: L17-49 rows · L52-739 page · L742-942 delivery · L945-1313 page assets
 """
 import datetime, glob, json, os, re
 import os.path as osp
@@ -423,8 +423,7 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
                     + list(ss.repo_day_rows(h, st.get('repos'), st.get('sync'), lv, d7, r_tot) or []))
 
     sess_l = [s for s in _l(j.get('sessions')) if s]
-    sh_rows = [x for x in _l(j.get('shells')) if x] or ([x for s in sess_l for a in _l(s.get('agents')) if isinstance(a, dict) for x in _l(a.get('shells'))]
-                                                       + [x for s in sess_l for x in _l(s.get('shells'))] + _l(j.get('shells_other')))   # a report from before the merge: grouped shells
+    sh_rows = [x for x in _l(j.get('shells')) if x]
     # owner 2026-12-05: Sessions merged into Runs (runs_timeline: Sessions group, Shells rows); the line over the map keeps only what it lacks:
     # the supervising session's live state
     sup =(next((s for s in sess_l if s.get('me')), None) or max((s for s in sess_l if s.get('coordinating')), key=lambda s: ps(s.get('beat')), default=None)
