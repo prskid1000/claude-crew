@@ -3,7 +3,7 @@ Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)
 
 Module-level state: SHELL_OUT, HOOK_OUT (last shell/hook output lines), SCOPE_WARN, RESTORE_FALLBACK, SEED_BAD,
 GONE_MARKS, MISCONFIGURED, MARK_MAX (computed on first use). Helpers return status strings/lines so callers print them.
-Sections: L26-91 base · L94-217 hooks · L220-549 marks · L552-691 seed"""
+Sections: L26-91 base · L94-217 hooks · L220-554 marks · L557-696 seed"""
 import datetime, json, os, re, subprocess, time, uuid
 import os.path as osp
 
@@ -335,8 +335,11 @@ def new_mark(e, name, kind, repos=None, release=-1):
     if snap_on(e):
         db_presets.add_db_snap(e, pos, sch)
 
+    gone = []
+
     def put(x):
         rel = x.get('release') or {}
+        had = [str(y.get('name')) for y in _x(x.get('marks'))]
         cd = repos if repos else rel.get('repos')
         m = {'name': name, 'kind': kind, 'at': config.now(), 'pos': pos, 'schemas': sch,
              'release': release if release >= 0 else int(rel.get('n') or 0), 'repos': json.loads(json.dumps(cd, default=str))}
@@ -344,7 +347,9 @@ def new_mark(e, name, kind, repos=None, release=-1):
         before = _last([y for y in al if str(y.get('name')).startswith('before-')], max(db.MARK_MAX // 3, 1))   # the undo of a data fix: a third at most, many of them push no release out
         x['marks'] = sorted(_last([y for y in al if y.get('kind') != 'baseline' and not str(y.get('name')).startswith('before-')], db.MARK_MAX - len(before))
                             + _last([y for y in al if y.get('kind') == 'baseline'], 2) + before, key=_at_key)
+        gone[:] = [n for n in had if n not in [str(y.get('name')) for y in x['marks']]]
     state.update_state(e, put)
+    code.remove_mark_slices(e, gone)   # their table copies would stay on disk for ever
     config.event(e, 'mark', {'name': name, 'kind': kind, 'pos': pos})
     return name
 
