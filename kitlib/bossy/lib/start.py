@@ -470,7 +470,7 @@ def _run_lines(s, wf_dirs, go, only=()):
 
 def _free_name(run):
     """<run>-2, -3 ..: the first after the run's own number that no launch record and no board row has."""
-    m = re.fullmatch(r'(.+)-([1-9]\d?)', str(run))
+    m = re.fullmatch(r'(.+)(?<!\d{4}-\d\d)-([1-9]\d?)', str(run))   # a date's day is no run number
     base, n0 = (m[1], int(m[2])) if m else (str(run), 1)
     names = {str(r.get('run') or lch.launch_run_name(r.get('args'))).lower() for r in util.read_json_files(paths.kit_path('launches'))}
     names |= {str(r.get('run') or '').lower() for r in util.read_json_files(paths.kit_path('board'))}

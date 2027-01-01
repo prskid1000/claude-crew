@@ -489,6 +489,7 @@ def test_unread_comments_are_not_taken_for_none(failed_task, monkeypatch, read):
         if not read:
             raise RuntimeError('timed out')
         return []
+    monkeypatch.setattr(track, 'mr_head', lambda ref: {'title': 'x'})
     monkeypatch.setattr(process_gates, 'task_doc_link', lambda t: False)
     monkeypatch.setattr(tracker, 'get_comments', comments)
     monkeypatch.setattr(tracker, 'add_comment', lambda *a: posted.append(a))

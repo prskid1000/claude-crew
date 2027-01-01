@@ -13,6 +13,7 @@ import pytest
     ({'t1': {'pid': 999999999}}, 600, True),                         # its holder is gone
     ({'_idle': 'now'}, 600, False),                                  # idle only since now
     ('{"t1": {"pi', 600, False),                                     # a file that cannot be read is not "no tabs"
+    ('{"t1": {"pi', 1500, True),                                     # damaged and not written for a day: nobody uses it
 ])
 def test_which_browser_is_ended(kit_env, monkeypatch, tabs, age, ends):
     from _kit import paths
@@ -32,5 +33,5 @@ def test_which_browser_is_ended(kit_env, monkeypatch, tabs, age, ends):
             tabs = {'_idle': int(now.timestamp() * 1000)}
         with open(osp.join(paths.kit_path('sessions', create=True), 'tabs-a__b.json'), 'w', encoding='utf-8') as fh:
             fh.write(tabs if isinstance(tabs, str) else json.dumps(tabs))
-    rc.cleanup_resources(types.SimpleNamespace(now=now, dry_run=False, actions=[], gone=lambda *a: None, old=lambda *a: False))
+    rc.cleanup_resources(types.SimpleNamespace(now=now, dry_run=False, actions=[], gone=lambda *a: None, old=lambda p, h: p.endswith('.json') and age > h * 60))
     assert ended == ([11] if ends else [])   # never a child, a person's own or a visible browser

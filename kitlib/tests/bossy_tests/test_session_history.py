@@ -36,6 +36,15 @@ def test_a_transcript_is_read_in_blocks(kit_env, tmp_path, monkeypatch):
     assert sh.scan_file(str(f), None, [10 ** 9], 300) == whole and len(seen) > 3 and whole['off'] == f.stat().st_size - 5
 
 
+def test_one_bad_line_costs_only_itself(kit_env, tmp_path, monkeypatch):
+    from bossy.lib import session_history as sh
+    f, real, seen = tmp_path / 'a.jsonl', sh._line, []
+    f.write_text('\n'.join(_asst(f'08:0{n}', f'msg_{n}') for n in range(1, 7)) + '\n', encoding='utf-8')
+    monkeypatch.setattr(sh, '_line', lambda rec, ln, gap: 1 / 0 if 'msg_3' in ln else (seen.append(ln), real(rec, ln, gap)))
+    rec = sh.scan_file(str(f), None, [10 ** 9], 300)
+    assert len(seen) == 5 and rec['off'] == f.stat().st_size
+
+
 def test_one_bad_transcript_costs_only_itself(kit_env, tmp_path, monkeypatch):
     from bossy.lib import session_history as sh
     shell = _ln('assistant', '08:01', message={'id': 'm1', 'model': 'x', 'content': [{'type': 'tool_use', 'id': 'tu', 'name': 'Bash', 'input': {'command': 'echo @'}}]}).replace('@', '\\ud83d')   # a cut emoji

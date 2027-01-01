@@ -144,8 +144,8 @@ def cleanup_resources(ctx):
         if m and key_of.get(m[1]):
             tf = osp.join(paths.kit_path('sessions'), f"tabs-{key_of[m[1]].replace('|', '__')}.json")
             tabs = jsonio.read_json(tf)
-            if not isinstance(tabs, dict) and osp.exists(tf):
-                continue   # its tabs cannot be read now: not "no tabs"
+            if not isinstance(tabs, dict) and osp.exists(tf) and not ctx.old(tf, 24):
+                continue   # its tabs cannot be read now: not "no tabs"; not written for a day: nobody uses it
         tabs = tabs if isinstance(tabs, dict) else {}
         if any(not n.startswith('_') and isinstance(v, dict) and v.get('pid') and proc.pid_alive(int(v['pid'])) for n, v in tabs.items()):
             continue

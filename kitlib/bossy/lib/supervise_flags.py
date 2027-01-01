@@ -4,7 +4,7 @@ browsers, RAM, worktree pool, reclaims), kit to-do, prior-run and untracked-MR f
 Moved from supervise_resources.py (re-exported there); hooks take auto_fix, sw (bossy.lib.supervise.Sweep), board.
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L23-890 supervise"""
+Sections: L23-891 supervise"""
 import contextlib, datetime, glob, json, os, re, sys, time
 import os.path as osp
 
@@ -499,7 +499,8 @@ def supervise_guard_resources(auto_fix=False, sw=None):
             pa = _dt(ls.get('parkedAt') or ls.get('since'))
             if pa and (now - pa).total_seconds() / 3600 >= _p('pool.parkedWatchHours'):
                 out.append(flag('WATCH', f"slot {ls['slot']} parked {int((now - pa).total_seconds() / 3600)} h: {ls.get('parkedWhy')}",
-                                f"Its branch's next agent resumes it (crafty.py wt lease -Branch {ls.get('branch')}); else commit or drop the files in {ls.get('path')}, then wt release -Dir {ls.get('path')}"))
+                                f"Its branch's next agent resumes it (crafty.py wt lease -Branch {ls['branch']}); else commit or drop the files in {pp}, then wt release -Dir {pp}" if ls.get('branch')
+                                else f"Move the files named above out of {pp}, then crafty.py wt release -Dir {pp}"))
             continue
         s0 = str(ls.get('seen') or '')
         keep = _update_lease(ls)
