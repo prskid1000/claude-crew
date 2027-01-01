@@ -186,9 +186,13 @@ def test_land_wait_is_no_step_time(kit_env, monkeypatch):
     assert sessions.step_age_handoff(dict(m, agent='k4'), 's4') is None
 
 
-def test_a_held_task_is_not_said_to_wait_for_an_armed_merge():
-    from bossy.lib import task_clock
-    c = {'task': 'T1', 'agent': '', 'now': 'merge', 'hold': 'deferred items: finding-9'}
+def test_a_held_task_is_not_said_to_wait_for_an_armed_merge(kit_env):
+    from _kit import paths
+    from bossy.lib import task_clock, util
+    set_json(paths.task_file('T1'), {'task': 'T1', 'track': {'holdPromotion': 'deferred items: finding-9'}})
+    n = util.now()
+    rows = [{'at': (n - datetime.timedelta(minutes=5)).isoformat(), 'task': 'T1', 'phase': 'merge', 'event': 'end', 'rc': 0}]
+    c = task_clock.task_clock(n, rows=rows, board=[])[0]
     mv = task_clock.clock_move(c, [])
     assert mv['wait'] == 'hold' and 'deferred items: finding-9' in mv['move']
     assert task_clock.clock_move({**c, 'hold': ''}, [])['wait'] == 'merge'

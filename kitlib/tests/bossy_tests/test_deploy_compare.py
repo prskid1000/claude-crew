@@ -216,14 +216,23 @@ def test_ancestry_sees_an_older_deploy_job_run_again(kit_env, tmp_path, monkeypa
     monkeypatch.setattr(proc, 'git', git)
     repo = {'name': 'svc', 'checkout': str(tmp_path), 'deploys': [{'target': 'env-s', 'branch': 'stage', 'job': 'ship'}]}
     assert list(deploys.deployed_by_ancestry(['svc!7'], [repo], ['env-s'])) == [] and ranged == ['^dep1']
+    monkeypatch.setattr(host, 'invoke', lambda verb, a: runs if verb == 'ci.runs' else None if a['id'] == 1 else [{'name': 'ship', 'status': 'success', 'finished_at': done[2]}])
+    assert list(deploys.deployed_by_ancestry(['svc!7'], [repo], ['env-s'])) == [] and ranged == ['^dep1']   # the rollback's jobs not read: nothing claimed
 
 
 def test_a_finished_intest_jobs_alarms_are_held_until_a_brief_prints_them(kit_env, kit_conf):
     """N448: the job's lines come back once, up to an hour apart, so each alarm they raise is marked one-time."""
+    import os, os.path as osp
     from types import SimpleNamespace
+    from _kit import paths
     from bossy.lib import deploy_supervise
     kit_conf({})
-    sw = SimpleNamespace(within=lambda n: n == 'deploy checks', bounded=lambda skill, a: ['HELD T9 waits for a person', 'STALE T8 every MR live'])
+    said = ['HELD T9 waits for a person', 'STALE T8 every MR live', 'WATCH x timed out', 'ERROR T7 could not set status: x', 'LIVE T6 every MR live', 'WAIT T5 not checked']
+    sw = SimpleNamespace(within=lambda n: n == 'deploy checks', bounded=lambda skill, a: said, state={'once': {}})
     res = deploy_supervise.supervise_flags_deploys(auto_fix=True, sw=sw)
-    got = {r['what'].split()[0]: r.get('once') for r in res if r.get('what')}
-    assert got == {'ON': True, 'FIX': True}
+    assert [r.get('once') for r in res if r.get('what')] == [True] * 6, res
+    sw.state['once'] = {'LIVE NOT IN TEST T7: x': {}, 'ON HOLD T9: y': {}}
+    said = ['MARKED T7 in test (stage)']
+    os.remove(osp.join(paths.kit_path('deploys'), 'intest-sweep.json'))   # the sweep is due again
+    deploy_supervise.supervise_flags_deploys(auto_fix=True, sw=sw)
+    assert list(sw.state['once']) == ['ON HOLD T9: y']   # moved since: its held alarm goes

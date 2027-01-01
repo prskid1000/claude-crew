@@ -570,6 +570,9 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
             m = re.match(r'^MARKED\s+(?P<t>\S+)\s+in test \((?P<l>[^|]*?)\)\s*(\||$)', l2)
             if m:
                 flag('INFO', f"auto-fixed: FIXED {m['t']}: -> in test, every MR live ({m['l']})", 'Tracker set to inTest; nothing to do.')
+                held = (getattr(sw, 'state', None) or {}).get('once') or {}
+                for w in [w for w in held if f" {m['t']}: " in w]:   # it moved: an alarm held for it asks for a move already made
+                    del held[w]
                 continue
             m = re.match(r'^STALE (?P<t>\S+)\s+(?P<w>.*)', l2)
             if m:

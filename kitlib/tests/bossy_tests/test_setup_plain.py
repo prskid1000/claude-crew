@@ -518,7 +518,8 @@ def test_a_repo_without_a_path_says_how_to_tell_the_kit(tmp_path):
 def test_setup_texts_name_the_item_the_folders_and_the_day(tmp_path, monkeypatch):
     import shutil, types
     from bossy.lib import dash_live, setup_check
-    monkeypatch.setattr(setup_check, 'setup_items', lambda *a, **k: [{'status': 'FAIL', 'what': 'repo svc at D:/x (no path set)', 'level': 1}])
+    monkeypatch.setattr(setup_check, 'setup_items', lambda *a, **k: [{'status': 'MISSING', 'what': 'repo svc at D:/x (no path set)', 'level': 1}])
+    assert setup_check.health_lines_setup()[-1] == 'setup: 1 missing (repo svc): bossy.py setup -Check'
     (tmp_path / 'skills' / 'big').mkdir(parents=True)
     (tmp_path / 'skills' / 'big' / 'a.bin').write_bytes(b'x' * (3 << 20))
     monkeypatch.setattr(setup_check, '_root', lambda: str(tmp_path))
@@ -529,6 +530,8 @@ def test_setup_texts_name_the_item_the_folders_and_the_day(tmp_path, monkeypatch
     with pytest.raises(ValueError) as e:
         setup_check.backup_local(str(tmp_path / 'out'))
     assert str(e.value) == 'backup over 1 GB; largest folders: skills/big 3 MB'
+    with pytest.raises(ValueError, match='run it without -Full'):
+        setup_check.backup_local(str(tmp_path / 'out'), full=True, force=True)
     if not (node := shutil.which('node')):
         pytest.skip('no node')
     js = [x for x in dash_live.LIVE_JS.splitlines() if x.startswith(('function kcT', 'function kcHm'))]
