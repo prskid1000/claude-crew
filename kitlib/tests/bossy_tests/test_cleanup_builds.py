@@ -49,6 +49,46 @@ def test_a_build_cache_over_its_cap_drops_the_least_recently_used(tmp_path):
     assert got(1) == ['co/single', 'co/mid']
 
 
+def test_the_cap_counts_compiled_specs_per_set(tmp_path):
+    now = 2_000_000_000
+    for rel, days in (('co/rm-unit-specs/aaa/x', 5), ('co/rm-unit-specs/bbb/x', 0)):
+        p = tmp_path / rel
+        p.parent.mkdir(parents=True)
+        p.write_bytes(b'x' * 30)
+        os.utime(p, (now - days * 86400 - 60,) * 2)
+        os.utime(p.parent, (now - days * 86400 - 60,) * 2)
+    aaa = str(tmp_path / 'co' / 'rm-unit-specs' / 'aaa')
+    assert cleanup.over_cap(str(tmp_path), set(), 40, now) == [aaa]
+    assert cleanup.over_cap(str(tmp_path), set(), 40, now, {aaa}) == []   # listed by an earlier step: neither counted nor listed again
+
+
+@pytest.mark.parametrize('cap', [1e-9, 0])
+def test_the_cap_never_takes_from_a_running_build(kit_env, monkeypatch, capsys, tmp_path, cap):
+    import types
+    bd = cleanup.paths.kit_path('tmp') + '/build'
+    for d in ('a-run', 'b-idle'):
+        os.makedirs(os.path.join(bd, d))
+        p = os.path.join(bd, d, 'kept.bin')
+        with open(p, 'wb') as fh:
+            fh.write(b'x' * 10)
+        os.utime(p, (1_000_000_000,) * 2)
+    os.makedirs(cleanup.gate.gate_ledger(), exist_ok=True)
+    cleanup.jsonio.write_atomic(os.path.join(cleanup.gate.gate_ledger(), 'one.json'), json.dumps({'pid': os.getpid(), 'dir': str(tmp_path / 'a' / 'run')}))
+    num = cleanup.params.num
+    monkeypatch.setattr(cleanup.params, 'num', lambda k, *a: cap if k == 'cleanup.buildCacheMaxMB' else num(k, *a))
+    monkeypatch.setattr(cleanup.tempfile, 'gettempdir', lambda: str(tmp_path / 'ostmp'))
+    monkeypatch.setattr(cleanup, '_live_builds', lambda dirs: {'a-run', 'b-idle'})
+    monkeypatch.setattr(cleanup, 'root_strays', lambda kit, local_only=(): [])
+    monkeypatch.setattr(cleanup.hooks, 'run', lambda *a, **k: [])
+    monkeypatch.setattr(cleanup.util, 'kit_cmd', lambda script, args, timeout=900: types.SimpleNamespace(code=0, out='{}'))
+    monkeypatch.setattr(cleanup.proc, 'run_exe', lambda exe, args=(), timeout=60, **kw: types.SimpleNamespace(code=0, out=''))
+    from bossy.lib import storage
+    monkeypatch.setattr(storage, 'log_caps', lambda actions, dry_run=False, gone=None, size=None: ([], 0))
+    assert cleanup.cleanup(dry_run=True, detail=True) == 0
+    out = capsys.readouterr().out
+    assert ('b-idle' in out) is bool(cap) and 'a-run' not in out
+
+
 def test_qa_cap_takes_oldest_idle_published_media_first(tmp_path):
     for rel, n in (('T1/shots/a.png', 30), ('T1/evidence/shots/b.png', 10), ('T1/report.md', 5), ('T2/notes.txt', 5)):
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
