@@ -662,7 +662,7 @@ def test_a_folder_word_is_read_as_bash_reads_it(tmp_path):
         import tempfile
         with pytest.MonkeyPatch.context() as mp:   # the temp root itself is not searched, a folder in it is
             mp.setattr(tempfile, 'gettempdir', lambda: str(R / 'conf'))
-            assert not at(C, 'cd /tmp; cat .env')
+            assert 'rule private-file' in at(C, 'cd /tmp; cat .env') and not at(C, 'cd /tmp; cat .e*')
             mp.setattr(tempfile, 'gettempdir', lambda: str(R))
             assert 'rule private-file' in at(C, 'cd /tmp/conf; cat .env')
         assert os.path.normcase(gl._bash_place('/tmp/a', root)) == os.path.normcase(os.path.join(tempfile.gettempdir(), 'a'))
@@ -719,3 +719,48 @@ def test_a_folder_word_is_read_as_bash_reads_it(tmp_path):
     for long in ('cd sub; ' * 40 + 'echo ' + 'a ' * 5000 + '; ' + G, 'c"d" x ' + 'a' * 20000 + '/ ; ' + G, 'HOME=x; ' * 500 + 'cat ' + 'y/z ' * 2000):
         at(C, long)
     assert time.monotonic() - start < 15
+
+
+def test_another_rows_place_gets_a_hint_and_the_repo_python_is_named(tmp_path):
+    import json
+    import types
+    from crafty.lib import guard_rules as gr, guard_scripts as gs
+    (tmp_path / 'work/board').mkdir(parents=True)
+    for who, aid, wt in (('a-1', 'h1', []), ('b-2', 'h2', [str(tmp_path / 'wt-b')])):
+        (tmp_path / f'work/board/{who}.json').write_text(json.dumps({'agent': who, 'transcript': f'x/agent-{aid}.jsonl', 'worktrees': wt}), encoding='utf-8')
+    held = lambda p, aid='h1': gr._FileRules.held_by_another(types.SimpleNamespace(in_={'agent_id': aid}, here=str(tmp_path), rt_full=str(tmp_path)), str(tmp_path / p))
+    assert 'b-2' in held('work/agents/b-2/brief.md') and 'b-2' in held('wt-b/x.py')
+    assert not held('work/agents/a-1/x.md') and not held('other/x.py') and not held('wt-b/x.py', 'unknown') and not held('work/agents/b-2/x', '')
+    (tmp_path / '.venv/Lib/site-packages/only_there').mkdir(parents=True)
+    said = gs._repo_python('python -c "import only_there, os"', str(tmp_path))
+    assert "'only_there'" in said and '.venv/' in said
+    assert not gs._repo_python('python -c "import os"', str(tmp_path)) and not gs._repo_python('.venv/Scripts/python.exe -c "import only_there"', str(tmp_path))
+
+
+@pytest.mark.usefixtures('kit_env')
+def test_gws_download_without_output_denied():
+    """gws files export / delete / alt=media without -o writes download.<ext> into the cwd: denied; -o, --help, --dry-run and quoted text pass."""
+    from _kit import paths
+    from crafty.lib import guard as gd
+    kit = paths.KIT_DIR.replace('\\', '/')
+
+    def denied(cmd, cwd='D:/w'):
+        try:
+            gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': cmd}, 'cwd': cwd}).run()
+        except gd._Done as e:
+            return 'gws: add' in str(e.out)
+        return False
+    deny = ['gws drive files export --params x', 'gws drive files get --params \'{"fileId":"1","alt":"media"}\'', 'gws.cmd drive files export --params x']
+    allow = ['gws drive files export -o D:/w/a.txt', 'gws drive files export --help', 'gws drive files delete --params y --dry-run',
+             'gws drive files export --params \'{"q":"a&b"}\' -o out.txt', 'git commit -m "gws drive files export fix"']
+    assert [c for c in deny if not denied(c)] == [] and [c for c in allow if denied(c)] == []
+    assert denied('"$G" drive files export --params x') and denied('G=gws; $G drive files export --params x') and denied('gws drive files export -o a.txt', kit)
+    assert denied(f'cd {kit} && gws drive files export --output=a.txt')
+    assert not denied('"$G" drive files export -o D:/w/a.txt', kit) and not denied('gws drive files export -o a.txt') and not denied(f'cd D:/w && gws drive files export -o a.txt', kit) and not denied('$G drive files list')
+
+
+def test_an_unreadable_message_call_is_refused(monkeypatch, capsys):
+    from bossy.lib import guard_sendmessage as gm
+    monkeypatch.setattr('sys.stdin', io.StringIO('{not json'))
+    gm.guard_sendmessage()
+    assert 'could not read this call' in capsys.readouterr().out

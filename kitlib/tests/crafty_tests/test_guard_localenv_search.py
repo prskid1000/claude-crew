@@ -88,6 +88,13 @@ def test_a_git_grep_leaves_the_private_files_out(tmp_path):   # git grep $rev, i
               *(f'cd {r}; git grep PIN; {x} grep PIN' for x in ('timeout 9 git', 'nohup git', 'command git', 'env git', 'exec git', '/mingw64/bin/git')),   # the same search twice, the second past the shell function
               f'cd {r}; bash -c "git grep PIN"', f'cd {r}; git() {{ command git "$@"; }}; git grep PIN', f'cd {r}; unset -f git; git grep PIN', f'cd {r}; git -c alias.g=grep g PIN', f'cd {r}; git show HEAD:.env', f'cd {r}; git grep PIN; cat .env', f"cd {r}; perl -e 'print `git grep PIN`'", f"cd {r}; perl -e 'print `g\"\"it grep PIN`'", f'cd {r}; perl -e "print \\`g""it grep PIN\\`"; git grep PIN src', f'cd {r}; perl -e "print \\`git grep PIN\\`"', f'cd {r}; perl -e "print \\`git grep P`echo IN`\\`"'):   # hidden-ok: nothing runs
         assert isinstance(run(c), str), c
+    show = 'while read m t h p; do git show $h; done'
+    for c in (f'bash -c "git ls-tree -r HEAD " a " b --name-only" | {show}', f'bash -c "git ls-tree -r HEAD "a b" --name-only" | {show}', f'git ls-tree -r HEAD "x --name-only y" | {show}',
+              f'git ls-tree -r HEAD # --name-only\n git ls-tree -r HEAD | {show}', "for h in $(git ls-tree -r HEAD) --name-only; do git show $h; done",
+              'c=$(git rev-parse HEAD); git show $c', 'c=`git rev-parse HEAD`; git show "${c}" -- .env', 'c="$(git rev-parse HEAD)"; git log -p -1 $c'):
+        assert isinstance(run(f'cd {r}; {c}'), str), c
+    for c in ('git ls-tree -r "HEAD"~0 --name-only | grep a.py; git show --stat HEAD', 'c=$(git rev-parse HEAD); git show $c -- src/a.py'):
+        assert not isinstance(run(f'cd {r}; {c}'), str), c
     # git started by another program, or its command word from elsewhere (N633): refused, or it runs and prints no private line
     for c in ('S=$(git rev-parse HEAD); git show --stat --format= $S; git ls-tree -r --name-only $S | grep a.py', 'git ls-tree HEAD src; c=$(git rev-parse HEAD); git show --stat $c'):   # names or a listing on the screen: no blob is read
         assert not isinstance(run(f'cd {r}; {c}'), str), c
@@ -187,7 +194,7 @@ def test_a_search_leaves_the_private_files_out_and_a_direct_read_stays_refused(t
         assert not run(c, 'kitty'), c
 
 
-def test_token_printers_other_db_clients_and_small_false_refusals():   # N85 N219 N453 N460 N634: each refused form beside the nearest allowed one
+def test_token_printers_other_db_clients_and_small_false_refusals(tmp_path):   # each refused form beside the nearest allowed one
     from crafty.guard_client import private_why
     from crafty.lib import guard_localenv as gl
     sec = lambda c: str(gl.check_secrets({'raw': c, 'cmd': c, 'hook': {'tool_name': 'Bash', 'agent_id': 'a', 'agent_type': 'devy', 'tool_input': {}}}) or '')
@@ -195,6 +202,17 @@ def test_token_printers_other_db_clients_and_small_false_refusals():   # N85 N21
         assert 'login token' in sec(c), c
     for c in ('gh auth status', 'glab auth status', 'gws auth status', 'gh pr list -t x', 'git credential approve'):
         assert 'login token' not in sec(c), c
+    for c in ('printenv', 'env', 'env | sort', 'printenv GITHUB_TOKEN', 'set', 'export -p', 'x=$(env)', 'env > out.txt', 'env | grep -i token', 'env | grep -v KIT', 'env | grep =', 'gci env:',
+              'docker inspect web', 'docker container inspect web', "docker inspect -f '{{json .Config}}' web", "docker inspect --format '{{.}}' web", 'docker compose config', 'docker compose -f a.yml config', 'docker-compose config'):
+        assert 'environment values' in sec(c), c
+    for c in ('printenv PATH', 'printenv PWD', 'env A=1 python x.py', 'env | grep KIT_', 'env | cut -d= -f1', 'set -e', 'set -o pipefail', "docker inspect -f '{{.State.Status}}' web",
+              "docker inspect --format='{{.Config.Image}}' web", 'docker compose config --services', 'docker compose ps', 'docker compose up config', 'git commit -m x', 'echo env'):
+        assert 'environment values' not in sec(c), c
+    assert all(pf.by_name(f) == 'holder' for f in ('/h/.config/gh/hosts.yml', 'C:/u/AppData/Roaming/GitHub CLI/hosts.yml', '/h/.config/glab-cli/config.yml', '/h/.m2/settings.xml', '/h/.m2/settings-security.xml'))
+    assert not any(pf.by_name(f) for f in ('repo/config.yml', 'repo/settings.xml', 'repo/gh/notes.md', '/h/.m2/repository/a/b.pom'))
+    watched = lambda **h: gl.check_secrets({'raw': 'grep -rn x .', 'cmd': 'grep -rn x .', 'hook': {'tool_name': 'Bash', 'agent_id': 'a', 'agent_type': 'devy', 'cwd': str(tmp_path), **h}})
+    (tmp_path / '.env').write_text('x=1\n', encoding='utf-8')
+    assert 'prefix' in watched() and isinstance(watched(monitor=True), str)   # a Monitor drops the rewrite: refused
     cli = lambda c: gl._sql_cli({'raw': c})
     for c in ('mongosh mongodb://u:p@db.example.com/x --eval "1"', 'mongo --host db.example.com', 'redis-cli -h db.example.com FLUSHALL', 'redis-cli -u rediss://db.example.com:6379 ping', 'redis-cli -hdb.example.com ping', 'mongosh db.example.com/x'):
         assert cli(c), c

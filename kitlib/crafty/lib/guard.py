@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-242 helpers · L245-322 shell parse · L325-551 ps parse · L554-1196 guard state · L1199-1222 entry"""
+Sections: L31-242 helpers · L245-322 shell parse · L325-551 ps parse · L554-1222 guard state · L1225-1248 entry"""
 import copy, inspect, json, os, re, sys, time
 import os.path as osp
 
@@ -737,6 +737,33 @@ class _Guard(_FileRules, _CommandRules):
             return cmd
         return f"{'export ' if sh else '$env:'}KIT_TRANSCRIPT='{tx}'; {cmd}"
 
+    def gws_download(self, raw):
+        """The deny text of a gws download that names no file, or a bare name from the kit root; else ''. Split into words, no long regex."""
+        if 'files' not in raw or 'gws' not in raw.lower() and '$' not in raw:
+            return ''
+        from crafty.lib.guard_basetools import split_shell_statements
+        from crafty.lib.guard_localenv import _words
+        here = self.here
+        for x in (x for st in split_shell_statements(raw, 'Bash') for x in st):
+            W = _words(x) if 'files' in x or 'cd ' in x else []
+            while W and (W[0] in ('(', '{', 'then', 'do', 'else', 'if', '!', 'timeout', 'time', '&') or re.match(r'\w+=|\d+[smh]?$', W[0])):
+                W = W[1:]
+            if not W:
+                continue
+            if W[0] == 'cd' and len(W) > 1:
+                here = resolve(W[1], here) or here
+                continue
+            if not re.match(r'(?i)(?:.*[\\/])?gws(?:\.exe|\.cmd)?$|\$\{?\w+\}?$', W[0].lstrip('(')) or 'files' not in W:
+                continue
+            k = W.index('files')
+            if not (W[k + 1:k + 2] in (['export'], ['delete']) or re.search(r'''["']alt["']\s*:\s*["']media''', x)) or {'-h', '--help', '--dry-run'} & set(W):
+                continue
+            out = next((W[i + 1] if w in ('-o', '--output') and i + 1 < len(W) else w.partition('=')[2] for i, w in enumerate(W) if w.split('=')[0] in ('-o', '--output')), '')
+            bare = out and not re.search(r'[\\/$%:~]', out) and any(r and osp.normcase(osp.abspath(here)) == osp.normcase(osp.abspath(r)) for r in (self.kit_root, self.live))
+            if not out or bare:
+                return 'gws: add -o <path from crafty.py dir -Agent <id> -Name <file>> (else download.<ext> lands in the working folder; a bare name in the kit root lands there)'
+        return ''
+
     def send_rewrite(self, notes):
         """Emit Hook rewritten-command response if rewrite changed command text."""
         same = self.rw_cmd is None or self.rw_cmd == self.cmd_in
@@ -1053,9 +1080,8 @@ class _Guard(_FileRules, _CommandRules):
             self.deny("git help <cmd> / git <cmd> --help opens the manual in the owner's browser on Windows: use git <cmd> -h (usage in the terminal)")
         self.check_adb()
         # gws writes download.<ext> into the cwd without -o (a testing doc landed in the kit root twice)
-        gws = [m.group(0) for m in re.finditer(r'''(?m)(?:^|[;&|(]\s*)(?:\S*[\\/])?"?gws(?:\.(?:exe|cmd))?"?\s(?:'[^']*'|"[^"]*"|[^|;&\r\n'"])*''', self.raw, re.I)]   # each gws call, quoted params whole
-        if any(re.search(r'\bfiles\s+(export|delete)\b|["\']alt["\']\s*:\s*["\']media', c, re.I) and not re.search(r'\s(-o|--output)([\s=]|$)|\s(-h|--help|--dry-run)\b', c) for c in gws):
-            self.deny('gws: add -o <path from crafty.py dir -Agent <id> -Name <file>> (else download.<ext> lands in the working folder)')
+        if why := self.gws_download(self.raw):
+            self.deny(why)
         ds = self.find_drive_search(self.raw, self.tn)
         if ds:
             self.deny(f'kit guard: that {ds[0]} searches a whole drive ({ds[1]}): it runs for hours at full CPU and outlives you (an orphaned find / starved every '
@@ -1174,7 +1200,7 @@ class _Guard(_FileRules, _CommandRules):
         self.check_hooks()
         if why := gl._sql_cli(a):
             self.deny(why)
-        if gl._TOKEN_PRINT.search(self.cmd) and (why := gl.check_secrets(dict(a, raw=''))):   # bash -c "gh auth token"
+        if (gl._TOKEN_PRINT.search(self.cmd) or gl._env_print(self.cmd, flat)) and (why := gl.check_secrets(dict(a, raw=''))):   # bash -c "gh auth token"
             self.deny(why)
         kills = '\n'.join(re.findall(r'(?im)^(?:p?kill|killall|taskkill|stop-process)(?:\.exe)?\s[^$%\n]*$', flat))   # arch-ok: matches agents' commands; $P, %1: the typed text shows whose it is
         if kills and gb.base_mode('kill') == 'on' and (why := gb.kill_why(kills, self.tn != 'Bash', self.here)):

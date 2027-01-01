@@ -82,23 +82,6 @@ def test_heavy_kit_pytest_names_the_area(monkeypatch):   # guard log 12-21: 40 k
         assert not deny(c), c
 
 
-@pytest.mark.usefixtures('kit_env')
-def test_gws_download_without_output_denied():
-    """gws files export / delete / alt=media without -o writes download.<ext> into the cwd: denied; -o, --help, --dry-run and quoted text pass."""
-    from crafty.lib import guard as gd
-
-    def denied(cmd):
-        try:
-            gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': cmd}, 'cwd': 'D:/w'}).run()
-        except gd._Done as e:
-            return 'gws: add' in str(e.out)
-        return False
-    deny = ['gws drive files export --params x', 'gws drive files get --params \'{"fileId":"1","alt":"media"}\'', 'gws.cmd drive files export --params x']
-    allow = ['gws drive files export -o D:/w/a.txt', 'gws drive files export --help', 'gws drive files delete --params y --dry-run',
-             'gws drive files export --params \'{"q":"a&b"}\' -o out.txt', 'git commit -m "gws drive files export fix"']
-    assert [c for c in deny if not denied(c)] == [] and [c for c in allow if denied(c)] == []
-
-
 def test_style_never_refuses(tmp_path):   # owner 2026-12-27: grep, find, cat, ls, sed, chain and inline length run; a diff gets its cap or hint
     from crafty.lib import guard_basetools as gs
     hook = {'tool_name': 'Bash', 'cwd': tmp_path.as_posix()}
@@ -120,30 +103,30 @@ def test_a_long_diff_runs_cut(tmp_path, monkeypatch):
     real_int = gs._int
     monkeypatch.setattr(gb, '_int', lambda k: 5400 if k == 'usage.context.bigResultTokens' else real_int(k))   # the cap follows the big-result line: 200 lines
     gd = [run(c) for c in ('cd r && git diff origin/main...HEAD;', "git show a -- '*.ts'; git status", 'git diff a...b # all')] + [run('git diff a...b', 'default')]
-    assert gd[0]['rewrite'] == 'cd r && git diff origin/main...HEAD | head -n 200 | head -c 18900' and gd[0]['why'].count('\n') == 0 and 'kit guard: first 200 lines / 18900 chars shown; the rest: ' in gd[0]['why'] and gd[0]['why'].endswith('(base-tool bigdiff)')   # lines and chars, one line
+    assert gd[0]['rewrite'] == 'cd r && git diff origin/main...HEAD | head -n 200 | head -c 18900; (r=${PIPESTATUS[0]}; [ $r = 141 ] || exit $r)' and gd[0]['why'].count('\n') == 0 and 'kit guard: first 200 lines / 18900 chars shown; the rest: ' in gd[0]['why'] and gd[0]['why'].endswith('(base-tool bigdiff)')   # lines and chars, one line
     assert run("git diff a; git show b -- '*.ts'; git show c")['why'].count('(base-tool bigdiff)') == 1   # one hint a call
     mid = run('git diff a...b; git push; git diff c...d')
     assert '| head -n 200' in mid['rewrite'] and 'chars shown; the rest: ' in mid['why'] and '-Head d' in mid['why']   # a cut is always told
-    assert gd[1]['rewrite'] == "{ git show a -- '*.ts'; git status\n} | head -n 200 | head -c 18900"   # not last: the whole call (revy 12-23)
+    assert gd[1]['rewrite'] == "{ git show a -- '*.ts'; git status\n} | head -n 200 | head -c 18900; (r=${PIPESTATUS[0]}; [ $r = 141 ] || exit $r)"   # not last: the whole call (revy 12-23)
     assert 'more: one diff per call' in run('git -C r diff a...b -- x.py; git -C r diff a...b -- y.ts | cut -c1-400')['why']
     assert 'rewrite' not in run('git -C r diff a...b -- x.py; git -C r push') and 'rewrite' not in run('git diff a...b -- x.py; cd r; git status')   # a changing step, a later cd: never grouped
-    assert run('cd r && git diff a...b -- x.py; git status')['rewrite'] == 'cd r && { git diff a...b -- x.py; git status\n} | head -n 200 | head -c 18900'   # a first cd still moves the shell
-    assert run('git -C r diff a...b -- x.py; git -C r push; git -C r diff b -- y.py')['rewrite'].endswith('y.py | head -n 200 | head -c 18900')   # the last statement still capped
+    assert run('cd r && git diff a...b -- x.py; git status')['rewrite'] == 'cd r && { git diff a...b -- x.py; git status\n} | head -n 200 | head -c 18900; (r=${PIPESTATUS[0]}; [ $r = 141 ] || exit $r)'   # a first cd still moves the shell
+    assert run('git -C r diff a...b -- x.py; git -C r push; git -C r diff b -- y.py')['rewrite'].endswith('y.py | head -n 200 | head -c 18900; (r=${PIPESTATUS[0]}; [ $r = 141 ] || exit $r)')   # the last statement still capped
     assert all('rewrite' not in x and 'note' in x for x in gd[2:])   # a comment, a prompting mode: the hint alone
     nf = run('git -C r diff a...b -- x.py y.ts')   # named files: capped, no up-front hint
-    assert nf['rewrite'] == 'git -C r diff a...b -- x.py y.ts | head -n 200 | head -c 18900' and 'sed -n 201,400p' in nf['why']
+    assert nf['rewrite'] == 'git -C r diff a...b -- x.py y.ts | head -n 200 | head -c 18900; (r=${PIPESTATUS[0]}; [ $r = 141 ] || exit $r)' and 'sed -n 201,400p' in nf['why']
     assert not run('git -C r diff a...b -- x.py', 'default')   # named files outside bypass mode: untouched
     lim = [run('git diff a...b | ' + t) for t in ('head -n 50', 'tail -200', 'sed -n 1,200p', 'grep x', 'head -n 300', 'cat', 'tail -n +2', 'head -n -5')]
     assert [bool(x) for x in lim] == [False] * 4 + [True] * 4, lim   # CTX-2: a limiter counts when it keeps <= the cap's lines
     wp = run('git -C r show a -- x.py | sed -n 15,300p')   # a pipe past the cap: capped (revy 12-22: 5.6-7.1k-token results), a note outside bypass mode
-    assert wp['rewrite'] == 'git -C r show a -- x.py | sed -n 15,300p | head -n 200 | head -c 18900' and 'sed -n 201,400p' in wp['why'] and not run('git diff a...b | git apply')   # a consumer pipe: untouched
+    assert wp['rewrite'] == 'git -C r show a -- x.py | sed -n 15,300p | head -n 200 | head -c 18900; (r=${PIPESTATUS[0]}; [ $r = 141 ] || exit $r)' and 'sed -n 201,400p' in wp['why'] and not run('git diff a...b | git apply')   # a consumer pipe: untouched
     for c in ('{ cd s; git status; }', 'true && ! cd s; git status', 'cd'):   # a later cd in any form moves the shell: never behind a pipe
         assert 'rewrite' not in run(f'cd r && git diff a...b -- x.py; {c}'), c
     assert 'rewrite' not in run('cd "$X" && git diff a...b -- x.py; git status')   # a cd that may fail
     assert 'run it alone' in run('cd r && git diff a...b; git log -n 3 --oneline')['why']   # what the shared cap may drop is told
     assert run('git log nosuchref')['rewrite'].endswith(' | head -c 18900; (r=${PIPESTATUS[0]}; [ $r = 141 ] || exit $r)')   # a bad ref still fails
-    assert run("git show a:x.py | sed -n '1,900p;2000,100p'")['rewrite'].endswith('head -c 18900')   # a reversed range takes nothing off the sum
-    assert run("git show a:x.py | sed -n '1,100p;200,400p'")['rewrite'].endswith("400p' | head -n 200 | head -c 18900") and 'rewrite' not in (run("git show a:x.py | sed -n '1,50p;60,90p'") or {})   # two ranges in one quote: their sum
+    assert run("git show a:x.py | sed -n '1,900p;2000,100p'")['rewrite'].endswith('head -c 18900; (r=${PIPESTATUS[0]}; [ $r = 141 ] || exit $r)')   # a reversed range takes nothing off the sum
+    assert run("git show a:x.py | sed -n '1,100p;200,400p'")['rewrite'].endswith("400p' | head -n 200 | head -c 18900; (r=${PIPESTATUS[0]}; [ $r = 141 ] || exit $r)") and 'rewrite' not in (run("git show a:x.py | sed -n '1,50p;60,90p'") or {})   # two ranges in one quote: their sum
     assert 'more than 200 lines' in run('git -C r diff a...b -- x.py | head -n 300', 'default')['note']
     assert not any(run('git -C r diff a...b -- x.py ' + t) for t in ('| grep x', '| head -n 50', '--stat | cat', '| sed -n 1,200p'))   # harmless pipes: none
     monkeypatch.setattr(gb, 'in_workflow', lambda hook: True)   # a workflow step: its sleeps within its own wait hint's bound
@@ -167,11 +150,12 @@ def test_small_reads_run_as_typed_and_long_ones_cut(tmp_path, monkeypatch):   # 
               'grep -n ^def a.py b.py', 'grep -rn ^def d', "grep -rn --include='*.py' ^def s", 'grep -n ^def *.py | head', 'ls *.py', 'ls -la d | grep x', "grep -h '^d.*' a.py d/x.py", "find d -name '*.py' | head -5",
               'export CLAUDE_AGENT=kitty-1; cat a.py; ls', 'cd d && export CLAUDE_AGENT=x-2 && cat x.py', 'wc -l a.py b.py; cat a.py', "git grep -l 'a b' -- d; cat a.py", 'git grep -n x | head -5; ls', 'git grep -n x && ls', 'git worktree list; git branch --show-current; git merge-base a b; cat a.py'):
         assert run(c) is None and run(c, 'default') is None, c   # as typed, in any mode
-    for c, end in (('cat big.txt', ' | head -n 200 | head -c 20000'), ('grep -n ^def big.txt a.py; ls', ' | head -n 60 | head -c 20000; ls'), ("cd d && find . -name '*.py'", ' | head -n 60 | head -c 20000'),
-                   ('W=d; cat $W/x.py; cat big.txt\nls', 'cat big.txt | head -n 200 | head -c 20000\nls'),
-                   ('F=big.txt; cat $F', 'cat $F | head -n 200 | head -c 20000'), ('F=big.txt; cat ${F}; ls', 'cat ${F} | head -n 200 | head -c 20000; ls'),
-                   ('sed -n 1,3000p a.py big.txt', ' | head -n 200 | head -c 20000')):
-        assert run(c)['rewrite'].endswith(end) and 'capped' in run(c)['why'] and run(c, 'default') is None, c   # a prompting mode: as typed
+    n200, n60, x = gb._told_cut(200), gb._told_cut(60), '; (exit ${PIPESTATUS[@]: -2:1})'   # a cut names itself only when it hid lines; the last step keeps its exit code
+    for c, end in (('cat big.txt', f' | {n200}{x}'), ('grep -n ^def big.txt a.py; ls', f' | {n60}; ls'), ("cd d && find . -name '*.py'", f' | {n60}{x}'),
+                   ('W=d; cat $W/x.py; cat big.txt\nls', f'cat big.txt | {n200}\nls'),
+                   ('F=big.txt; cat $F', f'cat $F | {n200}{x}'), ('F=big.txt; cat ${F}; ls', f'cat ${{F}} | {n200}; ls'),
+                   ('sed -n 1,3000p a.py big.txt', f' | {n200}{x}')):
+        assert run(c)['rewrite'].endswith(end) and not run(c)['why'] and run(c, 'default') is None, c   # a prompting mode: as typed
     gg = "git grep -n 'a b' -- d | cut -c1-90"   # uncapped: 18 of 187 printed 100-700 lines (2026-12-23); its cut says what it hid, so no note
     cut = run(gg + '; cat a.py')
     assert cut['rewrite'].startswith(gg + ' | awk ') and cut['rewrite'].endswith("'; cat a.py") and run(gg)['rewrite'].endswith("'; (exit ${PIPESTATUS[@]: -2:1})") and not cut['why'] and run(gg + '; cat a.py', 'default') is None
@@ -200,7 +184,7 @@ def test_small_reads_run_as_typed_and_long_ones_cut(tmp_path, monkeypatch):   # 
     assert notice('git grep -n x', '')[0] == '' and '()' not in notice('git grep -n x', '')[1]
     assert notice('cat big.txt', 'capped')[0] == 'kit guard: capped; ran as: ... | head'
     assert notice('cat big.txt', 'kit guard: first 9 lines shown', ' | head -n 9 | head -c 90')[0] == 'kit guard: first 9 lines shown'   # a cut names itself
-    assert run('cd d && git diff a...b -- x.py; cat x.py')['rewrite'] == 'cd d && { git diff a...b -- x.py; cat x.py\n} | head -n 200 | head -c 20000'   # a plain read after the diff: one cap
+    assert run('cd d && git diff a...b -- x.py; cat x.py')['rewrite'] == 'cd d && { git diff a...b -- x.py; cat x.py\n} | head -n 200 | head -c 20000; (r=${PIPESTATUS[0]}; [ $r = 141 ] || exit $r)'   # a plain read after the diff: one cap
     assert 'rewrite' not in run(f'cd d && git diff a...b -- x.py; python -X utf8 {kit}/kitlib/bossy/kitbag.py cost')   # a script is never cut mid-way
     held = ['grep -rn --include=*.{py,json} KEY s', 'grep -eKEY e/.env a.py', 'grep -neKEY e/.env a.py', 'cat a.py e/.en[[:alpha:]]', 'cat a.py e/.en[^x]',
             '(cd s; cat *)', '(cd e; head -5 ok.txt .e*)', '(ls; cd d); cat a.py', 'false && cd d; cat .e* a.py', 'cat a.py - < e/.env',

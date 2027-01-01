@@ -4,9 +4,9 @@ known (python -c through a .bat shim, Git Bash /x arguments, bare java tools, a 
 command; else run with a note (a folder or script that is not there, halved backslashes, a write that empties its file first, /tmp in python code).
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L23-364 commands · L366-459 agent id · L462-487 typed steps · L490-501 moved"""
+Sections: L23-383 commands · L385-478 agent id · L481-506 typed steps · L509-520 moved"""
 import glob
-import importlib
+import importlib.util
 import json
 import os
 import re
@@ -346,6 +346,8 @@ def check_script_faults(a, verb=None):
             if cc:
                 notes.append(f"kit guard: {m.group('p')}: {cc[0]} are ONE variable (PowerShell names are case-insensitive: the second overwrites the first): "   # ref-ok: an agent's own PowerShell script
                              'rename one to a full word (script-fault ps-case-clash).')
+    if note := _repo_python(raw, cwd0):
+        notes.append(note)
     if ps_py_rw is not None:
         return {'rewrite': ps_py_rw, 'why': f'python here is a .bat shim that breaks python -c code: "{py_r}" runs it (script-fault py-shim-quote)' +
                 ''.join(f'; {n}' for n in notes)}
@@ -362,6 +364,23 @@ def check_script_faults(a, verb=None):
 
 
 adapters.register('guard', 'script-faults', {'check': check_script_faults})
+
+
+def _repo_python(raw, cwd):
+    """A note when inline python run with the PC's own interpreter imports a module only the repo's venv holds, else ''."""
+    m = re.search(r'(?:^|[;&|\n])[ \t]*python3?(?:\.exe)?[ \t]+(?:-X[ \t]+utf8[ \t]+)?(?:-c\s|-?[ \t]*<<)', raw)
+    if not m:
+        return ''
+    cds = re.findall(r'(?:^|[;&|\n])[ \t]*cd[ \t]+["\']?([^\s;&|"\']+)', raw[:m.start() + 1])
+    folder = drive_path(cds[-1]) if cds else cwd
+    folder = folder if is_rooted(folder) else os.path.join(cwd, folder)
+    for venv in ('.venv', 'venv'):
+        for site in glob.glob(os.path.join(glob.escape(folder), venv, 'Lib', 'site-packages')) + glob.glob(os.path.join(glob.escape(folder), venv, 'lib', 'python*', 'site-packages')):
+            for n in re.findall(r'(?m)(?:^|[;"\'])[ \t]*(?:import|from)[ \t]+([A-Za-z_]\w*)', raw[m.start():]):
+                if (os.path.isdir(os.path.join(site, n)) or os.path.isfile(os.path.join(site, n + '.py'))) and importlib.util.find_spec(n) is None:
+                    exe = os.path.join(folder, venv, 'Scripts/python.exe' if os.name == 'nt' else 'bin/python').replace('\\', '/')
+                    return f"kit guard: '{n}' is not in this PC's Python; the repo's own has it: {exe} (script-fault repo-python)."
+    return ''
 
 # ---- agent id: a crew agent never acts as another board agent (2026-12-08: a finishing devy wrote a stopped agent's check rows as it)
 _AGENT_SET = re.compile(r'(?:^|[\s;&|(])(?:export\s+)?(?:CLAUDE_AGENT|KIT_AGENT)=([\'"]?)([^\s\'";&|)]+)\1')
