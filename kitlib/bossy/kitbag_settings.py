@@ -817,7 +817,7 @@ def value_problem(key, value, top=None, entry=None):
         return f'{key}: {value!r} is not one of {"|".join(_WORDS[key])}'
     if num and key.endswith('Pct') and top is None and value > 100:
         return f'{key}: {value} is a percentage, at most 100'
-    if value is not None and not num and (entry or {}).get('base') == 'number' and 'also' not in entry and value != entry['default'] and not entry['modes']:
+    if value is not None and not num and (entry or {}).get('base') == 'number' and 'also' not in entry and (isinstance(value, bool) or value != entry['default']) and not entry['modes']:
         return f'{key}: {json.dumps(value)[:60]} is not a number'
     if value is not None and 'also' in (entry or {}) and _base(value) not in (entry['base'], *entry['also']):
         return f'{key}: {json.dumps(value)[:60]} is a {_base(value)}, the key takes a {" or ".join([entry["base"], *entry["also"]])}'

@@ -169,6 +169,21 @@ def test_only_a_stuck_step_rings(kit_env):   # owner 2027-01-01: over the target
     assert tk.ring_key(calm[0]) == tk.ring_key(flags(c('T4', 'code', 3))[0])   # one line, whoever is in it
 
 
+def test_an_mr_known_only_from_the_track_counts(kit_env):
+    from _kit import paths
+    from bossy.lib import task_clock as tc, util
+    n = util.now()
+    at = lambda m: (n - datetime.timedelta(minutes=m)).isoformat()
+
+    def levels(mins, now, track):
+        set_json(paths.task_file('T30'), {'task': 'T30', 'schemaVersion': 1, 'track': track})
+        rows = [{'at': at(m), 'task': 'T30', 'phase': p, 'event': e, 'agent': 'a30', 'rc': 0} for m, p, e in ((mins, 'code', 'start'), (now + 1, 'code', 'end'), (now, 'local', 'start'))]
+        brd = [{'agent': 'a30', 'items': 'T30', 'status': 'working', 'joined': at(mins), 'beat': at(1)}]
+        return [f['level'] for f in tc.supervise_flags_task_clock(clock=tc.task_clock(n, rows=rows, board=brd), limits={'local': 20}, at=n)]
+    has = {'mrs': ['r!1']}
+    assert (levels(240, 3, {}), levels(240, 3, has), levels(25, 22, {}), levels(25, 22, has)) == (['ACT'], ['WATCH'], ['ACT'], [])
+
+
 # ---- owner 2026-12-08: an agent waiting on a gated check is told to do its independent steps meanwhile
 def test_gate_wait_go_on(kit_env):
     from bossy.lib.task_clock import clock_move

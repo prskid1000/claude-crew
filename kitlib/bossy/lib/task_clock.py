@@ -220,7 +220,7 @@ def supervise_flags_task_clock(auto_fix=False, pending=None, at=None, clock=None
             continue   # merge: merged, its tracker task not registered yet
         tid = f"task_{c['task']}" if re.fullmatch(r'\d+', str(c['task'])) else c['task']
         over = (f"not merged at {int(c['min'])} min (budget {_n(cap_t)})" if cap_t > 0 and c['min'] >= cap_t else
-                f"no MR at {int(c['min'])} min (budget {_n(cap_m)})" if cap_m > 0 and c['min'] >= cap_m and not c['mrAt'] else '')
+                f"no MR at {int(c['min'])} min (budget {_n(cap_m)})" if cap_m > 0 and c['min'] >= cap_m and not (c['mrAt'] or c.get('mrs')) else '')
         mv = clock_move(c, pending)
         ph = f"{c['now']} {int(c['nowMin'])} min, waits on {mv['wait']}"
         gate = {'agent': c['agent'], 'run': c['run']} if c['agent'] else {'task': c['task']}
