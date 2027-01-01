@@ -1059,7 +1059,7 @@ def run_train(train):
         r = train_push(wt, ok, sorted({b for e in kept for b in brings[e['branch']]}))
         if halted := [(e, s) for e in kept if (s := stops.stop_for(branch=brings[e['branch']]))] if r.code else []:   # they leave, the rest is built again
             for e, s in halted:
-                also = ', '.join(b for b in brings[e['branch']] if b != e['branch'])
+                also = ', '.join(b for b in brings[e['branch']] if b not in (e['branch'], TRAIN_BRANCH))
                 bounce(e, f"stopped by the owner: {stops.names(s)}{also and f' (it shares commits with {also})'}; after bossy.py start: land board again", stop=s.get('id') or 'stop')
             continue
         if r.code and transient(r):   # the network stayed down: the train waits, nobody bounced

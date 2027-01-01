@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25-142 crash · L145-255 plain · L258-343 warm · L346-484 context · L487-586 waits
+Sections: L27-144 crash · L147-274 plain · L277-371 warm · L374-512 context · L515-614 waits
 """
 import json, os, re, sys, time, zlib
 import os.path as osp
@@ -20,6 +20,8 @@ INPUT = ''
 ENV = {k: v for k, v in os.environ.items() if re.match(r'(?i)^(CLAUDE|KIT)_|^(TEMP|TMP|ANTHROPIC_BASE_URL)$', k)}   # ANTHROPIC_BASE_URL: a local model proxy's tool names
 _dying = False
 HOOK = None
+COLD = []   # the cold guard of this call
+WAIT_S = 10   # the warm guard alone this long, then the cold one beside it
 
 
 # ---- crash: block (exit 2, the reason to the agent) or, under KIT_GUARD_BYPASS=1, allow; both logged for supervise
@@ -197,6 +199,7 @@ def _run_capped(cmd, data, timeout):
     import subprocess
     import threading
     p, over = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE), []
+    COLD.append(p)
 
     def cap():
         try:
@@ -219,9 +222,22 @@ def _run_capped(cmd, data, timeout):
     return subprocess.CompletedProcess(cmd, 1 if over else p.returncode, out, over[0].encode() if over else err)
 
 
-def plain(start):
-    """Execute the cold-start `crafty.py guard` fallback path (optionally starting the warm server first)."""
+def _late(t, res, first):
+    """Beside the cold guard: the warm guard's answer, when it comes first and is a whole one, ends this call."""
+    t.join()
+    r = warm_answer(res)
+    if r and first.acquire(blocking=False):   # never released: the other side stands still until the process ends
+        for p in COLD:
+            p.kill()
+        _exit(*r)
+
+
+def plain(start, late=None):
+    """Execute the cold-start `crafty.py guard` fallback path (optionally starting the warm server first). late: (thread, res) of a
+    warm call still under way: the first whole answer of the two counts."""
     import subprocess
+    import threading
+    first = threading.Lock()
     kit_proc()   # no window for the cold guard
     if start and (noload() or left() < 1500):
         start = False   # a crafty that did not load: no server per call until it changes (K67r)
@@ -235,12 +251,15 @@ def plain(start):
         crashed('timeout', f'no time left for a cold guard ({int(left())} ms)', 'timeout')
     p0 = time.time()
     slow, r, err = False, None, None
+    if late:
+        threading.Thread(target=_late, args=(*late, first), daemon=True).start()
     try:
         r = _run_capped(_guard_cmd(False), INPUT.encode('utf-8'), ms / 1000)
     except subprocess.TimeoutExpired:
         slow = True
     except OSError as e:
         err = e
+    first.acquire()
     pv = (time.time() - p0) * 1000
     censored = slow and pv >= 0.9 * param('guard.plainMs')   # as Add-KitParamElapsed: a short cutoff and a fast crash say nothing
     if censored or (r is not None and r.returncode in (0, 2)):
@@ -312,6 +331,17 @@ def _talk(res):
         res['err'] = 'ERROR'
 
 
+def warm_answer(res):
+    """(exit code, stdout) of the server's reply; None: no reply, a reload, a crash or an odd one."""
+    try:
+        r = json.loads(res['line'])
+    except (KeyError, ValueError):
+        return None
+    if not isinstance(r, dict) or r.get('reload') or r.get('code') not in (0, 2) or (r['code'] == 0 and not answer(r.get('out'))):
+        return None
+    return r['code'], (r['out'] + '\n') if r.get('out') else ''
+
+
 def ask(tries):
     """Query the warm guard pipe with bounded wait/retries, falling back to plain() when unavailable or busy."""
     import threading
@@ -322,10 +352,10 @@ def ask(tries):
     if t.is_alive():   # a slow or queued server: the plain way only while a cold guard (guard.plainMs, learned) still fits before the hook timeout
         pm = param('guard.plainMs')
         fits = left() - pm > 1000
-        t.join(max(1, left() - pm if fits else left()) / 1000)   # wall clock: a queued connect never runs past the hook timeout
+        t.join(max(1, min(left() - pm, WAIT_S * 1000) if fits else left()) / 1000)   # wall clock: a queued connect never runs past the hook timeout
     if t.is_alive():
         if fits:
-            plain(False)
+            plain(False, (t, res))
         crashed('timeout', f'no answer from the warm guard in {int((time.time() - T0) * 1000)} ms', 'timeout', 'warm')
     if 'err' in res:
         if tries > 0:
@@ -338,9 +368,7 @@ def ask(tries):
         plain(False)
     if not isinstance(r, dict) or r.get('reload') or not isinstance(r.get('code'), int):
         plain(True)
-    if r['code'] not in (0, 2) or (r['code'] == 0 and not answer(r.get('out'))):
-        plain(False)   # the plain path decides what a crash is
-    _exit(r['code'], (r['out'] + '\n') if r.get('out') else '')
+    _exit(*(warm_answer(res) or plain(False)))   # the plain path decides what a crash is
 
 
 # ---- context: Read and Grep calls answered in guard_context.py; the deny, its counter and the Read answer here (owner 2026-11-22: big whole-file Reads

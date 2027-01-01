@@ -167,6 +167,16 @@ def test_health_compact_rules_never_wait_for_a_slow_part(kit_env, monkeypatch, c
         ctx = run()
         assert ctx.startswith('## rules') and len(ctx) <= notes.HOOK_CAP and 'LEFT OUT at the 10000-character hook cap' in ctx
         assert limits == [1006.0] * 3   # 6 s from health's start
+        waits = []
+
+        class Clocked(threading.Thread):
+            def join(self, timeout=None):
+                waits.append(timeout)
+        monkeypatch.setattr(kit_admin, 'threading', types.SimpleNamespace(Thread=Clocked))
+        for now in (1002.0, 1099.0):   # what is left of the limit, never less than none
+            monkeypatch.setattr(kit_admin, 'time', types.SimpleNamespace(monotonic=lambda: now))
+            within([], 1006.0)
+        assert waits == [4.0, 0.0]
     finally:
         gate.set()
 

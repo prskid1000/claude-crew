@@ -10,13 +10,14 @@ address(name): the client's address for a pipe name (import this module, or the 
 Exit codes: 0 ended (idle, kit changed, failed request, stop) · 1 the pipe is taken (another server runs), the guard did not load, or a
 limit was passed.
 
-Sections: L25-30 address · L33-53 _changed · L56-63 _guard · L66-68 noload_ms · L71-76 _noload_mark · L79-101 _call ·
-  L104-111 used_mb · L114-189 main"""
-import contextlib, faulthandler, io, json, os, sys, threading, time
+Sections: L26-31 address · L34-54 _changed · L57-64 _guard · L67-69 noload_ms · L72-77 _noload_mark · L80-102 _call ·
+  L105-112 used_mb · L115-122 _slow_rule · L125-206 main"""
+import contextlib, faulthandler, io, json, os, re, sys, threading, time
 import os.path as osp
 
 SKILLS = osp.dirname(osp.dirname(osp.abspath(__file__)))
 LIMIT_S = 30   # one call: settings.json's hook timeout, no caller waits longer
+FIRST_BYTE_S = 2   # a caller that connected and sends nothing: dropped, its plain path answers
 LIMIT_MB = 500   # a guard process, warm or cold: about 40 in use; a poll (a burst can pass it; a call that holds the GIL here: LIMIT_S; no psutil: no limit)
 if __name__ == '__main__':   # an importer's sys.path stays whole (a test's kitlib/crafty entry)
     sys.path[0] = SKILLS   # replace the script dir: skills/crafty first would load crafty.py as package `crafty`
@@ -111,6 +112,16 @@ def used_mb(pid=None):
         return 0
 
 
+def _slow_rule(path):
+    """Log what the last server hung on (its stack at LIMIT_S): the kit's own frames, innermost first."""
+    with contextlib.suppress(OSError):
+        with open(path, encoding='utf-8', errors='replace') as f:
+            at = [(osp.basename(p), n, fn) for p, n, fn in re.findall(r'File "([^"]+)", line (\d+) in (\S+)', f.read()) if osp.normcase(p).startswith(osp.normcase(SKILLS))]
+        if at:
+            import guard_client
+            guard_client.log_line({'event': 'slow-rule', 'why': ' < '.join(f'{p}:{n} {fn}' for p, n, fn in at[:4])})
+
+
 def main(argv):
     from multiprocessing.connection import Listener
     name = argv[argv.index('-Pipe') + 1] if '-Pipe' in argv and argv.index('-Pipe') + 1 < len(argv) else ''
@@ -157,7 +168,11 @@ def main(argv):
                 os._exit(1)
         os._exit(0)
     threading.Thread(target=watchdog, daemon=True).start()
-    quiet = open(os.devnull, 'w')   # noqa: SIM115 - as long as the process
+    _slow_rule(slow := osp.join(kit_path('cache'), f'{name}.slow'))
+    try:
+        quiet = open(slow, 'w')   # noqa: SIM115 - as long as the process
+    except OSError:
+        quiet = open(os.devnull, 'w')   # noqa: SIM115
     while True:
         try:
             conn = srv.accept()
@@ -165,6 +180,8 @@ def main(argv):
             continue
         last[0] = time.monotonic()
         try:
+            if not conn.poll(FIRST_BYTE_S):
+                continue
             raw = conn.recv_bytes().decode('utf-8')
             stale = _changed(seen) or raw.strip() == '{"stop":true}'   # stop: tests, kitty
             if stale or not raw.strip():

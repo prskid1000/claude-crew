@@ -323,7 +323,7 @@ def test_tracker_pure_and_local_flow(tr, monkeypatch, tmp_path):
         mp.setattr(T, 'setting', lambda k, d=None: d)
         mp.setattr(T, 'tracker_repo', lambda: 'o/r')
         assert T.add_ask_bug('', 'watch-y', 'Watch y', '', [d1], top=True)['id'] == 'new-in-o/r'
-        assert reads == ['LB', 'o/r'] and gets == ['o2', 'o2']
+        assert reads == ['LB', 'o/r'] and gets == ['o2', 'new-in-LB', 'o2']   # the key's recorded [Bug] first
     T.add_comment(i, 'a note')
     assert any('a note' in c['text'] for c in T.get_comments(i))
     T.set_description(i, 'new text')

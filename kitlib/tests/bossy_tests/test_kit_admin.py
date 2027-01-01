@@ -1,4 +1,4 @@
-"""kit admin (bossy/lib/kit_admin.py, land_train.py): the land train (order, bisect, area reuse, push retries, bounces, a hung chunk, phase age, hold cap), the weekly full run, the pre-push scan past a stale remote ref, fit_status. Usage: python -X utf8 kitlib/tests/kit_tests.py --area kit-admin. Exit codes: pytest's (0 pass, 1 a test failed)."""
+"""kit admin (bossy/lib/kit_admin.py, land_train.py): the land train (order, bisect, reuse, retries, bounces, hung chunk, phase age, hold cap), the weekly full run, the pre-push scan past a stale ref, fit_status. Usage: python -X utf8 kitlib/tests/kit_tests.py --area kit-admin. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json, os, subprocess, sys
 import os.path as osp
 
@@ -513,7 +513,7 @@ def test_run_train_retries_bisects_bounces_then_pushes(kit_env, tmp_path, monkey
 
 @pytest.fixture
 def train_desk(kit_env, monkeypatch, origin_clone):
-    """Four boarded kit branches in a real clone: a; b built on a; c; d, whose -After names a. No area is red; sent = the messages."""
+    """Four boarded kit branches in a real clone: a; b built on a; c; d, whose -After names a. No red area; sent = messages."""
     from types import SimpleNamespace as NS
     from bossy.lib import land_train as lt, outcomes
     g = lambda *a: git(w, *a).stdout.strip()
@@ -538,7 +538,7 @@ def train_desk(kit_env, monkeypatch, origin_clone):
 
 
 def test_a_stopped_branch_does_not_land_inside_the_one_built_on_it(train_desk, monkeypatch):
-    """N38: the train took the stopped branch out, and its commits came back in the branch stacked on it."""
+    """N38: a stopped branch's commits came back in the branch stacked on it."""
     from _kit import stops
     from bossy.lib import land_jobs
     d, lt, root = train_desk, train_desk.lt, str(train_desk.w)
@@ -546,12 +546,14 @@ def test_a_stopped_branch_does_not_land_inside_the_one_built_on_it(train_desk, m
     job = lambda e: dict(run='r', agent=e['agent'], tasks=[], branch=e['branch'], sha=e['head'], after=e['after'], dir=root, at='2026-01-01T00:00:00Z')
     monkeypatch.setattr(land_jobs, 'crash_hold', lambda j, once=None: '')
     stops.add_stop('run', 'a', branches=['kit/a'])
-    assert [bool(land_jobs._held(job(e))) for e in d.ents] == [True, True, False, True]   # nor does its job board it again
+    assert [bool(land_jobs._held(job(e))) for e in d.ents] == [True, True, False, True]   # nor by its job
+    d.g('branch', '-f', 'kit/train', d.ents[1]['head'])
     assert d.run(0, 1, 2, 3) is True
     assert sorted(d.sent) == ['BOUNCED kit/a', 'BOUNCED kit/b', 'BOUNCED kit/d', 'LANDED kit/c'] and d.files() == ['c.txt', 'f.txt']
+    assert ', kit/train)' not in str(lt.train_state())
     real = lt._git
     monkeypatch.setattr(lt, '_git', lambda *a, **k: (-1, []) if a[0] == 'for-each-ref' else real(*a, **k))
-    assert land_jobs._held(job(d.ents[1]))   # not known what it brings: it waits, never "no stop"
+    assert land_jobs._held(job(d.ents[1]))   # not known: it waits
 
 
 @pytest.mark.parametrize('how', ['rebased', 'moved on', 'amended', 'only pushed', 'from origin', 'reset', 'taken over', 'odd subject', 'fresh', 'picked'])
