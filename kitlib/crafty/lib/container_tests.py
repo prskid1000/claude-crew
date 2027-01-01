@@ -3,7 +3,7 @@ Shared with envy lane builds (envy.lib.shared_builds: pom_info, reactor_*, java_
 Check-step functions take `ck`: the check context dict {dir, tests, all_tests, show, force, repo() -> {top, conf}, changed() -> [paths],
 state: {main_skip, java_inc}}.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); exit_container_local raises SystemExit(0) (NOT RUN; 5 where no pipeline runs them).
-Sections: L18-222 poms · L225-283 reactor · L286-386 engine · L389-765 java incremental
+Sections: L18-236 poms · L239-297 reactor · L300-400 engine · L403-779 java incremental
 """
 import contextlib, datetime as dt, fnmatch, hashlib, importlib, json, os, re, time
 import os.path as osp
@@ -69,11 +69,25 @@ def classes_not_run(d, since, names):
     while todo:   # flow: a reactor's module tree
         x = todo.pop()
         for p in (osp.join(x, 'target', r) for r in ('surefire-reports', 'failsafe-reports')):
-            if osp.isdir(p):
-                ran |= {e.name[5:-4].split('$')[0] for e in os.scandir(p) if e.name.startswith('TEST-') and e.name.endswith('.xml') and e.stat().st_mtime >= since}
+            for e in os.scandir(p) if osp.isdir(p) else []:
+                if e.name.startswith('TEST-') and e.name.endswith('.xml') and e.stat().st_mtime >= since:
+                    ran.add(e.name[5:-4].split('$')[0])
+                    ran |= {c.split('$')[0] for c in re.findall(r'classname="([^"]+)"', _read(e.path) or '')}   # a suite's one report
         todo += [osp.join(x, m) for m in (pom_info(osp.join(x, 'pom.xml')) or {}).get('mods', [])]
     plain = [n.split('#')[0] for n in names if re.fullmatch(r'[A-Za-z_][\w.]*(#.*)?', n) and not n.endswith('.java')]
     return [n for n in plain if not any(r == n or r.endswith('.' + n) for r in ran)]
+
+
+def skipped_by_design(d, name, cmd):
+    """An abstract base class, or one whose tag the command leaves out, has no report of its own."""
+    leaf = name.rsplit('.', 1)[-1]
+    groups = [g for m in re.findall(r'-DexcludedGroups=([^\s"]+)', cmd) for g in m.split(',')]
+    for f in proc.git(d, 'ls-files', '-co', '--exclude-standard', '--', f'*{leaf}.java', f'*{leaf}.kt').out.splitlines():
+        if osp.splitext(osp.basename(f))[0] == leaf:
+            text = _read(osp.join(d, f)) or ''
+            if re.search(rf'\babstract\s+(?:\w+\s+)*class\s+{leaf}\b', text) or any(f'Tag("{g}")' in text for g in groups):
+                return True
+    return False
 
 
 def _read(f):

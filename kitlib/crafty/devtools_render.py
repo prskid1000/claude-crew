@@ -330,7 +330,7 @@ def render_commit(s):
 def check_ok(result):
     """A checksRun result that passed: PASS, PASSED, OK, 0, empty, or a runner count '52 passed' with no failures ('52 passed, 1 failed' is not)."""
     r = str(result or '').strip()
-    return r.upper() in ('PASS', 'PASSED', 'OK', '0') or bool(re.search(r'(?i)\b[1-9]\d*\s+passed\b', r) and not re.search(r'(?i)\b[1-9]\d*\s+(fail(ed|ures?)?|errors?)\b', r))
+    return r.upper() in ('PASS', 'PASSED', 'OK', '0') or bool(re.match(r'(?i)^(?:\d+\s+(?:failed|failures?|errors?|skipped),\s*)*[1-9]\d*\s+passed\b', r) and not re.search(r'(?i)\b[1-9]\d*\s+(fail(ed|ures?)?|errors?)\b', r))
 
 
 def mr_body_data(s):
@@ -1107,7 +1107,7 @@ RENDERERS = {'mr-title': render_title, 'mr-body': render_mr_body, 'commit': rend
 def _damaged_path(v, at=''):
     """The first field holding a drive path whose \\n, \\t ... were read as control characters ('' = none)."""
     if isinstance(v, str):
-        return at if re.search(r'(?<!\w)[A-Za-z]:[\b\f\n\r\t][\w.-]+(?:[\\/\b\f\n\r\t]|$)', v) else ''
+        return at if re.search(r'(?<!\w)[A-Za-z]:(?:[\b\f\r\t][\w.-]+(?:[\\/\b\f\n\r\t]|$)|\n[\w.-]+[\\/\b\f\t])', v) else ''
     kids = v.items() if isinstance(v, dict) else enumerate(v) if isinstance(v, list) else ()
     return next((b for k, x in kids if (b := _damaged_path(x, f'{at}.{k}' if at else str(k)))), '')
 
