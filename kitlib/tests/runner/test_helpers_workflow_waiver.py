@@ -2,16 +2,9 @@
 Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py --area helpers-workflow-waiver. Exit codes: pytest's."""
 import json
 
-import helpers
 import pytest
 from helpers import node_js
 from runner.test_helpers_workflow import RED, RUNS, RUN_DIR, STEP, buildy, built, check, checks, ci, labels_of, merged, need, run_workflow, step   # test_helpers_workflow.py: a change there runs this area too
-
-
-@pytest.fixture(autouse=True)
-def _no_back_off(monkeypatch):
-    """A relaunch waits 20 s for a real server: a stub needs none."""
-    monkeypatch.setattr(helpers, 'WORKFLOW_JS', 'globalThis.setTimeout = (ok) => setImmediate(ok)\n' + helpers.WORKFLOW_JS)
 
 
 # ---- workflows/buildy.js: noneIds / holdsMerge / ruleWaiver / mergeHeld run on stubs (the lines between two markers of the bundle)
@@ -158,8 +151,8 @@ const run = async (answers, boom) => { const outcome = {}, A0 = { agents: [{ id:
   const out = [{ id: 'a', report: { mrs: [{ url: 'm1', merged: true }, { url: 'm2' }], done: ['I1', 'I2'], worktrees: ['w'] } }, { id: 'b', budgetStopped: true, report: { mrs: [] } }]
   const PARKED = [{ agent: 'a', kind: 'decision', item: 'I2', id: 'd1' }, { agent: 'b', kind: 'ENV-FIX', item: 'I3', id: 'e1' }]
   const runStep = async (c) => { if (boom) throw new Error('cap'); const id = /-Id (\S+)/.exec(c)[1]; return answers[id] || { ok: false, output: 'PENDING ' + id } }
-  const f = new AsyncFunction('A0', 'out', 'PARKED', 'runStep', 'ORCH', 'ls', 'cnt', 'uniq', 'RES', 'BATCH', 'log', 'nextCall', 'outcome', 'ltOf', 'KNOWN', 'itemsOf', 'byId', 'debateOn', `${seg('const orig =', 'const held =')}\nreturn outcome`)
-  return (await f(A0, out, PARKED, runStep, 'b.py', ls, cnt, uniq, {}, 0, () => {}, (agents, extra) => ({ agents: agents.map((g) => g.id), ...extra }), outcome, () => ({}), {}, () => [], (x) => x, () => false)).next }
+  const f = new AsyncFunction('A0', 'out', 'PARKED', 'runStep', 'ORCH', 'ls', 'cnt', 'uniq', 'RES', 'BATCH', 'log', 'nextCall', 'outcome', 'ltOf', 'KNOWN', 'itemsOf', 'byId', 'debateOn', 'MODE', `${seg('const ENV_DONE =', '\n')}\n${seg('const orig =', 'const held =')}\nreturn outcome`)
+  return (await f(A0, out, PARKED, runStep, 'b.py', ls, cnt, uniq, {}, 0, () => {}, (agents, extra) => ({ agents: agents.map((g) => g.id), ...extra }), outcome, () => ({}), {}, () => [], (x) => x, () => false, 'feature')).next }
 const AsyncFunction = (async () => {}).constructor
 ;(async () => console.log(JSON.stringify([await run({ d1: { ok: true, output: 'ANSWERED d1: B' } }), await run({}), await run({ d1: { ok: true, output: 'ANSWERED d1: B' } }, true), await run({ e1: { ok: true, output: 'ANSWERED e1: cannot' } })])))()
 '''
@@ -635,7 +628,7 @@ def test_buildy_an_owners_deferral_keeps_his_words():
 
 def test_buildy_more_words_that_name_no_decision():
     wait = built(1, deferred=[{'id': 'T-8', 'reason': 'after the summer'}])
-    for d, bad in (('without decision', True), ('undecided', True), ('TBD', True), ('nothing allows it', True), ('Decision: none', True), ('I cannot find a decision', True), ('pending', True), ('unclear', True), ('cannot find one', True), ('cannot find anything', True), ('cannot find an owner word', True), ('cannot find a decision (dec-7)', True), ('cannot find a matching decision', True), ('cannot find it in the decisions', True), ('could not find a recorded decision', True), ('could not find any such decision', True), ('Decision: pending (dec-7)', True), ('Decision: none, asked in dec-12', True), ('dec-7: users cannot find the old one, it moved', False), ('owner: users cannot find the old button, so it moved', False), ('Decision none found', True), ('could not find any owner decision', True), ("can't find the decision", True), ('Decision dec-7', False), ('Decision not to validate here, dec-7', False), ('Decision: no retry (dec-7)', False), ('dec-7: users cannot find the old button, it moved', False), ('Not in these MRs, open: T-8.', False)):
+    for d, bad in (('without decision', True), ('undecided', True), ('TBD', True), ('nothing allows it', True), ('Decision: none', True), ('I cannot find a decision', True), ('pending', True), ('unclear', True), ('cannot find one', True), ('cannot find anything', True), ('cannot find an owner word', True), ('Decision: pending orders stay editable (dec-7)', False), ('Decision: unknown users are refused, dec-7', False), ('Decision: null is allowed (dec-7)', False), ('Decision: none of the old fields stay (dec-7)', False), ('cannot find a decision (dec-7)', True), ('cannot find a matching decision', True), ('cannot find it in the decisions', True), ('could not find a recorded decision', True), ('could not find any such decision', True), ('Decision: pending (dec-7)', True), ('Decision: none, asked in dec-12', True), ('dec-7: users cannot find the old one, it moved', False), ('owner: users cannot find the old button, so it moved', False), ('Decision none found', True), ('could not find any owner decision', True), ("can't find the decision", True), ('Decision dec-7', False), ('Decision not to validate here, dec-7', False), ('Decision: no retry (dec-7)', False), ('dec-7: users cannot find the old button, it moved', False), ('Not in these MRs, open: T-8.', False)):
         labels = buildy({**CI3, 'build:a': wait, 'review:a': [rule('missing', decision=d), rule('as-written')], 'fix:a': wait}, config=OFF)[1]
         assert ('fix:a' in labels) == bad, (d, labels)
 
@@ -649,7 +642,7 @@ def test_buildy_one_answer_for_two_items_outlives_a_silent_devy():
 def test_buildy_two_items_wait_for_one_env_fix():
     """A devy hands over with two items that wait for one ENV-FIX: both go on with its answer."""
     half = built(1, handoff='h.md', needsEnvFix=[{'item': i, 'envFixId': 'dec-1', 'problem': 'p'} for i in ('I-1', 'I-2')])
-    out = buildy({**CI3, 'build:a': half, 'handoff:a': built(1), 'envfix:a': [YES] * 2, 'envfix-resume:a': [built(1)] * 2}, config=OFF)[0]
+    out = buildy({**CI3, 'build:a': half, 'handoff:a': built(1), 'envfix:a': [{'ok': True, 'output': 'ANSWERED dec-1: done: up'}] * 2, 'envfix-resume:a': [built(1)] * 2}, config=OFF)[0]
     text = step(out, 'envfix-resume:a')['prompt']
     assert 'item I-1' in text and 'item I-2' in text, text[-600:]
 
@@ -708,3 +701,80 @@ def test_buildy_another_items_answer_leaves_the_question_due():
     said = [DEC7, YES, *[WAITS] * 3, {'ok': True, 'output': 'ANSWERED dec-7: A'}]
     r = _next_a({**CI3, 'build:a': first, 'decide:a': said, 'resume:a': [then]}, agents=ASKS, config=OFF)[2]
     assert r['debateDue'] and [x[:26] for x in r['answers']] == ['decision dec-7 (item T-1):'], r
+
+
+@pytest.mark.parametrize('said,on', [('done: seeded', True), ('Fixed', True), ('deferred to Monday', False), ('not now', False), ('cannot: no rights', False)])
+def test_buildy_goes_on_only_with_an_env_fix_that_is_done(said, on):
+    """N487: an answer that is no fix is the coordinator's again, in the wait and in the last look."""
+    first, ans = built(1, needsEnvFix=[{'item': 'I-1', 'envFixId': 'env-1', 'need': 'p'}]), {'ok': True, 'output': f'ANSWERED env-1: {said}'}
+    for cfg in (OFF, {**OFF, 'flow': 2}):
+        out, labels = buildy({**CI3, 'build:a': first, 'envfix:a': ans, 'envfix-resume:a': built(1)}, config=cfg)
+        assert ('envfix-resume:a' in labels) == on and [said in d['reason'] for d in out['result']['deferred']] == [True] * (not on), (labels, out['result']['deferred'])
+    res = _next_a({**CI3, 'build:a': first, 'envfix:a': [WAITS] * 9, 'pickup:env-1': ans}, config=SLOW)[2]
+    assert bool(res.get('answers')) == on, res
+
+
+def test_buildy_a_next_run_keeps_the_kind_of_a_fix():
+    """N148: the next run is mode resume for all; an area that never started reproduces first and reads no word of a cut run."""
+    ag = [{'id': x, 'items': 'T-1'} for x in 'ab']
+    nxt = buildy({}, 'ab', agents=ag, mode='bugfix', batch=1, config=OFF)[0]['result']['next']['args']
+    assert [g['kind'] for g in nxt['agents']] == ['fix'], nxt
+    for kind, says in (({'kind': 'fix'}, 'mode bugfix,'), ({}, 'mode feature,')):
+        out = buildy({}, 'ab', agents=[ag[0], {**ag[1], **kind}], mode='resume', resume={'a': {'skip': [], 'answers': []}}, config=OFF)[0]
+        a, b = (step(out, f'build:{x}')['prompt'] for x in 'ab')
+        assert 'RESUMING' in a and 'mode resume' in a and 'RESUMING' not in b and says in b and 'mode resume' not in b, b
+
+
+def test_buildy_a_spike_that_never_answered_asks_again():
+    """N149: a reviewer's 'open' is in the decide ids; no answer at all keeps the questions."""
+    for said, kept in ((None, ['q']), ({'ok': False, 'output': 'dec-3 open'}, None)):
+        got = buildy({'spike': [said] * 3, **({} if said else {f'spike{x}': None for x in ('@redo', '@redo2')})}, openQuestions=['q'], config=OFF)[0]['result']
+        assert got['spikeOpen'] and got['next']['args'].get('openQuestions') == kept, got
+
+
+def test_buildy_lists_only_what_is_still_open():
+    """N383: a second review that blocks takes the place of the first round's findings, each once."""
+    two = {'findings': [*LEAK_V['findings'], {**LEAK_V['findings'][0], 'line': 9, 'problem': 'no index'}]}
+    for again, want in ((LEAK_V, ['tenant leak']), ({'findings': [{**LEAK_V['findings'][0], 'line': 3, 'problem': 'new one'}]}, ['new one'])):
+        got = buildy({**CI3, 'review:a': [two, again, again], 'fix:a': [built(1)] * 2, 'decide:a': WAITS, 'pickup:dec-1': WAITS}, config=OFF)[0]['result']
+        assert [f['problem'] for f in got['openFindings']] == want, got['openFindings']
+
+
+def test_buildy_an_early_finding_is_told_on_every_way_out():
+    """N636: reviewed in the owner's wait, then the area stops before its own review."""
+    first = built(1, needsDecision=[{'item': 'T-2', 'decisionId': 'dec-1', 'question': 'q'}])
+    red = built(1, localTest={'status': 'FAIL', 'env': 'e', 'rounds': 3, 'failing': ['G1'], 'goalsDoc': 'g'})
+    first['mrs'] = red['mrs'] = [tour(1, 'T-1', 'aaaaaaa1'), tour(2, 'T-2', 'bbbbbbb1')]
+    got, labels, _ = _next_a({**CI3, 'build:a': first, 'review:a': [LEAK_V], 'decide:a': YES, 'resume:a': red, 'local:a': [red] * 5, 'local-strong:a': [red] * 5}, config=OFF)
+    assert labels.count('review:a') == 1 and 'tenant leak' in [f['problem'] for f in got['openFindings']], (labels, got['openFindings'])
+
+
+def test_buildy_reads_a_step_s_json_through_its_fences():
+    """N384: a fence or an unreadable answer ends no producer wait; an unreadable deploy answer never says nobody is asked."""
+    ag = [{'id': 'a', 'items': 'T-1'}, {'id': 'b', 'items': 'T-1', 'dependsOn': ['a']}]
+    due, bad = built(1), {'ok': True, 'output': 'still at it'}
+    due['mrs'][0]['mergeState'] = 'SCHEDULED'
+    done = {'ok': True, 'output': '```json\n' + json.dumps({'mrs': [{'mr': U1, 'status': 'merged'}]}) + '\n```'}
+    for waits, ships in (([done], True), ([bad, bad, done], True), ([bad] * 3, False)):
+        labels = buildy({'ship:a': due, 'producer-wait:b': waits}, 'ab', agents=ag, config=OFF)[1]
+        assert ('ship:b' in labels) == ships, (waits, labels)
+    for text, says in (('```json\n[{"trigger": "ask"}]\n```', 'DEPLOY ASK'), ('[]', 'nobody asks'), ('it failed', 'WARNING deploy request failed')):
+        logs = '\n'.join(buildy({'deploy-batch': {'ok': True, 'output': text}}, config=OFF)[0]['logs'])
+        assert [w for w in ('DEPLOY ASK', 'nobody asks', 'WARNING deploy request failed') if w in logs] == [says], (text, logs)
+
+
+def test_buildy_the_reviewer_gets_what_the_builder_assumed_and_a_real_goals_doc():
+    """N553: what was taken as given is joined over the rounds and judged. N29: 'n/a' is no doc to check."""
+    lt = lambda g: {'status': 'PASS', 'env': 'e', 'rounds': 1, 'failing': [], 'goalsDoc': g}
+    out = buildy({**CI3, 'build:a': built(1, assumptions=['ids are unique']), 'review:a': [LEAK_V, NO_FINDING], 'fix:a': built(1, assumptions=['null is allowed'])}, config=OFF)[0]
+    one, two = (step(out, 'review:a', n)['prompt'] for n in (0, 1))
+    assert 'ids are unique' in one and 'null' not in one and 'ids are unique | null is allowed' in two, two
+    for g, named in (('/d/T-1-goals.md', True), ('n/a: a config change', False), ('none', False), ('', False)):
+        text = step(buildy({'build:a': built(1, localTest=lt(g))}, config={**OFF, 'flow': 3})[0], 'review:a')['prompt']
+        assert ('/d/T-1-goals.md' in text, '(none written' in text) == (named, not named) and 'cases render' not in text, text
+
+
+def test_buildy_the_learn_step_hears_what_was_left_out():
+    """N568: a long outcome is never cut in the middle."""
+    text = step(buildy({'build:a': built(1, summary='x' * 70000), 'build:b': built(2, summary='short b')}, 'ab', config=OFF, learn=True)[0], 'learn')['prompt']
+    assert 'LEFT OUT, too long: agent a' in text and 'short b' in text and '"agent b"' in text, text[-400:]

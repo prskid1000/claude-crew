@@ -444,11 +444,13 @@ def _run_lines(s, wf_dirs, go, only=()):
         na = json.loads(aj)
         na.update(brief=rf.replace('\\', '/'), mode='resume', resume={i: resume[i] for i in want},
                   agents=[x for x in a.get('agents') or [{'id': x.get('id'), 'items': x.get('items')} for x in agents] if x.get('id') in want])
+        if a.get('mode') == 'bugfix':   # mode is 'resume' now: the kind keeps the reproduce-first rule
+            na['agents'] = [{**g, 'kind': g.get('kind') or 'fix'} for g in na['agents']]
         for i, g in enumerate(na['agents']):
             deps = [g['dependsOn']] if isinstance(g.get('dependsOn'), str) else list(g.get('dependsOn') or [])
             if gone := [p for p in deps if p not in want]:   # buildy refuses an area it does not get
                 na['agents'][i] = {**g, 'dependsOn': [p for p in deps if p in want],
-                                   'note': f"{g.get('note') or ''} Depends on {', '.join(gone)}, not in this run: this area merges after {', '.join(gone)}; check that its MR is merged first; not merged: stop and report.".strip()}
+                                   'note': f"{g.get('note') or ''} Depends on {', '.join(gone)}, not in this run: this area {', '.join(f'merges after {p}' for p in gone)}; check that its MR is merged first; not merged: stop and report.".strip()}
         split = bool(set(s.get('left') or resume) - set(want))
         if split:   # the areas not picked stay with the old run: another name, or it would count as relaunched
             na['run'] = _free_name(s['run'])

@@ -2,7 +2,7 @@
 issue group across retros), the run record and the ship job (moved from outcomes.py; outcomes re-exports the names).
 Usage: library of bossy.py verb learny (run_learny) and kit_admin upkeep; no CLI of its own. Exit codes: none (library); run_learny
 returns the verb's code.
-Sections: L21-587 learny · L590-768 the issue ledger · L771-1062 the run record
+Sections: L21-587 learny · L590-768 the issue ledger · L771-1067 the run record
 """
 import contextlib, datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
@@ -1051,6 +1051,11 @@ def _ship_marks(s, sha):
             ledger_fix(g, sha[:9])
         _todo('done', todo_file(code), code)
     _owe_findings(s, sha)
+    from _kit import work
+    from bossy.lib import board
+    for e in board.rows():   # its judge and ship agents left with their unit open (the branch was not boarded yet): finished now
+        if e.get('run') in (s['run'], s.get('adopts') or s['run']) and e.get('status') == 'left' and e.get('paused'):
+            work.end(e, done=True)
 
 
 def _owe_findings(s, sha):

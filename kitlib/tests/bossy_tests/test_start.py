@@ -756,3 +756,17 @@ def test_a_start_learns_a_cut_run_once(cut, monkeypatch):
     monkeypatch.setattr(supervise_resources, 'stop_learn', lambda s, by: start.set_launch_field([s.get('selfFile')], 'learned', by) or [])
     start.start_runs('wave')
     assert jsonio.read_json(f)['learned'] == 'start'   # launch -Done reads it: not a second time
+
+
+def test_a_cut_fix_run_goes_on_as_fixes_and_names_each_producer(cut, capsys):
+    """The relaunch is mode resume: the kind keeps reproduce-first; the merge gate reads one 'merges after' per producer."""
+    from _kit import stops
+    from crafty.lib import process_gates
+    ag = [{'id': f'b{i}', 'items': f'bbbb000{i} part {i}', 'area': f'part {i}'} for i in (1, 2, 3)]
+    cut[1]('buildy.js', 'fixes', {'run': 'fixes', 'kitDir': 'x/.claude', 'mode': 'bugfix', 'brief': 'D:/b/f.md', 'agents': [*ag[:2], {**ag[2], 'dependsOn': ['b1', 'b2']}]}, paused=paths.kit_stamp())
+    for t in ('bbbb0001', 'bbbb0002'):
+        stops.add_stop('task', t)
+    start.start_runs('fixes')
+    got, = _calls(capsys.readouterr().out)
+    assert [(g['id'], g['kind']) for g in got['agents']] == [('b3', 'fix')] and got['mode'] == 'resume'
+    assert process_gates.stated_order(['b1', 'b2', 'b3'], {'b3': []}, {'b3': got['agents'][0]['note']})['b3'] == ['b1', 'b2']

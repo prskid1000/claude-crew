@@ -24,7 +24,8 @@ else if (OQ.length) {
 ${OQ.map((q, i) => `${i + 1}. ${q}`).join('\n')}
 Return ok=true when all are answered (else ok=false: the open ones, decide ids), output = one line per question.`,
   { label: 'spike', phase: 'Spike', schema: OK_SCHEMA, agentType: 'rechy', ...pick('spike') })
- if (!(sp && sp.ok)) { const why = sp ? sp.output : 'rechy returned nothing'; log(`SPIKE OPEN: ${why} - no devy started`); return { spikeOpen: why, next: nextCall(A0.agents, { openQuestions: undefined, batch: A0.batch }) } }
+ if (!(sp && sp.ok)) { const why = sp ? sp.output : 'rechy returned nothing'; log(`SPIKE OPEN: ${why} - no devy started`);   // no answer at all: the next run asks the questions again
+   return { spikeOpen: why, next: nextCall(A0.agents, { ...(sp && { openQuestions: undefined }), batch: A0.batch }) } }
  log(`spike: ${OQ.length} open question(s) answered in the brief`)
 }
 
@@ -44,7 +45,7 @@ function mergeReports(x, r2, note) {
  const both = (f) => [...(x[f] || []), ...(r2[f] || [])]
  const o = { needsDecision: (d) => `${d.decisionId} ${d.item}`, debate: 'item', needsEnvFix: (d) => `${d.envFixId} ${d.item}` }
  for (const f in o) o[f] = byKey([...ls(x[f]).filter((d) => !ls(r2.done).includes(d.item)), ...ls(r2[f])], o[f])   // what the later round finished waits no more
- for (const f of ['done', 'needsLiveCheck', 'seed', 'foreignHooks', 'noMr']) o[f] = uniq(both(f))
+ for (const f of ['done', 'needsLiveCheck', 'seed', 'assumptions', 'noMr']) o[f] = uniq(both(f))
  return { ...x, ...r2, ...o, mrs, worktrees: uniqPath(both('worktrees')), deferred: byId(both('deferred')).filter((d) => !(r2.done || []).includes(d.id)),
   testerGuide: r2.testerGuide && !/^(none|n\/a)/i.test(r2.testerGuide) ? r2.testerGuide : x.testerGuide, summary: `${x.summary}\n\n${note}: ${r2.summary}` }
 }
