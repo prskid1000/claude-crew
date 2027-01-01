@@ -1,7 +1,7 @@
 """pokey prepare: create a test-only run directory from a job (run.json, lead-notes.md skeleton, Left out); -RunDir: name it;
 -Wait: detached once per job text. Usage: verb `prepare` (pokey.py VERBS). Last line RUN <summary JSON: runDir, file, counts>.
 Exit codes: 0 ok · 1 crash · 2 usage · 4 WAITING (-Wait: run it again).
-Sections: L15-130 guide doc · L133-509 deploy rows · L512-551 wait"""
+Sections: L15-130 guide doc · L133-516 deploy rows · L519-558 wait"""
 import json, os, os.path as osp, re, shutil, subprocess, sys, time
 
 from _kit import cli, paths
@@ -280,7 +280,8 @@ def _prepare(job, job_file, job_base):
         raise RuntimeError('prepare: tasks names no task id: name ids, or drop tasks for a status sweep; nothing created')
     if nz(jb.get('tasks')) and not [t for t in nz(jb['tasks']) if (tracker.get_task(str(t)) or {}).get('name')]:
         raise RuntimeError(f"prepare: none of the named tasks {', '.join(map(str, nz(jb['tasks'])))} is readable in the tracker: nothing selected, nothing created")
-    new_run_id = lambda kind: naming_next(kind, str(jb.get('name') or ''))
+    given = []   # the run names made here
+    new_run_id = lambda kind: given.append(kind) or naming_next(kind, str(jb.get('name') or ''))
     target = str(jb['target'])
     tlist, by_deploy = pokey_targets()['data'].get('targets') or {}, []   # a missing logins file: refused here, nothing created
     if not setting(f'qa.targets.{target}', None) and not resolve_target(tlist, target):   # testy-17: group 'test' made every MR NO-TARGET
@@ -288,16 +289,22 @@ def _prepare(job, job_file, job_base):
         if not by_deploy:
             raise RuntimeError(f"prepare: target '{target}' is no targets.local.json entry and no qa.targets.{target} group: name an env, or add the group (kit.local.json); nothing created")
     # <testy-id> -> testy-<name words>; a date placeholder or a leading '-': the testy run name, never a date
-    if m := re.search(r'<(?P<k>[a-z]+)-id>', str(jb['runFolder']), re.I):
-        jb['runFolder'] = re.sub(r'<[a-z]+-id>', new_run_id(m.group('k')).replace('\\', '\\\\'), str(jb['runFolder']), flags=re.I)
-    d = str(jb['runFolder'])
-    if re.search(r'<[yMdHms][^<>]*>', d, re.I):
-        d = re.sub(r'-(?=$|[\\/])', '', re.sub(r'(?:<[yMdHms][^<>]*>[-_]?)+', lambda _: f"{new_run_id('testy')}-", d, flags=re.I))
-    if not osp.isabs(d):
-        d = osp.join(osp.dirname(conf().kit), d)   # from the workspace root, never this cwd
-    if osp.basename(d.rstrip('\\/')).startswith('-'):
-        d = osp.join(osp.dirname(d.rstrip('\\/')), new_run_id('testy') + osp.basename(d.rstrip('\\/')))
-    if osp.isdir(d) and any(fs for _, _, fs in os.walk(d)):
+    def run_folder():
+        d = str(jb['runFolder'])
+        if m := re.search(r'<(?P<k>[a-z]+)-id>', d, re.I):
+            d = re.sub(r'<[a-z]+-id>', new_run_id(m.group('k')).replace('\\', '\\\\'), d, flags=re.I)
+        if re.search(r'<[yMdHms][^<>]*>', d, re.I):
+            d = re.sub(r'-(?=$|[\\/])', '', re.sub(r'(?:<[yMdHms][^<>]*>[-_]?)+', lambda _: f"{new_run_id('testy')}-", d, flags=re.I))
+        if not osp.isabs(d):
+            d = osp.join(osp.dirname(conf().kit), d)   # from the workspace root, never this cwd
+        if osp.basename(d.rstrip('\\/')).startswith('-'):
+            d = osp.join(osp.dirname(d.rstrip('\\/')), new_run_id('testy') + osp.basename(d.rstrip('\\/')))
+        return d
+    used = lambda p: osp.isdir(p) and any(fs for _, _, fs in os.walk(p))
+    d = run_folder()
+    while given and len(given) < 200 and used(d):   # the name list knows no folder made under a typed name: the next number
+        d = run_folder()
+    if used(d):
         raise RuntimeError(f'prepare: {d} exists with files: pass another name, or launch with {{ runDir }}')
     os.makedirs(osp.join(d, 'guides'), exist_ok=True)
     d = osp.abspath(d).replace('\\', '/')

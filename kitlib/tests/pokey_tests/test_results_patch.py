@@ -450,6 +450,28 @@ def test_prepare_refuses_unknown_target_group(tmp_path, monkeypatch, capsys):
         assert e.value.code == 2
 
 
+def test_a_made_run_name_skips_folders_with_files(tmp_path, monkeypatch):
+    """<testy-id> takes the next number whose folder holds no file; a typed name is still refused."""
+    from pokey.lib import common, prepare, targets
+    (tf := tmp_path / 'targets.local.json').write_text('{"targets": {}}', encoding='utf-8')
+    monkeypatch.setattr(targets, 'targets_file', lambda: str(tf))
+    monkeypatch.setattr(targets, 'resolve_target', lambda tl, t: {'name': t})
+    monkeypatch.setattr(prepare, '_candidates', lambda *a: ({}, 0))
+    monkeypatch.setattr(prepare, 'guide_doc_spec', lambda: None)
+    monkeypatch.setattr(common, 'kit_cmd', lambda *a, **k: None)
+    for n in range(1, 13):
+        (tmp_path / f'testy-web-{n}' / 'guides').mkdir(parents=True)
+        (tmp_path / f'testy-web-{n}' / 'run.json').write_text('{}', encoding='utf-8')
+    (tmp_path / 'testy-web-13' / 'guides').mkdir(parents=True)   # no file in it: free
+    made = iter(range(1, 99))
+    monkeypatch.setattr(common, 'naming_next', lambda kind, *a: f'{kind}-web-{next(made)}')
+    job = lambda folder: list(prepare._prepare(json.dumps({'runFolder': f'{tmp_path.as_posix()}/{folder}', 'target': 'hm-st', 'all': True}), False, ''))
+    job('<testy-id>')
+    assert json.loads((tmp_path / 'testy-web-13' / 'run.json').read_text(encoding='utf-8'))['runDir'].endswith('/testy-web-13')
+    with pytest.raises(RuntimeError, match='testy-web-3 exists with files'):
+        job('testy-web-3')
+
+
 def test_guide_map_ranges_match_headings(tmp_path):
     """A long guide gets one Sections line whose L<a> is each heading's new line; a short or mapped guide is left alone."""
     from pokey.lib.prepare import add_guide_map
