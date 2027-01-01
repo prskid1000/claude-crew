@@ -25,13 +25,11 @@ def pub(tmp_path, monkeypatch):
         w.docs.append(a[a.index('--key') + 1])
         return 0, [f'https://doc/{len(w.docs)}'], []
 
-    kit = {}
-
     def set_status(i, st, back=''):
         if w.status.get(i) == 'closed' and st == 'failedTesting' and not back:
             return f"SKIPPED: {i} kept 'closed': closed -> failedTesting is no role transition"
         w.status[i] = st
-        kit[i] = {'kitStatus': st}   # complete_status_write's record
+        w.index.setdefault(i, {'envRuns': []}).update(kitStatus=st, kitStatusAt='2030-01-01T00:00:00')   # complete_status_write's record
         return 'ok'
 
     def set_comment(i, kind, text):
@@ -48,7 +46,7 @@ def pub(tmp_path, monkeypatch):
     monkeypatch.setattr(common, 'task_doc_link', lambda t: False)
     monkeypatch.setattr(common, 'kit_cmd', lambda *a: (0, ['asked']))   # the real `decide ask` left its file in the worker's shared runtime
     read = jsonio.read_state
-    monkeypatch.setattr(jsonio, 'read_tracking', lambda: {'tasks': kit})
+    monkeypatch.setattr(jsonio, 'read_tracking', lambda: {})
     monkeypatch.setattr(jsonio, 'read_state', lambda f: w.index.get(os.path.basename(str(f))[:-5]) or read(f))
     monkeypatch.setattr(jsonio, 'update_task_index', lambda t, fn: fn(w.index.setdefault(t, {'envRuns': []})))
     monkeypatch.setattr(prepare, 'deploy_records', lambda: [])
@@ -81,7 +79,7 @@ def test_a_refused_comment_never_uploads_the_report_twice(pub, monkeypatch):
 
 
 def _run(leaf, **items):
-    return {'leaf': leaf, 'title': 'r', 'target': 'stage', 'items': [{'code': c, 'subtasks': [{'id': t} for t in ts]} for c, ts in items.items()]}
+    return {'leaf': leaf, 'title': 'r', 'target': 'stage', 'started': '2026-12-01T00:00:00', 'items': [{'code': c, 'subtasks': [{'id': t} for t in ts]} for c, ts in items.items()]}
 
 
 def _row(i, task, result='PASS', **k):
@@ -762,11 +760,10 @@ def test_a_task_put_on_hold_since_the_test_keeps_its_status(pub, result):
     ('failedTesting', 'failedTesting', '', 'PASS', 'closed', ''), ('inTest', 'inProgress', 'inProgress', 'PASS', 'closed', ''), ('inTest', 'onHold', 'onHold', 'PASS', 'onHold', 'moved to onHold')])
 def test_a_status_a_person_moved_since_the_test_is_kept(pub, monkeypatch, tested, now, wrote, result, ends, says):
     """N512: publishing adds its comment only. The tested status, the kit's own last write or a later step of the flow is no move."""
-    from _kit import jsonio
     run = _run('r1', A=['S1'])
     run['items'][0]['subtasks'][0]['status'] = tested
     pub.status['S1'] = now
-    monkeypatch.setattr(jsonio, 'read_tracking', lambda: {'tasks': {'S1': {'kitStatus': wrote}}})
+    pub.index['S1'] = {'envRuns': [], 'kitStatus': wrote, 'kitStatusAt': '2026-12-02T00:00:00'}
     r = pub.publish(run, 'A', [_row('C1', 'S1', result)])['subtasks'][0]
     assert pub.status == {'S1': ends} and pub.texts['S1'] and says in str(r.get('keptOpen') or ''), r
 
@@ -789,3 +786,18 @@ def test_a_retest_records_the_status_it_tests(monkeypatch, tmp_path):
     monkeypatch.setattr(tracker, 'get_comments', lambda i: [])
     retest(run_dir=str(tmp_path).replace('\\', '/'), task='S1', code='B', only=['C1'], lane='api')
     assert json.loads((tmp_path / 'run.json').read_text(encoding='utf-8'))['items'][0]['subtasks'][0]['status'] == 'failed testing'
+
+
+@pytest.mark.parametrize('since, moved', [('2020-01-01T00:00:00', False), ('2099-01-01T00:00:00', True)])
+def test_the_kits_own_write_since_the_test_is_no_move(kit_env, monkeypatch, since, moved):
+    """The real store: the record complete_status_write leaves is the one moved() reads; one older than the test excuses nothing."""
+    from _kit import tracker
+    from crafty.lib import task_status
+    from pokey.lib.finalize_publish import _Publish
+    monkeypatch.setattr(tracker, 'DRY', False)
+    monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: {'id': i, 'status': 'inProgress'})
+    monkeypatch.setattr(tracker, 'status_is', lambda st, ks: st in ks)
+    p = _Publish.__new__(_Publish)
+    p.item, p.run, p.try_say = {'added': since}, {}, lambda fn, what: fn()
+    task_status.complete_status_write('F1', 'inProgress', 'ok', {}, '')
+    assert bool(p.moved({'id': 'F1', 'status': 'inTest'})) is moved

@@ -1,6 +1,6 @@
 """pokey finalize publish: evidence upload, report, tracker per subtask, indexes (moved from finalize.py; finalize re-exports _publish).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-757 publish"""
+Sections: L16-759 publish"""
 import contextlib, datetime as dt, getpass, glob, json, os, os.path as osp, re, sys
 
 from _kit import os_, paths
@@ -404,9 +404,9 @@ class _Publish:
 
     def moved(self, st):
         """Why the status stays: a person moved the task since the test. No move: the status it was tested in (st['status']), the kit's own
-        last write (tracking kitStatus), a later step of the flow, closed (a later FAIL reopens it); on hold always stays; '' = not moved, None = status not read."""
+        last write since the test (task file kitStatus), a later step of the flow, closed (a later FAIL reopens it); on hold always stays; '' = not moved, None = status not read."""
         from _kit import tracker
-        from _kit.jsonio import read_tracking
+        from _kit.jsonio import read_state
 
         def read():
             tracker.clear_memo(st['id'])
@@ -416,7 +416,9 @@ class _Publish:
             now, tested = s(t.get('status')), s(st.get('status'))
             if not now:
                 return ''
-            wrote = s(((read_tracking().get('tasks') or {}).get(s(st['id'])) or {}).get('kitStatus'))
+            rec, since = read_state(paths.task_file(s(st['id']))) or {}, when(self.item.get('added') or self.run.get('started'))
+            at = when(rec.get('kitStatusAt'))
+            wrote = s(rec.get('kitStatus')) if at and since and at >= since else ''
             later = ['closed', *(['inTest'] if not tracker.status_is(tested, ['closed']) else []), *(['promoted'] if not tracker.status_is(tested, ['inTest', 'closed']) else [])]
             if not tracker.status_is(now, ['onHold']) and (now.lower() in (tested.lower(), wrote.lower()) or tracker.status_is(now, [*later, *([wrote] if wrote else [])])):
                 return ''
