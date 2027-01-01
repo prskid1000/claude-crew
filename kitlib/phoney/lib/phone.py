@@ -1,7 +1,7 @@
 """phoney phone leases: acquire, ensure, release, and status for device lanes (booting via `up` when needed).
 Lease files <phones>/<lane>.json, waiters <phones>/wait/<agent slug>.json; offline lanes keep their lease.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L23-172 helpers · L175-201 status · L204-392 acquire · L395-476 ensure / release · L479-493 verbs"""
+Sections: L23-179 helpers · L182-208 status · L211-399 acquire · L402-483 ensure / release · L486-500 verbs"""
 import datetime, os, re, sys, time
 import os.path as osp
 
@@ -14,7 +14,7 @@ from _kit.params import param
 from _kit.paths import kit_path, slug
 from _kit.proc import git, holder as kit_holder
 
-from .common import Throw, as_list, exe, now_s, num, phone_mutex, say, swarm, swarm_lines, throws, to_dt, wait_poll, warn
+from .common import Throw, as_list, exe, exe_all, now_s, num, phone_mutex, say, swarm, swarm_lines, throws, to_dt, wait_poll, warn
 from .config import PHONE_GB, emu_procs, lane_cap, lane_limits, lane_serial, lane_up, lane_waiter, resolve_lane, simctl, swarm_config
 
 _STAMP_FILE = '/sdcard/.qa-apk-stamp'
@@ -162,8 +162,15 @@ def _boot(l, cold=False, until=None):
 
 
 def _reverse(c, serial, ports):
+    """Reverse each port; the ones adb took."""
+    done = []
     for p in ports:
-        exe(c['adb'], ['-s', serial, 'reverse', f'tcp:{p}', f'tcp:{p}'])
+        lines, code = exe_all(c['adb'], ['-s', serial, 'reverse', f'tcp:{p}', f'tcp:{p}'])
+        if code:
+            warn(f"{serial}: port {p} is not reversed: {' '.join(lines)[:120]}")
+        else:
+            done.append(p)
+    return done
 
 
 def _lane_json(l, serial, extra):
@@ -371,7 +378,7 @@ def _ready(c, d, got, apk, no_install, reverse):
         _install('-Apk', ap, '-Serials', serial)
         installed = f'side APK {ap} (log in again; the next acquire without -Apk restores app.apk)'
     rev = [] if ios else list(reverse) if reverse is not None else (as_list(c['app'].get('localReverse')) if apk == 'local' else [])
-    _reverse(c, serial, rev)
+    rev = _reverse(c, serial, rev)
     if rev:
         with phone_mutex():
             f = _lf(d, got.get('name'))
@@ -393,11 +400,11 @@ def _ready(c, d, got, apk, no_install, reverse):
 
 
 # ---- ensure / release: ensure / release
-def _ensure(c, d, agent, wait_minutes):
+def _ensure(c, d, agent, wait_minutes, lane=''):
     # own lease only: cold-boot when not 'device'
     if not agent:
         raise Throw('ensure needs -Agent')
-    got = next((l for l in c['lanes'] if (_lease(d, l.get('name')) or {}).get('agent') == agent), None)
+    got = next((l for l in c['lanes'] if (_lease(d, l.get('name')) or {}).get('agent') == agent and (not lane or l.get('name') == resolve_lane(lane))), None)
     if not got:
         raise Throw(f'no phone leased by {agent}: use phoney.py acquire -Agent {agent} -Lane <name>')
     serial, state = lane_serial(got), 'up'
@@ -410,13 +417,13 @@ def _ensure(c, d, agent, wait_minutes):
     say(_lane_json(got, serial, {'state': state, 'installed': 'kept', 'apk': _apk_info(c)}))
 
 
-def _release(c, d, wait_dir, agent, keep):
+def _release(c, d, wait_dir, agent, keep, lane=''):
     if not agent:
         raise Throw('release needs -Agent')
     _rm(*(osp.join(wait_dir, f'{slug(agent)}.{x}') for x in ('json', 'json.lock')))   # its kept lock file too
-    mine = [l for l in c['lanes'] if (_lease(d, l.get('name')) or {}).get('agent') == agent]
+    mine = [l for l in c['lanes'] if (_lease(d, l.get('name')) or {}).get('agent') == agent and (not lane or l.get('name') == resolve_lane(lane))]
     if not mine:
-        say(f'no phone leased by {agent}')
+        say(f"no phone leased by {agent}{f' on {lane}' if lane else ''}")
         return
     for l in mine:
         name, serial = str(l.get('name')), lane_serial(l)
@@ -470,9 +477,9 @@ def _phone(action, agent, lane, wait_minutes, keep, no_install, holder, apk, rev
     elif action == 'acquire':
         _acquire(c, d, wait_dir, agent, lane, wait_minutes, no_install, holder, apk, reverse, cap)
     elif action == 'ensure':
-        _ensure(c, d, agent, wait_minutes)
+        _ensure(c, d, agent, wait_minutes, lane)
     else:
-        _release(c, d, wait_dir, agent, keep)
+        _release(c, d, wait_dir, agent, keep, lane)
     return 0
 
 

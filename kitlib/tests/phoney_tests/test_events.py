@@ -48,3 +48,24 @@ def test_events_capture_off_stop_needs_out_and_writes_the_sidecar(tmp_path, monk
     side = json.loads((tmp_path / 'rec.mp4.events.json').read_text(encoding='utf-8'))
     assert side == {'source': 'lane', 'start': None, 'size': [1000, 2000], 'events': WANT}
     assert stopped == [11, 12] and calls[-1][-1] == '0' and osp.isdir(st)   # show_touches back to the owner's value
+
+
+def test_a_second_start_ends_the_first_capture_and_keeps_the_tap_setting(tmp_path, monkeypatch):   # N373
+    monkeypatch.setattr(ev, 'swarm_config', lambda: {'adb': 'adb', 'events': True, 'out': str(tmp_path)})
+    puts, stopped, pids = [], [], iter([11, 12, 21, 22])
+    on = {'touch': '0'}
+
+    def exe(path, args=(), timeout=120, cwd=None):
+        if 'show_touches' in args:
+            if 'get' in args:
+                return [on['touch']]
+            on['touch'] = args[-1]
+            puts.append(args[-1])
+        return []
+    monkeypatch.setattr(ev, 'exe', exe)
+    monkeypatch.setattr(ev, 'stop_process', stopped.append)
+    monkeypatch.setattr(ev, 'start_detached', lambda *a, **k: next(pids))
+    ev.events('start', serial='emulator-5554')
+    ev.events('start', serial='emulator-5554')
+    ev.events('stop', serial='emulator-5554', out=str(tmp_path / 'r.mp4'))
+    assert stopped == [11, 12, 21, 22] and on['touch'] == '0'

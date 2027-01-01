@@ -206,3 +206,32 @@ def test_a_phone_without_the_lane_abi_gets_an_all_abi_build(cfg, monkeypatch, tm
             (tmp_path / f'{name}.json').write_text(stamp)
         install.install(apk=str(tmp_path / f'{name}.apk'), serials=['s1'])
         assert len(built) == 1 and list(built[0][built[0].index('-NoUpdate') + 1:]) == want, built
+
+
+def test_slim_mark_and_reverse_report_only_what_happened(monkeypatch):   # N229 N232
+    from phoney.lib import phone, slim
+    monkeypatch.setattr(phone, 'exe_all', lambda path, args=(), timeout=120, cwd=None: (['error: closed'], 1) if 'tcp:81' in args else ([], 0))
+    assert phone._reverse({'adb': 'adb'}, 's', [80, 81]) == [80]
+    said = []
+    for packages, marked in (([], False), (['package:com.android.vending'], True)):
+        calls = []
+        monkeypatch.setattr(slim, 'exe_all', lambda path, args=(), timeout=120, cwd=None: (calls.append(' '.join(args)) or (packages if 'list packages' in ' '.join(args) else []), 0))
+        monkeypatch.setattr(slim, 'say', said.append)
+        monkeypatch.setattr(slim, 'swarm_config', lambda: {'adb': 'adb', 'lanes': []})
+        slim.slim(serial='emulator-5554')
+        assert any('qa-slimmed' in c and 'echo' in c for c in calls) is marked, packages
+
+
+def test_release_and_ensure_keep_to_the_lane_named(monkeypatch, tmp_path):   # N582
+    from phoney.lib import phone
+    c = {'lanes': [{'name': 'L1', 'port': 5554}, {'name': 'L2', 'port': 5556}], 'app': {}, 'kind': 'android', 'adb': 'adb'}
+    seen = []
+    monkeypatch.setattr(phone, '_lease', lambda d, n: {'agent': 'a'})
+    monkeypatch.setattr(phone, 'write_lease_log', lambda *a: seen.append(a[2]))
+    monkeypatch.setattr(phone, 'lane_up', lambda l: False)
+    monkeypatch.setattr(phone, 'emu_procs', lambda p: [])
+    monkeypatch.setattr(phone, '_waiters', lambda d: [])
+    monkeypatch.setattr(phone, 'say', lambda *a: None)
+    monkeypatch.setattr(phone, 'resolve_lane', lambda x: x)
+    phone._release(c, str(tmp_path), str(tmp_path), 'a', False, 'L2')
+    assert seen == ['L2']

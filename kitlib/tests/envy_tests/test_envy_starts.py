@@ -295,3 +295,16 @@ def test_a_roll_back_forgets_the_kept_build(monkeypatch):
     c = types.SimpleNamespace(e='shop', notes=[], prev_svc={'api': {'release': 1}}, env_repos={'api': {}}, cur={'api': []}, st={})
     daemon._train_restart_previous(c, 'api', [{'name': 'api'}])
     assert st['prevSvc'] == {'web': {'release': 1}} and not c.notes
+
+
+def test_drop_cascade_names_the_table_and_a_missing_build_input_warns(monkeypatch, tmp_path):   # N99 N403
+    from envy.adapters import db_flashback as fb
+    assert [d['table'] for d in fb.ddl_of('DROP TABLE a.x CASCADE', 'a')] == ['x']
+    assert [d['table'] for d in fb.ddl_of('DROP TABLE x, y RESTRICT', 'a')] == ['x', 'y']
+    from envy.lib import shared_builds as sb
+    said = []
+    monkeypatch.setattr(sb.kitlib, 'warn', said.append)
+    monkeypatch.setattr(sb, '_git1', lambda wt, *a: '' if a[-1].endswith(':gone') else 'abc')
+    monkeypatch.setattr(sb, '_git', lambda wt, *a: [])
+    sb.get_inputs_hash(str(tmp_path), 'HEAD', ['src', 'gone'])
+    assert 'gone' in ' '.join(said)

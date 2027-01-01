@@ -1,7 +1,7 @@
 """envy shared builds: shared build cache, java incremental builds, lane selection, start room, thin artifacts, lane priority, static server, and restore planning.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L27-74 small helpers · L77-360 shared builds · L363-499 java incremental · L502-597 lane pick · L600-749 start room ·
-  L752-855 thin artifacts · L858-980 lane priority · L983-1020 static server · L1023-1156 restore plan"""
+Sections: L27-74 small helpers · L77-362 shared builds · L365-501 java incremental · L504-599 lane pick · L602-751 start room ·
+  L754-857 thin artifacts · L860-982 lane priority · L985-1022 static server · L1025-1158 restore plan"""
 import datetime, glob, hashlib, os, re, shutil, sys, time
 import os.path as osp
 import xml.etree.ElementTree as ET
@@ -159,8 +159,10 @@ def get_inputs_hash(wt, rev, paths_):
     if '.' in paths_:
         return tree
     ids = [f"{p}={_git1(wt, 'rev-parse', '-q', '--verify', f'{tree}:{p}')}" for p in sorted(_uniq(paths_, ci=True), key=str.lower)]
-    if not [x for x in ids if not x.endswith('=')]:   # a typo never pins the key
-        kitlib.warn(f"services[].inputs {', '.join(paths_)}: no such path at {rev} - keyed by the whole tree")
+    gone = [x[:-1] for x in ids if x.endswith('=')]
+    if gone:   # a typo never pins the key, and is said
+        kitlib.warn(f"services[].inputs {', '.join(gone)}: no such path at {rev}{' - keyed by the whole tree' if len(gone) == len(ids) else ''}")
+    if len(gone) == len(ids):
         return tree
     parts = ids + [l for l in _git(wt, 'ls-tree', tree) if re.match(r'^\d+ blob ', l)]
     return _hash('\n'.join(parts)).lower()

@@ -57,7 +57,7 @@ def test_guard_client_wire_errors(monkeypatch):   # each connect failure maps to
     assert guard_client._guard_cmd(False)[1:] == ['-X', 'utf8', osp.join(guard_client.HERE, 'crafty.py'), 'guard']
 
 
-@pytest.mark.skipif(os.name != 'nt', reason='a Windows pipe')
+@pytest.mark.skipif(os.name != 'nt', reason='never here: a Windows pipe')
 def test_client_queues_while_every_pipe_is_busy(monkeypatch):
     """_exchange: a wait that times out asks again instead of giving the call up."""
     import _winapi as w

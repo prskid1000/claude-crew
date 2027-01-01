@@ -1,6 +1,6 @@
 """envy processes: CPU, port owners, service PIDs, log tails, health checks, start/stop, RAM keep-free, start workers.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L21-103 base · L106-333 processes · L336-482 history and RAM · L485-842 starts"""
+Sections: L21-103 base · L106-333 processes · L336-482 history and RAM · L485-843 starts"""
 import datetime, glob, json, math, os, re, socket, subprocess, time
 import os.path as osp
 
@@ -788,7 +788,8 @@ def start_svc_once(e, s, release, artifact, latest=False, needed=None):
                 v['status'] = 'down'
         state.update_state(e, unclaim)
     if db_started and db.marks_on(e):   # after the start lock: other starts never wait on the check
-        lane_standard.add_seed_baseline(e, name)
+        if line := lane_standard.add_seed_baseline(e, name):
+            print(line)
 
 
 # baseline marks (the first at a DB start, promotion, a lane init's donor): lane_standard "baseline"
