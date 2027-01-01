@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L21-30 helpers · L33-75 deployed-env · L77-175 large-writes · L177-282 secrets · L285-322 private files ·
-  L325-458 path words · L461-2135 private reads · L2138-2173 full-tests"""
+Sections: L21-30 helpers · L33-75 deployed-env · L77-175 large-writes · L177-306 secrets · L309-346 private files ·
+  L349-482 path words · L485-2180 private reads · L2183-2218 full-tests"""
 import functools
 import os
 import re
@@ -223,6 +223,30 @@ _SEC_MSG = [
 # non-local host is denied; remote SQL goes through the read-only SQL MCP tool (envy and kit scripts pass MYSQL_PWD in the child env)
 _TOKEN_PRINT = re.compile(r'(?:^|[;&|(`\n{=]|\$\()\s*(?:&\s*)?(?:(?:\w+=\S*|timeout\s+\S+|command|exec|sudo|env|winpty|time|nohup|xargs|do|then|else|if|while|until|!)\s+)*(?:[^\s;&|"\']*[\\/])?(?:(?:gh|glab)(?:\.exe)?\s+auth\s+(?:token\b|status\b[^;&|\n]*\s(?:--show-token\b|-t\b))'
                           r'|git(?:\.exe)?\s+credential(?:-[\w-]+)?\s+(?:fill|get)\b|gws(?:\.exe)?\s+auth\s+export\b)')
+# a command whose output is environment values: a dump of the variables, a container's or a compose file's filled-in ones
+_AT = _TOKEN_PRINT.pattern.split(r'(?:(?:gh|glab)')[0]   # a command's start, as for the token printers
+_ENV_DUMP = re.compile(_AT + r'(?:(?:printenv|env|set|export\s+-p|declare\s+-[px]+)(?:\s+-0|\s+--null)?(?=[ \t]*(?:$|[\n;&|)`}]|\d?>))'
+                       r'(?![ \t]*\|[ \t]*(?:(?:e?grep|findstr)(?:[ \t]+-[abce-uw-z]+)*[ \t]+["\']?\^?(?!\w*(?i:token|secret|pass|pwd|key|cred|auth))[A-Za-z_]{2}|cut[ \t]+-d ?["\']?=["\']?[ \t]+-f ?1(?![\d,-])))'
+                       r'|printenv(?:\s+-\S+)*\s+(?!(?:OLD)?PWD\b)\w*(?i:token|secret|passw|_pwd|key|cred|auth|cookie|dsn)\w*'
+                       r'|(?i:get-childitem|gci|ls|dir)\s+(?i:env):\\?(?=[ \t]*(?:$|[\n;&|)])))')
+_DOCKER_ENV = re.compile(_AT + r'(?:docker|podman)(?:\.exe)?\s+(?:(compose(?:\s+-[^\s;&|]+(?:\s+[^\s;&|-][^\s;&|]*)?)*?\s+(?:config|convert))|(?:(?:container|service)\s+)?inspect)(?=\s|$)([^;&|\n]*)|'
+                         + _AT + r'docker-compose(?:\.exe)?(?:\s+-[^\s;&|]+(?:\s+[^\s;&|-][^\s;&|]*)?)*?\s+(?:config|convert)(?=\s|$)([^;&|\n]*)')
+_NAMES_ONLY = re.compile(r'(?:^|\s)(?:--(?:services|volumes|images|profiles|networks|hash|quiet)\b|-q\b)')
+
+
+def _env_print(cmd, raw):
+    """The deny text of a command that prints environment values, else ''."""
+    hit = bool(_ENV_DUMP.search(cmd))
+    for m in _DOCKER_ENV.finditer(cmd):
+        if m.group(2) is not None and not m.group(1):   # inspect: a format naming other fields passes
+            f = re.findall(r"""(?:--format|-f)(?:=|\s*)(?:'([^']*)'|"([^"]*)"|(\{\{\S*))""", raw)
+            hit = hit or not f or any(re.search(r'\.Config\b(?!\.(?:Image|Labels|ExposedPorts)\b)|\.Spec\b|\.Env\b|\{\{-?\s*(?:json\s+)?\.\s*-?\}\}|^json$', next(filter(None, x), '')) for x in f)
+        else:
+            hit = hit or not _NAMES_ONLY.search((m.group(2) if m.group(1) else m.group(3)) or '')
+    return ('kit guard: this prints environment values, login tokens among them: only the coordinator and kitty see them (rule private-file). One plain variable: printenv NAME; '
+            'names: env | cut -d= -f1; some: env | grep KIT_; a container: docker inspect -f "{{.State.Status}}" <name>; compose: config --services') if hit else ''
+
+
 _SQL_CLI = ([a + b for a in ('^', r'[;&|(`\n]\s*') for b in (r'&\s*', '')],   # run_matches: a command's start, its launch words, the client and its arguments
             {0: [(r'\w+=\S*\s+', 0), (r'(?:timeout\s+\S+|nohup|sudo|exec|command|time|winpty|wsl|start(?:-process)?|cmd(?:\.exe)?\s+/[ck])\s+', 0),
                  (r'(?:env|xargs)(?=\s)', 'options'), (r'(?:ssh|docker\s+(?:exec|run))(?=\s)', 'host'), (r'kubectl\s+exec\s', 'pod')],
@@ -525,6 +549,8 @@ def _with_vars(text, wide=False):
         if wide and (v[-1:] == '$' and text[m.end():m.end() + 1] == '(' or '`' in v):
             rest = re.match(r'\((?:[^()]|\([^()]*\))*\)([^\s;&|()"\']*)', text[m.end():])
             v = '$_x' + (rest.group(1) if rest else '')   # x=$(..): a value no one knows here
+        elif k := re.match(r'"?(?:\$\(|`)(git (?:merge-base|rev-parse)(?: [\w./@^~-]+)+)[)`]', text[m.start(3):]):   # a commit: judged as written in place
+            v = f'$({k.group(1)})'
         had += [x + v for x in had[:16]] if m.group(2) else [v]
     for m in re.finditer(r'''(?m)(?:^|[;{(])[ \t]*\$(?:env:)?(\w+)(?:[ \t]+=[ \t]*|=[ \t]+)("[^"\n]*"|'[^'\n]*'|[^\s;&|()]+)''', text):   # ref-ok: a typed `$x = "v"`
         vals.setdefault(m.group(1), []).append(m.group(2).strip('\'"'))
@@ -1088,7 +1114,7 @@ def _private_in(text, cwd, stores, left, mixed, most, wide, skips=None):
         named = _private_leaf(p, stores)
         if named and (re.search(r'\$[\w{(@*?!#-]', p) or re.search(r'(?:^|[;&|\n])\s*(?:mv|ln|rsync|tar|cp)\s', text) and not os.path.exists(full(p, bases[0])) or '%' in p or lost or host(p) or os.name == 'nt' and p in whole and re.match(r'/(?![A-Za-z](/|$))', p)) and re.search(r'\.\w|environ$', p.rsplit('/', 1)[-1]):
             return p   # an unknown folder, a Git Bash root
-        if (cwd or named) and (hit := next((f for b in bases if real(f := full(p, b))), '')):
+        if (cwd or named) and (hit := next((f for b in [*bases, *extra] if real(f := full(p, b))), '')):   # a name in full: a folder too large to search is looked at too
             return hit.replace('\\', '/')
     def files_only(w):
         """True for a word that names files alone: one file, or a * ? pattern whose every match is one."""
@@ -1374,7 +1400,7 @@ def _git_grep_one(text, W, k, bases, full, stores, lost, left, seen, asked):
     given, at = spec, [W[i + 1] for i, x in enumerate(W[:k]) if x == '-C']
     folders, unknown = _git_at(bases, at, full, left or [_PRIV_NODES], text, seen)
     if (lost or unknown or any(re.search(r'[$`]', c) for c in at)) and not (given and all(_PRIV_CODE_GLOB.search(x) for x in given)):
-        return lost if isinstance(lost, str) else 'a private file in a folder not known here (name the folder: git -C <full path> grep ..; a cd to a $variable anywhere in the call does this, even after the git: leave it out, or send what needs it as another call)'
+        return lost if isinstance(lost, str) else 'a private file in a folder not known here (name the folder: git -C <full path> grep ..; a cd to a $variable anywhere in the call does this, even after the git: leave it out, or send what needs it as another call; a loop over repos: write them out, one git -C each)'
     for b in folders:
         revs = ops if end < len(W) else [x for x in ops if re.fullmatch(r'[^:*?\s][^*?\s]*', x) and not os.path.exists(full(x, b))]   # looked up where git runs
         spec = [] if any('$' in x for x in given) else given + [x for x in ops if x not in revs]
@@ -1495,6 +1521,20 @@ def _moved(verb, A):
     return None
 
 
+def _names_only(text):
+    """True when every `git ls-tree` of the text is handed --name-only / --name-status as a word of its own: its output holds no object id."""
+    from crafty.lib.guard_basetools import split_shell_statements
+    cut = re.sub(r"""("(?:\\.|[^"\\])*"|'[^']*'|\\.)|[()`]""", lambda m: m.group(1) or ' ; ', text)   # a substitution's end ends its words
+    for x in (x for s in split_shell_statements(cut, 'Bash') for x in s if 'ls-tree' in x):
+        W = _words(_no_redirects(x))
+        for k, w in enumerate(W):
+            if 'ls-tree' in w:
+                rest = W[k + 1:]
+                if w != 'ls-tree' or not {'--name-only', '--name-status'} & set(rest[:rest.index('--')] if '--' in rest else rest):
+                    return False
+    return True
+
+
 def _git_patch(text, bases, full, stores, lost=False, left=None):
     """The private file whose lines a git diff, show, log -p or stash show -p of the text would print: git names the files of that patch."""
     import time
@@ -1504,6 +1544,7 @@ def _git_patch(text, bases, full, stores, lost=False, left=None):
     git, asked, seen, moved, until = _g('_git'), set(), {}, [], time.monotonic() + 10   # one limit for all questions: the hook has 30 s
     known = r'git (?:merge-base|rev-parse)(?: [\w./@^~-]+)+'
     text = re.sub(rf'`({known})`', r'$(\1)', text)
+
     text = re.sub(rf'(?<!["\w$.])((?:\$\({known}\))[\w./@^~-]*)', r'"\1"', text)   # one word
 
     def names(b, query, spec):
@@ -1531,7 +1572,7 @@ def _git_patch(text, bases, full, stores, lost=False, left=None):
         if k >= len(W):
             continue
         A = W[k + 1:] + (['-p'] if shows and W[k:k + 2] == ['stash', 'show'] else [])
-        whole_blobs = W[k] == 'show' and bool(re.search(r'[`({][^)`}]*\bls-tree\b(?!(?:[^|;&\n)`\'"]|\'[^\'|;&\n)`]*\'|"[^"|;&\n)`]*")*\s--name-(?:only|status)\b)|\bls-tree\b(?!(?:[^|;&\n)`\'"]|\'[^\'|;&\n)`]*\'|"[^"|;&\n)`]*")*\s--name-(?:only|status)\b)(?:\\\n|(?!&&)[^;\n])*[|>]', text)) and any(re.fullmatch(r'\$\{?\w+\}?', x) for x in A) or W[k] == 'cat-file' and (any(re.match(r'--batch(?!-check|-all)', x) for x in A) or any(x in ('-p', 'blob') for x in A) and (fed or re.search(r'\bls-tree\b|--objects\b', text) and any(re.fullmatch(r'\$\{?\w+\}?', x) for x in A)))   # objects by hash: no path to judge
+        whole_blobs = W[k] == 'show' and bool(re.search(r'[`({][^)`}]*\bls-tree\b|\bls-tree\b(?:\\\n|(?!&&)[^;\n])*[|>]', text)) and not _names_only(text) and any(re.fullmatch(r'\$\{?\w+\}?', x) for x in A) or W[k] == 'cat-file' and (any(re.match(r'--batch(?!-check|-all)', x) for x in A) or any(x in ('-p', 'blob') for x in A) and (fed or re.search(r'\bls-tree\b|--objects\b', text) and any(re.fullmatch(r'\$\{?\w+\}?', x) for x in A)))   # objects by hash: no path to judge
         fed = fed or any('{}' in x for x in A) or W[k] == 'fast-export' or whole_blobs or W[k] == 'archive' and not any(re.match(r'-o|--ou', x) for x in A)
         tree = W[k] == 'archive'
         query = (['log'], A[A.index('--') + 1:] if '--' in A else [x for x in A if x[:1] != '-'][1:] if tree else []) if W[k] in ('fast-export', 'archive') and fed or whole_blobs else _patch_query(W[k], A)
@@ -1547,17 +1588,18 @@ def _git_patch(text, bases, full, stores, lost=False, left=None):
         if (lost or unknown or any(re.search(r'[$`]', c) for c in at)) and not (spec and all(_PRIV_CODE_GLOB.search(x) for x in spec)):
             return lost if isinstance(lost, str) else 'a private file in a folder not known here (name the folder)'
         for b in folders:
-            if not os.path.isdir(b) or (b, len(moved), *query, '--', *spec) in asked:
+            if not os.path.isdir(b) or (b, len(moved), *query, *(A if whole_blobs else ()), '--', *spec) in asked:
                 continue
-            asked.add((b, len(moved), *query, '--', *spec))
+            asked.add((b, len(moved), *query, *(A if whole_blobs else ()), '--', *spec))
             if fed:   # commits a pipe names, a whole history: any tracked one counts
                 top, held = _tracked(git, b, spec, stores)
                 if held is None:
                     return _PRIV_SLOW
                 if hit := next((f for f in held if whole or not _GP_BINARY.search(f)), ''):
                     return f'{top}/{hit} (name the commits)'
-                continue
-            ask = [re.sub(rf'\$\(({known})\)', lambda m: git('-C', b, *m.group(1).split()[1:]).out.strip() or m.group(0), x) for x in query]
+                if not (whole_blobs and W[k] == 'show' and _patch_query(W[k], A)):
+                    continue   # a blob listing beside a show: the patch's own names too (a deleted file is not tracked)
+            ask = [re.sub(rf'\$\(({known})\)', lambda m: git('-C', b, *m.group(1).split()[1:]).out.strip() or m.group(0), x) for x in (_patch_query(W[k], A)[0] if fed else query)]
             if any(re.search(r'[$`]', x) for x in ask):
                 continue   # a commit computed at run time: out of reach, like a computed name
             for kind, refs, new in moved:   # what an earlier command of the call commits, stages or checks out is not there yet
@@ -2041,11 +2083,14 @@ def check_secrets(a, verb=None):
         return why
     if guard_client.private_reader(a.get('hook')):
         return None
+    if why := _env_print(str(a.get('cmd') or ''), str(a.get('raw') or '')):
+        return why
     if _TOKEN_PRINT.search(str(a.get('cmd') or '')):
         return ('kit guard: this prints a login token: only the coordinator and kitty see it (rule private-file). Check the login without it: gh auth status, glab auth status, '
                 'gws auth status; git and the CLIs use the saved login themselves')
     raw, cwd = str(a.get('raw') or ''), str((a.get('hook') or {}).get('cwd') or '')
-    skips = None if (a.get('hook') or {}).get('tool_name') == 'PowerShell' or _own(raw) else set()   # ref-ok: the other shell takes no bash function
+    hook = a.get('hook') or {}   # a Monitor drops a rewrite: its search is refused instead
+    skips = None if hook.get('tool_name') == 'PowerShell' or hook.get('monitor') or _own(raw) else set()   # ref-ok: the other shell takes no bash function
     if why := private_command(raw, cwd, skips):
         return why
     scripts = [raw] if (a.get('hook') or {}).get('tool_name') == 'PowerShell' else [   # ref-ok: the other shell's tool

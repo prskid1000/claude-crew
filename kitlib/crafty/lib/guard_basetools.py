@@ -1,7 +1,7 @@
 """Guard rule base-tools: a shell command runs; its long reads, diffs and waits run capped or with one hint, ending a process or starting
 another agent from the shell is denied. The case-clash hint of an agent's own script edits.
 Usage: imported by crafty.lib.guard (registers its rule at import). Exit codes: none (library).
-Sections: L16-50 edits · L53-250 base tools · L253-626 small reads · L629-944 check"""
+Sections: L16-50 edits · L53-250 base tools · L253-626 small reads · L629-941 check"""
 import json, os, re, shlex, time
 
 from _kit import adapters, paths
@@ -599,7 +599,7 @@ def read_plan(raw, cwd):
                 i = 2 if plain[:1] and plain[0][0] == '-C' else 0
                 _need(len(plain) > i and plain[i][0] in _GIT_READS and all(re.fullmatch(_GIT_READS[plain[i][0]], x) for x, _, _ in plain[i + 1:]) and not any(_git_opens(x) for x, _, _ in plain))
                 if plain[i][0] == 'grep' and not bound and nxt not in ('&&', '||') and not any(re.fullmatch(r'-[a-zA-Z]*[clL][a-zA-Z]*', x) for x, q, _ in plain[i + 1:] if not q):
-                    cuts.append((end, _int('guard.grepMaxLines') or 60, True))
+                    cuts.append((end, _int('guard.grepMaxLines') or 60))
                 continue
             if head == 'wc':
                 n = len(_paths_of(_opts(plain, r'-[lcwm]+')[1], cwd, made, seen))
@@ -619,7 +619,7 @@ def read_plan(raw, cwd):
                 fits = n is not None and n <= lines
             if not fits and not bound:
                 _need(nxt not in ('&&', '||'))   # its exit code decides what runs next
-                cuts.append((end, lines, False))
+                cuts.append((end, lines))
         _need(not cuts or raw == typed and '$?' not in raw)   # no place to cut inside a loop; a cut would change what $? says
         return cuts
     except (_Unplain, OSError, ValueError, IndexError):
@@ -821,12 +821,11 @@ def check_base_tools(a, verb=None):
                         and str(hook.get('permission_mode') or '').lower() == 'bypasspermissions' and not re.search(r'(^|\s)#', _QUOTED.sub('""', base_.splitlines()[-1]))):
                     gc, hit['grp'] = git_cap(), hit.get('grp') or st is not sts[-1]   # an earlier statement (git diff a; git diff b): the whole call is capped (revy 12-23: 6.6k)
                     hit['cap'], hit['n'] = (f'{{ {base_}\n}}' if hit['grp'] else base_) + f' | head -n {gc} | head -c {git_cap_chars()}', gc   # chars too: 177 long diff lines were 5.4k tokens (revy 12-23)
-                    if log and not hit['grp']:   # a bad ref still fails; 141: the cut ended it
-                        hit['cap'] += '; (r=${PIPESTATUS[0]}; [ $r = 141 ] || exit $r)'
+                    hit['cap'] += '; (r=${PIPESTATUS[0]}; [ $r = 141 ] || exit $r)'   # a bad ref still fails; 141: the cut ended it
                     hit['more'] = ('more: one diff per call; the cap covers the whole call, so a later command may be cut or missing: run it alone' if hit['grp']
                                    else '' if big_git else f'more: the same call | sed -n {gc + 1},{2 * gc}p')
                     if st is sts[-1]:   # the last statement alone: the fallback when the group cannot run
-                        hit['last'] = (f'{base_} | head -n {gc} | head -c {git_cap_chars()}', '' if big_git else f'more: the same call | sed -n {gc + 1},{2 * gc}p')
+                        hit['last'] = (f'{base_} | head -n {gc} | head -c {git_cap_chars()}; (r=${{PIPESTATUS[0]}}; [ $r = 141 ] || exit $r)', '' if big_git else f'more: the same call | sed -n {gc + 1},{2 * gc}p')
                 elif bash and len(pipe) > 1 and not big_git:   # a prompting mode: the note alone
                     say('bigdiff', f'the pipe keeps more than {git_cap()} lines (usage.context.bigResultTokens)', 'a smaller range', f'| sed -n 1,{git_cap()}p')
     tv = ti.get('timeout')
@@ -853,13 +852,11 @@ def check_base_tools(a, verb=None):
             notes[at] = f'kit guard: {shown}; the rest: {eg} (base-tool bigdiff)'
     if plan and not hit.get('grp'):   # grp: the whole call is capped already
         base_ = out = re.sub(r'[\s;]+$', '', raw)
-        for at, n, told in reversed(plan):
-            out = f"{out[:at]} | {_told_cut(n) if told else f'head -n {n} | head -c {git_cap_chars()}'}{out[at:]}"
-        if plan[-1][2] and plan[-1][0] == len(base_):   # the call's last step ends with its own exit code, not awk's: a failed grep is no 'no hits'
+        for at, n in reversed(plan):
+            out = f"{out[:at]} | {_told_cut(n)}{out[at:]}"   # says so only when it hid something
+        if plan[-1][0] == len(base_):   # the call's last step ends with its own exit code, not awk's: a failed grep is no 'no hits'
             out += '; (exit ${PIPESTATUS[@]: -2:1})'
         hit['cap'] = hit['cap'].replace(base_, out, 1) if hit.get('cap') else out
-        if any(not told for _, _, told in plan):
-            notes.append(f'kit guard: long output capped ({", ".join(str(n) for _, n, told in plan if not told)} lines, {git_cap_chars()} chars): more: Read / Grep with offset (base-tool read)')
     if bypass and not bg and not hit.get('cap'):
         hit['cap'] = _filed_cut(raw, hook)
     if hit.get('cap') or new:
