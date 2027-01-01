@@ -437,8 +437,20 @@ def test_release_tag_that_fails_exits_1(kitbag, tmp_path, monkeypatch, capsys):
     assert 'tag v0.0.1: tag exists' in capsys.readouterr().out
 
 
-def test_a_fault_counts_on_this_machines_day(kitbag):
+def test_a_fault_counts_on_this_machines_day(kitbag, tmp_path, monkeypatch):
     import datetime
     fx = kitbag.plugin('faults')
-    at = datetime.datetime(2027, 1, 2, 0, 10).astimezone()   # just past local midnight
-    assert fx.local_day(at.astimezone(datetime.timezone.utc).isoformat()) == at.date() and fx.local_day('') is None
+    now = datetime.datetime.now().astimezone()
+    if not now.utcoffset():
+        pytest.skip('UTC: the local day is the UTC day')
+    at = now.replace(hour=0, minute=10) if now.utcoffset() > datetime.timedelta() else now.replace(hour=23, minute=50)   # another day in UTC
+    stamp = at.astimezone(datetime.timezone.utc).isoformat()
+    assert fx.local_day(stamp) == at.date() and fx.local_day('') is None
+    tx, days = tmp_path / 'tx', []
+    tx.mkdir()
+    blocks = ({'type': 'tool_use', 'id': 'i', 'name': 'Bash', 'input': {'command': 'x'}}, {'type': 'tool_result', 'tool_use_id': 'i', 'content': 'Exit code 1\nTraceback (most recent call last):\nKeyError: 1'})
+    (tx / 'agent-a.jsonl').write_text(''.join(json.dumps({'timestamp': stamp, 'message': {'content': [b]}}, separators=(',', ':')) + '\n' for b in blocks), encoding='utf-8')
+    monkeypatch.setattr(fx, 'fault_roots', lambda: [('claude', str(tx), '*.jsonl')])
+    monkeypatch.setattr(fx, 'kit_path', lambda *a, **k: str(tmp_path / 'cursor.json'))
+    monkeypatch.setattr(fx, 'log_file', lambda s, day=None, create=False: days.append(day) or str(tmp_path / 'faults.jsonl'))
+    assert fx.fault_scan(2) == 1 and days == [at.date()]

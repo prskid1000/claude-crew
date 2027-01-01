@@ -2,7 +2,7 @@
 section's checked never older than the sweep; /events sends a live event on a section write; the collector gathers only for a
 viewer and a changed Runs source; dash_live's rows; a section file is never kept by the browser; /api/running is this page's alone. Data only: UI changes are proved by kitbag.py ui-check (owner 2026-12-04).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area kitbag-serve-live. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import json, sys
+import json, os, sys
 import os.path as osp
 
 import pytest
@@ -239,7 +239,13 @@ def test_ensure_starts_a_down_server_restarts_a_late_sweep(sv, monkeypatch, kitb
     monkeypatch.setattr(sv, 'server_url', lambda: '')
     monkeypatch.setattr(sv, '_state', lambda: {'port': 1, 'pid': 0})
     monkeypatch.setattr(sv, '_alive', lambda st, t=1.0: True)
-    assert sv.ensure() == 'UP (busy) http://127.0.0.1:1/' and not did   # a slow answer is not "down"
+    with monkeypatch.context() as m:
+        m.setattr(sv, 'sweep_late', lambda: '')
+        m.setattr(sv, 'sweep_dead', lambda: '')
+        assert sv.ensure() == 'UP (busy) http://127.0.0.1:1/' and not did   # a slow answer is not "down"
+    with monkeypatch.context() as m:   # busy and late: never a healthy 'UP ' line
+        m.setattr(sv, 'sweep_late', lambda: 'late')
+        assert sv.ensure().startswith('BUSY http://127.0.0.1:1/: late') and not did
     monkeypatch.setattr(sv, '_alive', lambda st, t=1.0: False)
     assert sv.ensure() == 'STARTED: it was down' and did == ['start']
     up = iter(['http://x/', 'http://x/'] + [''] * 5)
@@ -252,6 +258,12 @@ def test_ensure_starts_a_down_server_restarts_a_late_sweep(sv, monkeypatch, kitb
     monkeypatch.setattr(sv, 'server_url', lambda: 'http://x/')
     did.clear()
     assert 'still answers' in sv.ensure(wait_stop=0) and did == ['stop']   # an old server outliving the wait: no second start
+    up = iter(['http://x/'])
+    with monkeypatch.context() as m:   # silent after its stop, its process still there: no second start
+        m.setattr(sv, 'server_url', lambda: next(up, ''))
+        m.setattr(sv, '_state', lambda: {'started': '2020-01-01T00:00:00Z', 'pid': os.getpid()})
+        did.clear()
+        assert sv.ensure(wait_stop=0).startswith('RESTART FAILED') and did == ['stop']
     monkeypatch.setattr(sv, 'stop', lambda: False)
     assert sv.ensure().startswith('RESTART FAILED: ')   # a refused stop is said, never a RESTARTED
     monkeypatch.setattr(sv, '_sweep_end', lambda: time.time() - lim + 30)   # a sweep running its whole limit: on time

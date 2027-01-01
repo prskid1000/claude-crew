@@ -542,3 +542,11 @@ def test_key_readers_index_forms(tmp_path, kitbag):
         'dyn.sub': 'kitlib/a.py:4', 'docs.api.code': 'kitlib/a.py:5', 'obj.weakName': 'kitlib/a.py:6', 'never.seen': '',
         'check.waitSec': '', 'check.nope': '',
     }
+
+
+def test_settings_check_names_a_bad_value_in_a_layer_file(kitbag, tmp_path, monkeypatch):
+    sc = kitbag.plugin('settings_check')
+    vals = {'mr': {'uiFilesRx': '('}, 'supervise': {'ramActPct': 900}}
+    monkeypatch.setattr(sc, 'config_layers', lambda _: [('machine', vals)])
+    got = sorted(p[1] for p in sc.settings_check(str(tmp_path), files=[])[0] if p[0] == 'SET-VALUE')
+    assert got == ['machine layer mr.uiFilesRx', 'machine layer supervise.ramActPct']
