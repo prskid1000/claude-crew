@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L40-369 rules · L372-583 diff checks · L586-889 context · L892-966 verb · L969-1173 selftest · L1176-1311 areas"""
+Sections: L40-371 rules · L374-585 diff checks · L588-891 context · L894-968 verb · L971-1176 selftest · L1179-1314 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 from _kit.os_ import PROSE_UNRUN, prose_unrun
@@ -127,7 +127,9 @@ def r_ui(c):
     said = line.group(3).strip().strip('*|` ')
     if re.search(r'(?i)not a UI change', said):
         return [('UI', f'"UI: not a UI change" but UI files changed ({", ".join(ui[:3])})', '"UI: <committed spec or screenshot link>"')]
-    if not said or re.match(r'(?i)(none|pending|todo|tbd|n/?a)(?![\w./-])', said) or not re.search(r'https?://|\]\(|[\w.-]+[/\\][\w.-]+|[\w-]+\.[a-z]{2,4}\b', said):
+    link = re.search(r'https?://|\]\(', said)
+    proof = link or re.search(r'[\w.-]+[/\\][\w.-]+|[\w-]+\.[A-Za-z]\w{1,7}\b', said)
+    if not proof or not link and re.match(r'(?i)(none|pending|todo|tbd|n/?a)(?![\w./-])', said):
         return [('UI', f'UI files changed ({", ".join(ui[:3])}) and the "UI:" line names no proof: "{said[:40]}"', '"UI: <committed spec or screenshot link>"')]
     return []
 
@@ -996,7 +998,8 @@ def selftest():
     ex('UI: UI files and no UI line', 'UI' in codes({**good, 'uiFiles': ['src/a.html']}))
     ui = lambda v: 'UI' in codes({**good, 'uiFiles': ['src/a.html'], 'body': body.replace('Not run: nothing', 'Not run: nothing' + chr(10) + 'UI: ' + v)})
     ex('UI: a word is no proof', all(ui(v) for v in ('none', 'pending', 'n/a', 'todo', 'looks fine')))
-    ex('UI: a link or a path is', not any(ui(v) for v in ('e2e/a.spec.ts', 'https://x.test/shot', '[shot](u)', 'shot.png')))
+    ex('UI: a link or a path is', not any(ui(v) for v in ('e2e/a.spec.ts', 'https://x.test/shot', '[shot](u)', 'shot.png', 'Shot.PNG', 'login.feature',
+                                                  'none changed visually; screenshot https://x.test/a', 'N/A for mobile, web: [shot](https://x)')))
     ex('UI: "not a UI change" with UI files changed', 'UI' in codes({**good, 'uiFiles': ['src/a.html'], 'body': body.replace('Not run: nothing', 'Not run: nothing\nUI: not a UI change')}))
     ex('DOCS: "Testing doc: see task" is no link', 'DOCS' in codes({**good, 'body': body.replace('Testing doc: https://d/1', 'Testing doc: see task')}))
     ex('TRACKER: no task link', 'TRACKER' in codes({**good, 'body': body.replace('https://t/t/T1', 'T1')}))

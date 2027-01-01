@@ -339,6 +339,16 @@ def test_jest_and_pytest_runs_the_step_repairs(tmp_path, monkeypatch):
     (tmp_path / 'test_else.py').write_text('')
     assert C.outside_path(str(slot), 'python -m pytest jest.config.js') == ''
     assert C.outside_path(str(slot), f'"{sys.executable}" -m pytest -c "{slot / "jest.config.js"}" ../../test_else.py::test_a') == '../../test_else.py::test_a'
+    store = tmp_path / 'store'
+    store.mkdir()
+    (store / 'x.js').write_text('')
+    if os.name == 'nt':
+        subprocess.run(['cmd', '/c', 'mklink', '/J', str(slot / 'linked'), str(store)], check=True, capture_output=True)
+    else:
+        os.symlink(store, slot / 'linked')
+    assert C.outside_path(str(slot), 'node linked/x.js') == ''   # as written: inside the checkout
+    assert C.outside_path(str(slot), f'node "{tmp_path / "kitlib" / "crafty" / "spec.mjs"}" a.spec.ts') == ''  # ref-ok: a kit path built in a temp folder
+    assert C.outside_path(str(slot), 'python -m pytest -s ../../test_else.py') == '../../test_else.py'
     kit, venv = tmp_path / 'kitsite', tmp_path / 'proj'
     kit.mkdir(), venv.mkdir()
     (kit / 'onlykit.py').write_text('')

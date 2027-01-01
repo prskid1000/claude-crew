@@ -519,7 +519,7 @@ def test_mr_note_uses_the_body_only_where_the_host_has_no_comments(monkeypatch):
 def test_checks_that_ran_nothing_get_no_tick():
     import devtools as r
     assert r.check_ok('0 failed, 12 passed')
-    assert not any(r.check_ok(x) for x in ('', '0 passed', '12 passed, 2 failures', None))
+    assert not any(r.check_ok(x) for x in ('', '0 passed', '12 passed, 2 failures', None, '2 of 5 passed', 'exit 1, 40 passed'))
 
 
 def test_a_spec_path_read_as_control_characters_is_refused(capsys):
@@ -528,4 +528,18 @@ def test_a_spec_path_read_as_control_characters_is_refused(capsys):
     with pytest.raises(SystemExit):
         r.load_spec('{"change": "see D:\\new\\table"}')
     assert 'change' in capsys.readouterr().err
+    assert r.load_spec('{"change": "Q: keep it?\\nA:\\nYes"}') and r.load_spec('{"change": "Option B:\\nnone\\n"}')
     assert r.load_spec('{"change": "Plan B:\\nsecond line"}') and r.load_spec('{"change": "D:\\\\new\\\\table"}')
+
+
+def test_a_refused_body_update_is_not_reported_as_written(monkeypatch, capsys):
+    import re
+    import devtools as d
+    monkeypatch.setattr(d, 'NO_DOCS', '')
+    monkeypatch.setattr(d, 'docs', lambda: [{'required': True, 'key': 'testing-doc', 'mrLabel': 'Testing doc'}])
+    monkeypatch.setattr(d, 'task_link', lambda: 'tracker/t/')
+    monkeypatch.setattr(d, 'doc_link_rx', lambda x: re.compile('Testing doc: http'))
+    monkeypatch.setattr(d, '_mr_task', lambda *a: 'T1')
+    monkeypatch.setattr(d, 'with_doc_lines', lambda body, tid: (body + ' Testing doc: https://d', []))
+    got = d._merge_docs({'title': 't'}, 'g/r', '5', lambda v, **a: {'raw': 'error: 403'}, 'tracker/t/T1')
+    assert got.endswith('NOT_MERGED') and 'lines written' not in capsys.readouterr().err

@@ -7,7 +7,7 @@ hook's job); repos[].lint [{glob, run}] adds any other ({files}: quoted repo pat
 Skipped: the kit, a main checkout (linked worktrees only), steps.dev.precheck.LINT off, RAM under gate.keepFreeGB + 1 GB (the build gate's floor).
 Exit codes: 0 clean or skipped (hook: always 0, findings go back as a block reason, LINT warn: as context; git + tools share one 55 s deadline) · 1 findings · 2 usage · 3 not run (RAM, a tool crashed)
 · 4 no findings, but changed code files had no linter (LINT SKIPPED line).
-Sections: L21-124 context · L127-151 changed · L154-313 tools · L316-396 main
+Sections: L21-124 context · L127-151 changed · L154-314 tools · L317-397 main
 """
 import json, os, re, shlex, subprocess, sys, time
 import os.path as osp
@@ -294,6 +294,7 @@ def lint(root, rels, base, hook):
     for tool, call in (('eslint', lambda: eslint(root, rels, ms)), ('prettier', lambda: prettier(root, rels, ms) if hook else []),
                        ('repos[].lint', lambda: custom(root, rels, row, ms))):
         if hook and time.time() - resting(root, f'late {tool}') < REST_SEC:
+            found.append({'file': rels[0], 'line': 0, 'msg': f'{tool} ran out of time and rests up to {REST_SEC // 60} min', 'always': True, 'crash': True})
             continue
         t0, got = time.time(), call()
         if hook and time.time() - t0 >= min(ms / 1000, HOOK_SEC) - 1:
@@ -377,7 +378,7 @@ def main(argv):
         print(f"lint_changed: {m}", file=sys.stderr)   # a tool fault is no finding of the edit
     if not found and crashed and time.time() - resting(top['root'], 'said') >= REST_SEC:   # a hook that ends 0 shows no stderr: the file would read as clean
         resting(top['root'], 'said', time.time())
-        print(json.dumps({'hookSpecificOutput': {'hookEventName': 'PostToolUse', 'additionalContext': f'lint_changed: this edit was NOT linted: {crashed[0]}'[:600]}},
+        print(json.dumps({'hookSpecificOutput': {'hookEventName': 'PostToolUse', 'additionalContext': f'lint_changed: this edit, and any in the next {REST_SEC // 60} min with the same fault, was NOT linted: {crashed[0]}'[:600]}},
                          ensure_ascii=False, separators=(',', ':')))
     if found:
         lines = '\n'.join(f"{f['file']}:{f['line']} {f['msg']}" for f in found[:15])

@@ -310,6 +310,13 @@ def test_wt_remove_name(module_kit, worktrees, monkeypatch):
     code = wt(module_kit, r, 'remove', '-Name', 'a', cwd=r / 'outer').returncode
     assert 0 not in bad and code == 0 and not (r / 'wt' / 'a-outer').exists()
     assert all((r / 'wt' / f'{n}-outer').exists() for n in ('ab', 'c-1', 'c-2')) and (r / 'outer' / '.git').exists()
+    from pathlib import Path
+    ix = Path((r / 'wt' / 'ab-outer' / '.git').read_text().split(':', 1)[1].strip()) / 'index'
+    kept = ix.read_bytes()
+    ix.write_bytes(b'no index')
+    blind = wt(module_kit, r, 'remove', '-Name', 'ab', cwd=r / 'outer')
+    assert blind.returncode and 'git gave no status' in ' '.join(blind.out.split()) and (r / 'wt' / 'ab-outer').exists()
+    ix.write_bytes(kept)
     from _kit import paths
     monkeypatch.delenv('CLAUDE_RUNTIME', raising=False)   # the child's runtime: <kit>/.runtime
     beat = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.000Z')   # _remove: a live_claims row refuses all but its own session

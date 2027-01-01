@@ -3,7 +3,7 @@ Usage: crafty.py check [-Dir d] [-Step quick|compile|typecheck|lint|test|e2e|bui
   [-Since yyyyMMddHHmmss] [-Show] [-Touched] [-Full] [-KnownBugs] [-RealAngular] [-Force] [-Lane <env>] [-Cmd "<runner command>"] [-Agent <id>]
 Exit codes: 0 ok · the failing step's code · 1 refused · 2 usage / no such step · 3 gate or test lock · 4 no container engine · 5 UNRUN / NOT_TESTED.
 Sections: L24-72 lock · L75-194 repo · L197-254 python env · L257-355 e2e lanes · L358-547 e2e · L550-578 migrations ·
-  L581-1092 steps
+  L581-1097 steps
 """
 import datetime as dt, fnmatch, glob, importlib.util, json, os, os.path as osp, re, sys, time
 from typing import Literal
@@ -685,17 +685,22 @@ def dot_folder_match(d, cmd):
 
 
 def outside_path(d, cmd):
-    """The first argument of a -Cmd runner that names a file or folder outside d's checkout ('' = none); the program and a settings file may."""
-    top = _git(d, 'rev-parse', '--show-toplevel')[1].strip()
-    if not top:
+    """The first argument of a -Cmd runner that names a file or folder outside d's checkout ('' = none); the program, a settings file
+    and the kit's spec runner may. Paths count as written: a linked node_modules is the checkout's own."""
+    rc, up = _git(d, 'rev-parse', '--show-cdup')[:2]
+    if rc:
         return ''
+    low = lambda p: osp.normcase(osp.abspath(p)).rstrip('\\/') + os.sep
+    top = low(osp.join(d, up.strip()))
     words = [w.strip('"\'') for w in re.findall(r'"[^"]*"|\'[^\']*\'|\S+', cmd)]
+    maven = words and re.search(r'(?i)(?:^|[\\/])mvn[wd]?(?:\.cmd|\.bat)?$', words[0])
+    conf = ('-c', '--config', '--rootdir', '--file', '--settings') + (('-f', '-s') if maven else ())
     for prev, w in zip(words, words[1:]):
         p = w.split('::')[0]
-        if w.startswith('-') or prev in ('-c', '--config', '--rootdir', '-f', '--file', '-s', '--settings') or not re.search(r'[\\/]|^\.\.$', p):
+        if w.startswith('-') or prev in conf or not re.search(r'[\\/]|^\.\.$', p) or re.search(r'(?:^|[\\/])(?:run-specs[^\\/]*|spec\.mjs)$', p):  # ref-ok: run-specs is the name being matched
             continue
         full = osp.join(d, p)
-        if osp.exists(full) and not (_full(full) + os.sep).startswith(_full(top) + os.sep):
+        if osp.exists(full) and not low(full).startswith(top):
             return w
     return ''
 
@@ -1056,7 +1061,7 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
             if s == 'test' and tl and re.search(r'\b(mvn|mvnw|mvnd)\b', cmd) and not ct.tests_ran(d, bt0.timestamp()):   # its flags let a name that matches nothing pass
                 print(f'[check] exit 5: no test ran for -Tests {tests}: no such test class (not a pass){"; " + left if left else ""}')
                 return 5
-            if s == 'test' and tl and re.search(r'\b(mvn|mvnw|mvnd)\b', cmd) and (gone := ct.classes_not_run(d, bt0.timestamp(), [t for t in tl if t in cmd])):
+            if s == 'test' and tl and re.search(r'\b(mvn|mvnw|mvnd)\b', cmd) and (gone := [n for n in ct.classes_not_run(d, bt0.timestamp(), [t for t in tl if t in cmd]) if not ct.skipped_by_design(d, n, cmd)]):
                 print(f'[check] exit 5: no test ran for {", ".join(gone)}: no such test class (not a pass)')
                 return 5
             if s == 'test' and tl and re.search(r'\bdotnet\b.*\btest\b', cmd):
