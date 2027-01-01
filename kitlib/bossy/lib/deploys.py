@@ -6,7 +6,7 @@
 intest: deploy_intest.py · request, record, plan: deploy_plan.py · supervise_flags_deploys and deploy words: deploy_supervise.py (re-exported here).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L20-313 helpers · L316-373 deploy · L376-534 run · L537-551 health · L554-672 restart · L675-697 moved"""
+Sections: L20-313 helpers · L316-373 deploy · L376-534 run · L537-551 health · L554-693 restart · L696-718 moved"""
 import base64, concurrent.futures, contextlib, datetime, functools, glob, importlib, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -602,6 +602,28 @@ def busy_check(busy):
             "if [ -n \"$F\" ]; then echo \"CHECKFAIL=$*\"; exit 0; fi")
 
 
+def _host_args(s, lines, sec):
+    """The ssh arguments that run these shell lines (bash) on deploys[].ssh's host."""
+    from pokey.lib import deployed
+    b64, key = base64.b64encode('\n'.join(lines).encode('utf-8')).decode(), deployed.ssh_key(s)
+    return (['-i', key] if key else []) + ['-o', 'BatchMode=yes', '-o', f'ConnectTimeout={min(15, sec)}', '-o', 'StrictHostKeyChecking=accept-new', s.get('host'), f'echo {b64} | base64 -d | bash']
+
+
+def host_busy(d):
+    """One bounded look with the target's own busy check: (busy | idle | unknown, what it saw); ('', '') = the target has none."""
+    from pokey.lib import deployed
+    s = d.get('ssh') or {}
+    if not s.get('host') or not s.get('busy'):
+        return '', ''
+    sec = int(util.fparam('deploy.sshTimeoutSec') or 30)
+    got = deployed.bounded_ssh(_host_args(s, [busy_check(s['busy']), 'echo IDLE=1'], sec), sec + 15)
+    got = got if isinstance(got, list) else str(got or '').splitlines()
+    if 'BUSY=1' in got:
+        return 'busy', ' | '.join(x[5:] for x in got if x.startswith('LIVE='))
+    bad = next((x[10:] for x in got if x.startswith('CHECKFAIL=')), '')
+    return ('idle', '') if 'IDLE=1' in got else ('unknown', f'the busy check failed on {s["host"]} (exit {bad} of its parts)' if bad else f'the busy check got no answer from {s["host"]}')
+
+
 def deploy_restart_ssh(t, d, service='', wait_minutes=None, recheck_seconds=None, ungated=False):
     """Restart target service over SSH returning serialized output lines (exit 1 refused / failed, 2 usage, 3 host busy)."""
     wait_minutes = util.fparam('deploy.restartWaitMinutes') if wait_minutes is None else wait_minutes
@@ -623,7 +645,7 @@ def deploy_restart_ssh(t, d, service='', wait_minutes=None, recheck_seconds=None
         end(f"REFUSED deploy restart {t}: no deploys[].ssh.busy (one shell pipeline that prints live work on the host, e.g. running agent turns): set it, or -Ungated when nothing on {s.get('host')} can be cut; nothing restarted", 1)
     end_at = time.time() + wait_minutes * 60
     done, busy_said = [], None
-    sec, key = int(util.fparam('deploy.sshTimeoutSec') or 30), deployed.ssh_key(s)
+    sec = int(util.fparam('deploy.sshTimeoutSec') or 30)
     sq = deployed.sq
     for _try in range(int(wait_minutes * 60 / max(1, recheck_seconds)) + 2):   # the REFUSED check below ends it first
         left = [v for v in svcs if v not in done]
@@ -635,8 +657,7 @@ def deploy_restart_ssh(t, d, service='', wait_minutes=None, recheck_seconds=None
             st = cmd(s, 'status', v)
             sh.append(f"$SU {cmd(s, 'restart', v)}; R=$?; echo \"DONE={v} $R\"; echo \"ACTIVE={v} {f'$({st} 2>/dev/null)' if st else ''}\"; [ $R -eq 0 ] || exit 0")
         sh.append('echo END=1')
-        b64 = base64.b64encode('\n'.join(sh).encode('utf-8')).decode()
-        args = (['-i', key] if key else []) + ['-o', 'BatchMode=yes', '-o', f'ConnectTimeout={min(15, sec)}', '-o', 'StrictHostKeyChecking=accept-new', s.get('host'), f'echo {b64} | base64 -d | bash']
+        args = _host_args(s, sh, sec)
         try:
             with stops.acting(f'restart {t}'):   # each try: a stop may come while the host is busy
                 got = deployed.bounded_ssh(args, sec + 120)

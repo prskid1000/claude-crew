@@ -236,6 +236,34 @@ def test_text_nobody_can_place_is_never_overwritten(live_text, monkeypatch, caps
     assert 'own link' not in capsys.readouterr().err and 'https://h/kit2' in live_text['T'], live_text['T']   # the kit's own old link
 
 
+def test_one_bug_per_key_whichever_command_opened_it(live_text, monkeypatch, capsys):
+    """N356: tracker create -Key and tracker bug -Key find each other's task, in any list state and under any title; create never writes over the other's text."""
+    from _kit import tracker
+    from crafty.lib import tracker_verb as tv
+    said, made, new = [], [], tracker.new_task
+    monkeypatch.setattr(tracker, 'url', lambda i: f'https://h/{i}')
+    monkeypatch.setattr(tracker, 'set_comment', lambda *a: said.append(a))
+    monkeypatch.setattr(tracker, 'get_tasks', lambda *a: [])   # the list shows no such title
+    monkeypatch.setattr(tracker, 'new_task', lambda *a, **k: made.append(a[1]) or new(*a, **k))
+    create = lambda key, text, *a: (tv.tracker_('create', '-Key', key, '-Name', f'[Bug] {text[:9]}', '-Description', text, *a), json.loads(capsys.readouterr().out))[1]
+    bug = lambda key, md: tracker.add_ask_bug('', key, f'{md[:9]} again', '', [{'label': 'D', 'sig': [], 'md': md, 'group': ''}], 'L1', top=True)
+    create('watch-dev-a', 'Seen 1 time.')
+    assert bug('watch-dev-a', 'saw it')['action'] == 'appended' and len(made) == 1 and all(x in live_text['NEW'] for x in ('Seen 1 time.', 'saw it')), (made, live_text['NEW'])
+    bug('watch-dev-b', 'saw that')
+    was = live_text['NEW']
+    got = create('watch-dev-b', 'Seen 2 times.')
+    assert got['reused'] and 'comment' in got['textKept'] and len(made) == 2 and live_text['NEW'] == was and said[-1][0] == 'NEW' and said[-1][2] == 'Seen 2 times.', (got, made, said)
+    create('watch-dev-b', 'Seen 3 times.', '-Force')
+    assert live_text['NEW'] == was and len(made) == 2   # -Force drops lines of a text create wrote, never the other command's section
+    monkeypatch.setattr(tracker, 'status_is', lambda *a: True)   # closed: a new one
+    assert bug('watch-dev-b', 'saw it anew')['action'] == 'created' and len(made) == 3
+    monkeypatch.setattr(tracker, 'DRY', True)
+    bug('watch-dev-c', 'dry')
+    monkeypatch.setattr(tracker, 'DRY', False)
+    from _kit.ask_bugs import key_file
+    assert not os.path.exists(key_file('watch-dev-c')) and os.path.exists(key_file('watch-dev-b'))
+
+
 def test_a_keyed_text_is_recorded_only_when_written(live_text, monkeypatch, capsys):
     """tracker create -Key and tracker bug -Key: a dry run records nothing; text of unknown origin stays; the bug's new text then goes into a comment."""
     from _kit import tracker

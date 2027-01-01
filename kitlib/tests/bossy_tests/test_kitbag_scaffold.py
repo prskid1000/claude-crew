@@ -120,12 +120,17 @@ def test_bundle_check_flags_and_rebuilds_stale(kc):
     with open(srcs[-1], 'ab') as fh:
         fh.write(b'// bundle test marker\n// a CRLF line\r\n')   # one CRLF line: the bundle stays all LF
     chk = kb(kc, 'bundle', '--check')
-    assert re.search(r'STALE workflows/buildy\.js', chk.stdout + chk.stderr) and re.search(r'BUNDLE-STALE\s+workflows/buildy\.js', kb(kc, 'lint', '--no-flow').stdout)
+    assert re.search(r'STALE workflows/buildy\.js', chk.stdout + chk.stderr)
     assert not osp.exists(osp.join(os.environ['CLAUDE_RUNTIME'], 'cache', 'kit-flow-model.json'))   # conftest pytest_configure: a git test kit's lint reads the flow cache, writes none
     with open(srcs[-1], 'ab') as fh:   # a function declared twice: node --check passes, the module run fails
         fh.write(b'function DUPX() {}\nfunction DUPX() {}\n')
     kb(kc, 'bundle')
-    assert re.search(r'WF-DUP-DECL\s+workflows/buildy\.js', kb(kc, 'lint', '--no-flow').stdout)
+    other = Path(kc, 'workflows', 'testy', 'p2-run.js')
+    was = other.read_bytes()
+    other.write_bytes(was + b'// stale\n')
+    lint = kb(kc, 'lint', '--no-flow').stdout   # one whole lint (20 s) finds both
+    other.write_bytes(was)
+    assert re.search(r'WF-DUP-DECL\s+workflows/buildy\.js', lint) and re.search(r'BUNDLE-STALE\s+workflows/testy\.js', lint)
     with open(srcs[-1], 'rb') as fh:
         keep = fh.read().replace(b'function DUPX() {}\nfunction DUPX() {}\n', b'')
     Path(srcs[-1]).write_bytes(keep)

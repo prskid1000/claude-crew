@@ -4,12 +4,13 @@ scope extension, comment deletion, and CLI flag parsing. Spec = facts (JSON), ne
 docs: {<process.docs key>: url}, decisions: [{id, question, answer, by, at}], subtasks: [{code, desc}], waitsOn, wave, proseOk}.
 Usage: crafty.py tracker <verb> ...; publish_task_spec(spec, task='') is imported by task_items.task_group.
 Exit codes: 0 ok · 1 refused / failed · 2 usage · 4 tracker wait: the status not reached within -MaxMinutes.
-Sections: L22-101 spec · L104-260 publish · L263-310 scope · L313-764 the verb
+Sections: L23-102 spec · L105-261 publish · L264-311 scope · L314-769 the verb
 """
 import collections, copy, glob, json, os, re, sys, time
 import os.path as osp
 
 from _kit import params, tracker
+from _kit.ask_bugs import key_file
 from _kit.cli import Stop
 from _kit.config import setting, split_list
 from _kit.fmt import text_of as _s
@@ -707,13 +708,17 @@ def _create(sp, opt):
     if ((g('Parent') and g('Parent') != '-') or ti.is_kind_name(name)) and ti.task_text_gaps(name, 'x'):
         print(f"tracker create refused: a kit task's text (a subtask or a [Kind] name) is rendered from a spec: {hint}; free text only for a keyed [Bug]")
         return 1
-    kf = osp.join(kit_path('published', create=True), re.sub(r'[^\w.-]+', '_', key) + '_task.json')
+    kf = key_file(key)
     old = _d(read_state(kf)) if osp.isfile(kf) else {}
     if old.get('id'):
         tracker.clear_memo(old['id'])
     ot = _d(tracker.get_task(old['id'])) if old.get('id') else {}
     if ot.get('name') and not tracker.status_is(_s(ot.get('status')), 'closed'):
         cur = _s(ot.get('description')).replace('\r\n', '\n')
+        if '[kit:bug:' in cur.replace('\\', ''):   # it holds sections of `tracker bug`: never written over, -Force or not
+            tracker.set_comment(old['id'], f'{key}-text', desc)
+            _out({'id': old['id'], 'url': tracker.url(old['id']), 'reused': True, 'textKept': 'text not changed, the new one is a comment: the task holds sections of `tracker bug`'})
+            return 0
         body = re.sub(KIT_SECTION, '', cur)
         text, clash = tracker.merge_text(old.get('text'), body, desc)
         lost, force = clash and tracker.lost_lines(old.get('text'), body, desc, clash), bool(g('Force'))

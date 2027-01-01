@@ -1,15 +1,15 @@
 """Ask bugs: ONE open QA collector [Bug] per ask, failed-check rows of QA docs (moved from tracker.py; tracker re-exports the names).
 Reads and writes the tracker through `tracker.<name>`, so its vendor state (tracker.TYPE) and test patches hold.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L15-186 ask bugs"""
+Sections: L15-195 ask bugs"""
 import os.path as osp
 import re
 
 from . import tracker
-from .jsonio import read_state, update_task_index
+from .jsonio import read_state, update_task_index, write_state
 from .locks import locked
 from .markdown import format_doc
-from .paths import hash_text, task_file
+from .paths import hash_text, kit_path, task_file
 
 
 # ---- ask bugs: ONE open QA collector [Bug] per ask; a "[kit:bug:<key>]" section per source
@@ -52,6 +52,11 @@ def bug_collector(task):
 def qa_bug(task):
     """A QA run's collector [Bug] (section key qa-...), not a watch one: its parent gets no delivery or triage (owner 2026-12-18)."""
     return bug_collector(task) and '[kit:bug:qa-' in str((task or {}).get('description') or '').replace('\\', '')
+
+
+def key_file(key):
+    """The record key -> task of `tracker create -Key` and `tracker bug -Key`: one file, so neither opens a second [Bug] for the other's."""
+    return osp.join(kit_path('published', create=True), re.sub(r'[^\w.-]+', '_', str(key)) + '_task.json')
 
 
 def add_ask_bug(ask, key, name, head, defects, list_id='', assignee='', priority='2', task_id='', mine=False, single=False, area='', top=False):
@@ -125,7 +130,9 @@ def add_ask_bug(ask, key, name, head, defects, list_id='', assignee='', priority
                     if v and bug_collector(v):
                         bug = v
                         break
-        if not bug and top and not ask:   # no ask: the open collector of this key in the list; only rows with the title's stem are read (a '(+n more)' title is no new [Bug])
+        if not bug and top and not ask:
+            bug = open_((read_state(key_file(key)) or {}).get('id'))
+        if not bug and top and not ask:   # no ask, no record here: the open collector of this key in the list; only rows with the title's stem are read (a '(+n more)' title is no new [Bug])
             stem = bug_norm(re.sub(r'^\s*(\[[^\]]*\]\s*)+|\s*\(\+\d+ more\)\s*$', '', name))
             for sb in tracker.get_tasks(list_id, '') or []:
                 if tracker.hook('bug_task')(sb) and stem in bug_norm(str(sb.get('name') or '')) and not tracker.status_is(str(sb.get('status') or ''), 'closed'):
@@ -153,6 +160,8 @@ def add_ask_bug(ask, key, name, head, defects, list_id='', assignee='', priority
                 raise
         if t and t.get('id'):
             wrote(t['id'], s0['section'])
+            if top and not ask and not tracker.DRY:
+                write_state(key_file(key), {'key': key, 'id': t['id']})
             return {'id': t['id'], 'url': t.get('url') or tracker.url(t['id']), 'action': 'created', 'duplicates': []}
         return None
 

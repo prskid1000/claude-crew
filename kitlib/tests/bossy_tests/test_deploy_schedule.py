@@ -1,5 +1,5 @@
 """deploy schedule (bossy/lib/deploy_schedule.py): manual targets, gates, watch, parallel mode, start pattern, an ssh run's own clock. Usage: python -X utf8 kitlib/tests/kit_tests.py --area deploy-schedule. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import json, os, types
+import json, os, re, time, types
 import os.path as osp
 
 import pytest
@@ -400,3 +400,41 @@ def test_a_running_state_that_cannot_be_read_is_unknown_never_an_ask(two_servers
     monkeypatch.setattr(deployed, 'run_deploy_kind', late)
     got = e.plan(fx=False)
     assert [got[t]['status'] for t in ('s1', 's2')] == ['UNKNOWN', 'ASK']
+
+
+def test_a_busy_host_waits_instead_of_a_failed_deploy(kit_env, kit_conf, monkeypatch, capsys):
+    """N417: a deploy to a busy host sat 22 min in its own job, then counted as a plain FAILED. The busy check now runs before each start,
+    and a failure on a busy host names it; a check without an answer starts nothing silently."""
+    from _kit import jsonio, paths
+    from bossy.lib import deploy_schedule as ds
+    from pokey.lib import deployed
+    kit_conf({'repos': [{'name': 'api', 'deploys': [{'target': 'env-h', 'branch': 'stage', 'ssh': {'host': 'h1', 'busy': 'ps | grep turn'}}]}]})
+    f = osp.join(paths.kit_path('deploys', create=True), 'schedule-env-h.json')
+    row = {'name': 'api', 'repo': 'api', 'target': 'env-h', 'kind': 'ci-job', 'branch': 'stage', 'checkout': '', 'mrs': [], 'status': 'pending', 'gates': []}
+    plan = lambda **k: jsonio.write_atomic(f, json.dumps({'envs': ['env-h'], 'decision': '', 'pin': '', 'maxParallel': 0, 'items': [{**row, **k}]}))
+    says, asked = [], []
+    monkeypatch.setattr(deployed, 'bounded_ssh', lambda args, sec: asked.append((args, sec)) or says[min(len(asked), len(says)) - 1])
+
+    def watch(answers, minutes=0):
+        says[:], asked[:] = answers, []
+        ds.watch(['env-h'], [], [], minutes)
+        return capsys.readouterr().out
+    plan()
+    busy = ['BUSY=1', 'LIVE=turn 7']
+    out = watch([busy])
+    assert re.search(r'HOST BUSY env-h, retry \d\d:\d\d: live work on h1 \(turn 7\)', out) and 'START' not in out and len(asked) == 1 and asked[0][1] <= 60 and 'h1' in asked[0][0], out
+    assert jsonio.read_json(f)['items'][0]['status'] == 'pending'
+    from crafty.lib import process_gates
+    now = [time.time()]
+    monkeypatch.setattr(ds, 'time', types.SimpleNamespace(time=lambda: now[0], strftime=time.strftime, localtime=time.localtime))
+    monkeypatch.setattr(process_gates, 'wait_backoff', lambda *a: now.__setitem__(0, now[0] + 30))
+    out = watch([busy, ['IDLE=1']], 30)   # one watch looks again at the retry time and starts it
+    assert 'START api -> env-h now' in out and 'HOST BUSY' not in out and len(asked) == 2, out
+    out = watch([['CHECKFAIL=127 1']])
+    assert 'START api' in out and 'busy check' in out and '127 1' in out, out
+    assert 'busy check' in watch([[]])   # no answer
+    plan(status='failed', recorded=False, startedAt='2026-12-30T10:00:00+00:00', finishedAt='2026-12-30T10:22:36+00:00')
+    out = watch([busy])
+    assert 'HOST BUSY env-h, retry' in out and 'failed after 22.6 min' in out and not out.startswith('FAILED'), out
+    plan(status='failed', recorded=False, startedAt='2026-12-30T10:00:00+00:00', finishedAt='2026-12-30T10:22:36+00:00')
+    assert watch([['IDLE=1']]).startswith('FAILED api -> env-h after 22.6 min')
