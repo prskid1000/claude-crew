@@ -226,6 +226,10 @@ def test_a_finished_background_check_is_read_without_starting_another(kit_env, m
             fh.write(text)
     assert look('said') == ['DONE T1'] and look('said') == [] and len(ran) == 1   # once
     assert srep.background_call('said', 'x.py', []) == [] and len(ran) == 2   # the next start gives it no second time
+    with open(os.path.join(paths.kit_path('background'), paths.slug('gone')) + '.json', 'w', encoding='utf-8') as fh:
+        json.dump({'pid': 999999999, 'at': paths.kit_stamp()}, fh)
+    assert look('gone') == [] and len(ran) == 2   # a lost launch: the next start says it
+    assert 'launch failed' in srep.background_call('gone', 'x.py', [])[0] and len(ran) == 3
 
 
 def test_a_late_background_check_is_ended_at_the_second_look(kit_env, monkeypatch):
@@ -239,6 +243,9 @@ def test_a_late_background_check_is_ended_at_the_second_look(kit_env, monkeypatc
     monkeypatch.setattr(proc, 'pid_start', lambda p: '')
     monkeypatch.setattr(proc, 'spawn_hidden', lambda *a, **k: types.SimpleNamespace(pid=2))
     for more, n in (({}, 0), ({'late': ago(2)}, 0), ({'late': ago(6)}, 1)):
+        with open(f, 'w', encoding='utf-8') as fh:
+            json.dump({'pid': 1, 'at': ago(400), **more}, fh)
+        assert srep.background_call('job', 'x.py', [], start=None) == [] and not killed, more   # a look leaves it to the next start
         with open(f, 'w', encoding='utf-8') as fh:
             json.dump({'pid': 1, 'at': ago(400), **more}, fh)
         out = srep.background_call('job', 'x.py', [])
