@@ -681,7 +681,7 @@ def keyframes(path, W, H, dur=0.0, anchors=(), params=None):
         t_cpu += time.perf_counter() - c0
     if prev is None:
         return None
-    if ep is not None and first_quiet is None:
+    if ep is not None:   # still open at the end, quiet or not
         R, _ = ref_diff(prev, prevg, prevmu, K, None)
         if R.sum() >= 1:
             commit(i / fps, prev, prevg, prevmu, R, ep, 'end', [cur['box']] if cur['box'] else [])

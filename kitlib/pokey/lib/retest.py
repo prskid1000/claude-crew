@@ -1,7 +1,7 @@
 """pokey retest: create a RETEST QA item for a live fix (same -Code replaces it).
 Usage: verb `retest` (pokey.py VERBS). Exit codes: 0 ok · 1 crash · 2 usage.
-Sections: L12-93 retest"""
-import contextlib, json, os, os.path as osp, re, shutil
+Sections: L12-96 retest"""
+import contextlib, json, os, os.path as osp, re, shutil, sys
 
 from _kit.cli import aliases
 from _kit.config import split_list
@@ -27,7 +27,10 @@ def retest(*, run_dir, task, code, title='', mrs='', only: list = None, lane='')
         raise RuntimeError(f'cannot read task {task} (tracker {tracker.TYPE or "?"}: CLI auth / config?)')
     try:
         cm = tracker.get_comments(task) or []
-    except Exception:
+    except Exception as e:
+        if not only:   # without them the failed checks to run again are unknown
+            raise RuntimeError(f'retest: the comments of {task} cannot be read ({e}): run it again, or pass -Only') from e
+        print(f'retest: WARN the comments of {task} were not read: {e}', file=sys.stderr)
         cm = []
     out = []
     if not only:   # rerun ids: ### headings

@@ -1,6 +1,6 @@
 """Processes (run_exe, which, python_exe, holder, pid_start, pid_alive, kill_tree, spawn_hidden).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L11-35 tools · L38-81 windows · L84-180 run · L183-289 pids"""
+Sections: L11-35 tools · L38-81 windows · L84-181 run · L184-290 pids"""
 import contextlib, datetime, os, re, subprocess, sys   # shutil in which(): a hook starts on every tool call
 
 from . import clock
@@ -103,9 +103,10 @@ def run_exe(exe, args=(), timeout=60, cwd=None, stdin=None, env=None, raw=''):
         return ExeResult(p.returncode, (out or '').rstrip(), (err or '').rstrip())
     except subprocess.TimeoutExpired:
         kill_tree(p.pid)
+        out = ''
         with contextlib.suppress(subprocess.TimeoutExpired):   # a process it left behind may hold the pipes for minutes
-            p.communicate(timeout=5)
-        return ExeResult(-1, '', f'{exe} timed out after {timeout} s', True)
+            out = p.communicate(timeout=5)[0]
+        return ExeResult(-1, (out or '').rstrip(), f'{exe} timed out after {timeout} s', True)
 
 
 def git(d, *args, timeout=120, input=None):

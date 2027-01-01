@@ -1,7 +1,7 @@
 """notes port: lessons, memory and rule files into notes (migrate, import_repo) and notes out to a product repo's CLAUDE.md and
 area files (render) (moved from notes.py; notes re-exports the names). Usage: kitbag.py note migrate|render (kitbag_note.py holds the CLI).
 Exit codes: none (library).
-Sections: L13-314 migrate · L317-432 render"""
+Sections: L13-316 migrate · L319-434 render"""
 import json, os, re, time
 import os.path as osp
 
@@ -262,7 +262,9 @@ def import_repo(spec, kit=None):
     dest, mine, files, texts = folder('project', project, k)[0], f'migrated:{name}/', [], {}
     ref, read = spec.get('ref') or 'origin/HEAD', lambda rel: jsonio.read_text(osp.join(repo, rel))
     if osp.exists(osp.join(repo, '.git')):   # the main line's docs, never a feature branch's checkout
-        proc.git(repo, 'fetch', '--quiet', timeout=net.net_timeout())   # a product repo: the general bucket, never the kit's fast org-repo 'git' one
+        got = proc.git(repo, 'fetch', '--quiet', timeout=net.net_timeout())   # a product repo: the general bucket, never the kit's fast org-repo 'git' one
+        if got.code != 0:
+            return 2, f'note migrate repo: fetch failed in {repo}, nothing imported (old docs would pass for new): {(got.err or got.out or "").strip()[:200]}'
         if proc.git(repo, 'rev-parse', '--verify', '--quiet', ref + '^{commit}').code != 0:
             return 2, f"note migrate repo: {ref} does not resolve in {repo} (set spec.ref, or git remote set-head origin -a)"
         read = lambda rel: (lambda r: r.out if r.code == 0 else None)(proc.git(repo, 'show', f'{ref}:{rel}'))

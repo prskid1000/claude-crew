@@ -3,7 +3,7 @@ Usage: python -X utf8 <kit>/skills/reversy/scripts/reversy.py runtime pcap <file
   frida <pid|name> --script <hook.js> [--seconds n]   (browsers: CDP through <kit>/kitlib/pokey/lib/browser.py, not here)
 pcap: our reader (pcap + pcapng: endpoints, DNS names, TLS SNI); tshark adds its protocol table when installed.
 Exit codes: as reversy.py.
-Sections: L16-22 args · L24-111 pcap · L113-137 sqlite · L139-156 frida · L158-191 run
+Sections: L16-22 args · L24-111 pcap · L113-137 sqlite · L139-156 frida · L158-195 run
 """
 import os
 import os.path as osp
@@ -171,6 +171,7 @@ def run(a, out):
         lib.evidence(a.agent, subj, 'runtime sqlite', {'table': a.table}, {'code': code})
         return code
     n, protos, conv, dns, snis = pcap_summary(a.path)
+    lims = [f'read the first {lib.fmt_size(256 << 20)} of the capture only'] if subj['size'] > 256 << 20 else []
     out.add(f'{n} frames · ' + ', '.join(f'{k} {v}' for k, v in sorted(protos.items(), key=lambda x: -x[1])))
     top = sorted(conv.items(), key=lambda x: -x[1])[:25]
     out.add('top flows (proto src -> dst:port frames): ' + ' · '.join(f'{p} {s} -> {d}:{dp} {c}' for (p, s, d, dp), c in top))
@@ -182,7 +183,10 @@ def run(a, out):
     lib.write_index(subj['sha256'], 'runtime', [{'kind': 'dns', 'verb': 'runtime', 'name': d} for d in dns] +
                     [{'kind': 'sni', 'verb': 'runtime', 'name': s} for s in snis] +
                     [{'kind': 'flow', 'verb': 'runtime', 'name': f'{p} {s} -> {d}:{dp}', 'value': str(c)} for (p, s, d, dp), c in conv.items()])
-    rid = lib.evidence(a.agent, subj, 'runtime pcap', {}, {'frames': n, 'dns': len(dns), 'sni': len(snis)})
+    rid = lib.evidence(a.agent, subj, 'runtime pcap', {}, {'frames': n, 'dns': len(dns), 'sni': len(snis)},
+                       coverage='partial' if lims else 'complete', limitations=lims)
+    for l in lims:
+        out.add(f'limit: {l}')
     out.add(f'evidence {rid} (observed in the capture) · next: find <regex> --kind dns|sni|flow')
     return 0
 

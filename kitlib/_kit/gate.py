@@ -1,13 +1,13 @@
 """Memory gate, GPU and named locks: crafty check / gate, local-model, supervise.
 sys_mem keys: TotalGB, AvailGB, FreeGB, CacheGB, CommitGB, CommitFreeGB (Windows only). Each def names its old function.
-Sections: L22-239 memory · L242-406 gpu · L409-506 locks
+Sections: L22-239 memory · L242-404 gpu · L407-503 locks
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, datetime, json, math, os, re, sys, time
 import os.path as osp
 
 from . import paths
 from .config import setting
-from .jsonio import dumps, read_json, read_text, write_atomic
+from .jsonio import dumps, read_for_write, read_json, read_text, write_atomic
 from .locks import locked
 from .leases import _dt, _now, write_lease_log
 from .locks import machine_lock
@@ -247,9 +247,7 @@ def gpu_file():
 
 def gpu_state():
     """Load GPU lease/waiting state with dead holder PIDs pruned (save_gpu_state logs dropped entries)."""
-    s = read_json(gpu_file())
-    if not isinstance(s, dict):
-        s = {}
+    s = read_for_write(gpu_file())
     ls, ws = [x for x in s.get('leases') or [] if x], [x for x in s.get('waiting') or [] if x]
     _GPU['dropped'] = [x for x in ls if not pid_alive(x.get('pid'), x.get('pidStart'))]
     s['leases'] = [x for x in ls if pid_alive(x.get('pid'), x.get('pidStart'))]
@@ -459,8 +457,7 @@ def lock_state(land_sweep=False):
             return lock_state()
         finally:
             LAND_SWEEP = False
-    s = read_json(lock_file())
-    s = s if isinstance(s, dict) else {}
+    s = read_for_write(lock_file())
     h = s['held'] if isinstance(s.get('held'), dict) else {}
     _LOCK['dropped'] = []
     for k in list(h):

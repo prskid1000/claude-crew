@@ -2,7 +2,7 @@
 Usage: verb `deployed -Mrs <repo!iid,...> [-Target t] [-Json|-Detail|-Lines] [-Exclude rx] [-TimeoutSec n]` (pokey.py VERBS);
 bossy deploys imports deploy_kind, run_deploy_kind, deploy_paths, deploy_touched, ssh_service_cmd, ssh_sudo, ssh_key, sq,
 bounded_ssh; prepare / finalize call deployed_rows. Exit codes: 0 every MR x target DEPLOYED or N/A (-Json: always 0) · 1 not.
-Sections: L21-84 helpers · L87-251 probe · L254-772 kinds · L775-1220 deployed"""
+Sections: L21-84 helpers · L87-255 probe · L258-776 kinds · L779-1226 deployed"""
 import base64, contextlib, copy, datetime, fnmatch, json, os, queue, re, subprocess, threading, time
 import os.path as osp
 from concurrent.futures import ThreadPoolExecutor
@@ -141,6 +141,10 @@ def ssh_script(s, sha):
     lines.append(f'if git -C "$R" merge-base --is-ancestor {sha} HEAD 2>/dev/null; then echo ANC=yes; else echo ANC=no; fi')
     if sc:
         lines.append(f'echo "SVC=$({sc} 2>/dev/null)"')
+        # a failed restart leaves the old process running over the new files
+        lines.append(f'echo "OLD=$(s=$(date -d "$({sc} 2>/dev/null)" +%s 2>/dev/null) && cd {sq(_s(_g(s, "appDir")))} && '
+                     f'n=$(git -C {sq(_s(_g(s, "repoDir")))} ls-files {sq(sub) if sub else ""} | sed "s|^{sub + "/" if sub else ""}||" | tr "\\n" "\\0" | '
+                     f'xargs -0 stat -c %Y 2>/dev/null | sort -n | tail -1) && [ "$n" -gt "$s" ] && echo yes)"')
     lines += ['skip() { local c pat cs; IFS=/ read -ra cs <<< "$1"; for c in "${cs[@]}"; do for pat in "${X[@]}"; do [[ $c == $pat ]] && return 0; done; done; return 1; }',
               'cd "$R" 2>/dev/null || { echo RC=2; echo "DIFF=cannot cd to $R"; exit 0; }',
               '$SU test -d "$A" 2>/dev/null || { echo RC=2; echo "DIFF=$SU test -d $A failed (no app dir / passwordless sudo: ssh.sudo false)"; exit 0; }',
@@ -937,7 +941,7 @@ class Probe:
         if ok:
             res = {'head': first('HEAD=').strip(), 'anc': 'ANC=yes' in lines, 'rc': int(first('RC=', '0') or 0),
                    'diff': [x[5:] for x in lines if x.startswith('DIFF=')], 'svc': first('SVC=', None), 'files': int(first('FILES=', '0') or 0),
-                   'dsha': first('DSHA=').strip()}
+                   'dsha': first('DSHA=').strip(), 'old': first('OLD=').strip() == 'yes'}
         self.memo[k] = res
         self.memo.setdefault(hk, res)
         return res
@@ -977,6 +981,8 @@ class Probe:
             if st['diff']:
                 return self.row(d, 'NOT-DEPLOYED', f"in the host checkout ({where}), but {len(st['diff'])} of {st['files']} tracked file(s) differ from the "
                                                    f"installed app: {'; '.join(st['diff'][:3])}")
+            if st.get('old'):
+                return self.row(d, 'MANUAL', f"installed, but the service started before the newest installed file ({where}): did the restart fail?")
             return self.row(d, 'DEPLOYED', f"in the host checkout and installed ({st['files']} tracked files match, {where})")
         if _g(d, 'probe') or _g(d, 'tag'):   # live commit: probe (URL / command) or newest matching tag
             with self.locks.setdefault(f"probe|{_s(_g(r, 'checkout')) if _g(d, 'tag') else _s(d['probe'])}", threading.Lock()):   # one tag fetch at a time in a checkout
@@ -999,7 +1005,7 @@ class Probe:
             at, st = sk['at'], sk['status']
             try:
                 if _dt(at) > _dt(_g(self.mr, 'merged_at')) and re.search('COMPLETE$', st, re.I) and not re.search('ROLLBACK', st, re.I):
-                    return self.row(d, 'DEPLOYED', f"stack {d['awsStack']} updated {at} after the merge (by hand: confirm the build was from the merged branch)")
+                    return self.row(d, 'MANUAL', f"stack {d['awsStack']} updated {at} after the merge: confirm the build was from the merged branch")
                 return self.row(d, 'NOT-DEPLOYED', f"stack {d['awsStack']} last updated {at} ({st}), merged {_s(_g(self.mr, 'merged_at'))}")
             except (ValueError, TypeError):
                 return self.row(d, 'UNKNOWN', f"stack {d['awsStack']}: cannot read its update time ({at} {st})")

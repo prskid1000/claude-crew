@@ -14,7 +14,7 @@ memory; a pool in use one more slot, then none until that one's load shows (SETT
 keep-free memory, open again under CPU_START: while closed no new slot and a freed one stays free; a running test is never stopped.
 Never under 2 nor over maximum(); CPU or memory unreadable: AUTO_N.
 Usage: import from kit_tests.py, bossy supervise / dashboard / cleanup (no CLI). Exit codes: none (library).
-Sections: L36-122 pool · L125-298 lease · L301-376 show and prune"""
+Sections: L36-125 pool · L128-308 lease · L311-390 show and prune"""
 import collections, contextlib, json, os, re, time
 import os.path as osp
 
@@ -71,7 +71,10 @@ def sample():
     except Exception:   # no psutil or no counter
         time.sleep(SAMPLE_S)
     m, cores = _mem(), os.cpu_count()
-    return {'at': at, 'cpu': cpu, 'freeGB': m['AvailGB'], 'keep': m['keep'], 'cores': cores} if cpu is not None and m and cores else None
+    if cpu is None or not m or not cores:
+        return None
+    free = min(m['AvailGB'], m.get('CommitFreeGB', m['AvailGB']))   # what Windows can still promise, as the build gate
+    return {'at': at, 'cpu': cpu, 'freeGB': free, 'keep': m['keep'], 'cores': cores}
 
 
 def _auto(st, s, live, most):
@@ -181,10 +184,12 @@ def _queue(rt):
     q = osp.join(rt, 'queue')
     out = []
     for nm in os.listdir(q) if osp.isdir(q) else []:
+        if not (m := re.fullmatch(r'(\d+)\.json', nm)):
+            continue   # another run's half-written file
         o = read_json(osp.join(q, nm))
         if isinstance(o, dict) and pid_alive(o.get('pid'), o.get('pidStart')):
             out.append(o)
-        else:
+        elif isinstance(o, dict) or not pid_alive(int(m[1])):   # unreadable now, its process alive: kept
             with contextlib.suppress(OSError):
                 os.remove(osp.join(q, nm))
     return sorted(out, key=lambda o: (str(o.get('at')), int(o.get('pid') or 0)))
@@ -234,6 +239,7 @@ def acquire(kind, want, tree='', kit='', wait_minutes=60.0, say=print, rt=None, 
     os.makedirs(osp.dirname(qf), exist_ok=True)
     write_atomic(qf, json.dumps(me))
     since, told = time.time(), False
+    last = since
     try:
         while True:   # write-ok: a waiting tick only removes a dead lease or saves a changed auto count; a grant writes once and returns
             held(rt, write=False)   # a dead runner's process scan fills psutil's cache here, not while others wait for the lock
@@ -261,7 +267,11 @@ def acquire(kind, want, tree='', kit='', wait_minutes=60.0, say=print, rt=None, 
             if not told:
                 told = True
                 say(f'kit-tests: queued for a test slot ({kind}; {len(live)} of {n} held: {", ".join(f"{s} {o.get("kind")} {o.get("branch") or o.get("agent")}" for s, o in sorted(live.items()))})')
-            if (time.time() - since) / 60 > wait_minutes:
+            now = time.time()
+            if now - last > 180:   # the machine slept: that is not waiting time
+                since += now - last
+            last = now
+            if (now - since) / 60 > wait_minutes:
                 return None
             if not auto:   # a sample takes its own time
                 time.sleep(poll)
@@ -362,11 +372,15 @@ def prune(gone, rt=None, dry_run=False):
         if re.fullmatch(r'\d+', nm):
             why = '' if int(nm) in live else 'test slot past kitTests.slots' if int(nm) > n else broken(p)
             if why and not dry_run:
-                with locked(osp.join(rt, 'pool')):
-                    if int(nm) in held(rt):
-                        continue   # leased meanwhile: its runner resets it
-                    os.rename(p, p + '.dead')
-                p = p + '.dead'
+                dead = f'{p}.{time.time_ns()}.dead'   # an older <n>.dead may still be there
+                try:
+                    with locked(osp.join(rt, 'pool')):
+                        if int(nm) in held(rt):
+                            continue   # leased meanwhile: its runner resets it
+                        os.rename(p, dead)
+                except OSError:
+                    continue   # this slot waits for the next sweep, the rest of the clean-up runs
+                p = dead
             if why:
                 gone(p, f'{why} (rebuilt on its next lease)')
         elif re.fullmatch(r'\d+-\w+(\.claim)?|.*\.(new|dead)', nm) and (idle(p) or nm.endswith('.dead') and nm.split('.')[0].isdigit()):

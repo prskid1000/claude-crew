@@ -1,13 +1,13 @@
 """The work record (.state/work/<unit>.json): one file per unit of work, written part by part, so a cut loses at most the part in progress.
 A claim's key is <unit>[/<role>]#<n>-<token>; role `work` (one at a time, owns the place) or `review:<kind>`, which its parts carry as `role`. Fields: state.md `work-units`.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); Held = another agent has the claim, Lost = record unreadable.
-Sections: L20-96 record · L99-218 claims · L221-335 verbs · L338-356 place"""
+Sections: L20-96 record · L99-218 claims · L221-335 verbs"""
 import contextlib, glob, json, os, os.path as osp, re, secrets, threading
 
 from . import proc
 from .jsonio import dumps, read_safe, read_state, write_safe
 from .locks import locked
-from .paths import checkpoint_file, kit_path, kit_stamp
+from .paths import kit_path, kit_stamp
 
 TYPES = ('kitty',)   # the agent types that work from the record; the others keep to board row and checkpoint
 KEEP_DAYS = 14   # a done unit's record
@@ -333,24 +333,3 @@ def forget_done(days=KEEP_DAYS):
                         os.remove(x)
                 n += 1
     return n
-
-
-# ---- place: where an agent's work stands, the record first, today's files second
-def place_of(name, run=''):
-    """{unit, step, next, worktrees, mrs, handoff} of a board id: from the open unit it claims, else its checkpoint and board row."""
-    hits = [(str(c.get('at') or ''), r['unit'], r, k) for r in open_units(skip_lost=True) if not run or r.get('run') == run
-            for k, c in r['claims'].items() if name and c.get('name') == name and c.get('state') in ('live', 'restored')]
-    _, _, rec, role = max(hits, key=lambda h: h[:2], default=('', '', None, ''))   # a board id comes back: its newest claim
-    if rec:
-        p, parts = rec.get('place') or {}, [x for x in rec.get('parts') or [] if (x.get('role') or 'work') == 'work']   # a review's parts carry its role
-        if role != 'work':   # a review reads the unit, it has no place in it
-            return {'unit': rec['unit'], 'step': '', 'next': '', 'worktrees': [], 'mrs': list(p.get('mrs') or []), 'handoff': ''}
-        return {'unit': rec['unit'], 'step': str(parts[-1].get('part') or '') if parts else '', 'next': str((rec.get('now') or {}).get('next') or ''),
-                'worktrees': [p['worktree']] if p.get('worktree') else [], 'mrs': list(p.get('mrs') or []), 'handoff': ''}
-    ck = read_state(checkpoint_file(name, run)) or {}
-    steps = [s for s in ck.get('steps') or [] if isinstance(s, dict)]
-    rows = [r for f in glob.glob(osp.join(glob.escape(kit_path('board')), '*.json')) for r in [read_state(f) or {}] if r.get('agent') == name and (not run or r.get('run') == run)]
-    return {'unit': '', 'step': str(steps[-1].get('step') or '') if steps else '', 'next': str(ck.get('next') or ''),
-            'worktrees': list({osp.normcase(osp.abspath(s['dir'])): s['dir'] for s in steps if s.get('dir')}.values()),
-            'mrs': [s['evidence'] for s in steps if s.get('step') == 'mr' and s.get('evidence')],
-            'handoff': str(max(rows, key=lambda r: str(r.get('beat') or ''), default={}).get('handoffBrief') or '')}

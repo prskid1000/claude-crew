@@ -24,7 +24,7 @@ Evidence to `crafty.py dir -Agent <id> -Kind evidence -Item <env>-<window>`.
    screenshot link: `pokey.py evidence index <link>` first; `unread: run vidy` -> media.md "No vidy yet".
 2. **Collect:** monitoring error and latency queries for scope and baseline; service log error and fatal lines; probes.
    A failed or timed-out query = UNKNOWN for that source, never "no errors".
-3. **Group** each error into a signature: error class + normalised message (ids, numbers, timestamps, emails stripped) +
+3. **Group** each error into a signature: error class + normalised message (no ids, numbers, times, emails) +
    top in-app frame or endpoint. Per signature: count now vs baseline, first seen, users or tenants hit, one sample.
 4. **Judge** each signature: `new` (not in the baseline) · `rising` (≥ 3x the baseline and ≥ 10 hits) · `known` (a task
    holds it: `crafty.py tracker list <list> <status>`, each status of `tracker roles <list>` but closed) · `noise`
@@ -38,7 +38,8 @@ Evidence to `crafty.py dir -Agent <id> -Kind evidence -Item <env>-<window>`.
      comment <task> -Kind watch-<env> -File <f>`).
    - Report doc: `doc fill watch-report`, `doc render`, `devtools.py doc --key <env>:watch-<kind>`.
    - Never close, reopen or move a task.
-6. **Escalate:** a user-facing outage (probe failing, error rate over the org's alert bar in `rules/org/`, a 5xx spike on a
+6. **Escalate:** a user-facing outage (probe failing, error rate over the `note find alert`
+   bar or twice the usual, a 5xx spike on a
    main endpoint) right after a deploy -> `board msg -Agent <you> -To <coordinator> -Kind rollback -Text "ROLLBACK? <env>
    <deploy> <evidence>"` at once (opsy and the owner decide; never you).
 

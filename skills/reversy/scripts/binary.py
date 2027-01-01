@@ -2,7 +2,7 @@
 Usage: python -X utf8 <kit>/skills/reversy/scripts/reversy.py binary <file> [--quick] [--timeout s] (then find / show).
 Engines: Ghidra analyzeHeadless + the ReversyExport post-script below (one pass: functions.jsonl, strings.jsonl; show
   decompiles one function on the kept project); fallback rizin (aflj) with lib caps. Exit codes: as reversy.py.
-Sections: L16-22 args · L24-72 elf · L74-125 build-facts · L127-220 pe-tables · L222-288 run · L290-480 ghidra · L482-520 show
+Sections: L16-22 args · L24-72 elf · L74-125 build-facts · L127-220 pe-tables · L222-290 run · L292-482 ghidra · L484-522 show
 """
 import json
 import os
@@ -230,6 +230,8 @@ def run(a, out):
     secs = elf_sections(b) if kind == 'ELF' else []
     out.add(f'reversy binary: {subj["name"]} · {kind} · {lib.fmt_size(subj["size"])} · sha256 {subj["sha256"]}')
     recs, lims = [], []
+    if subj['size'] > 1 << 30:
+        lims.append(f'read the first {lib.fmt_size(1 << 30)} only')
     if pe:
         cli = len(pe['dirs']) > 14 and pe['dirs'][14][0]
         out.add(f'PE {pe["machine"]} {pe["bits"]}-bit {"DLL" if pe["dll"] else "EXE"} · base {pe["image_base"]:#x} · entry {pe["image_base"] + pe["entry"]:#x} · '

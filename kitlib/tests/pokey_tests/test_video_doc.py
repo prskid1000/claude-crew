@@ -294,3 +294,22 @@ for bad in ('', 'evidence', 'tracker'):
     o.append([v.v_doc(key), v.load_json(os.path.join(v.doc_dir(key), 'published.json')).get('failed')])
 print(json.dumps({'o': o}))""")
     assert _run(kit, tmp_path, body)['o'] == [[0, None], [1, 'pictures'], [1, 'tracker']]
+
+
+@pytest.mark.real
+def test_video_captions_and_kinds(kit, tmp_path):
+    """Rolling captions keep each word once and a line of digits that is text; a moving GIF is a recording; an unreadable picture says so."""
+    body = """
+from PIL import Image
+p = os.path.join(TMP, 'a.vtt')
+cues = ['open the order page', 'open the order page' + chr(10) + 'and press save', '404']
+open(p, 'w', encoding='utf-8').write('WEBVTT' + chr(10) * 2 + ''.join(f'{i + 1}{chr(10)}00:00:0{i + 1}.000 --> 00:00:0{i + 2}.000{chr(10)}{c}{chr(10) * 2}' for i, c in enumerate(cues)))
+o = {'text': [s['text'] for s in v.parse_vtt(p)]}
+fr = [Image.new('RGB', (8, 8), c) for c in ('red', 'blue')]
+g, s = os.path.join(TMP, 'm.gif'), os.path.join(TMP, 's.gif')
+fr[0].save(g, save_all=True, append_images=fr[1:]); fr[0].save(s)
+o['kinds'] = [v.kind_of_file(g), v.kind_of_file(s)]
+print(json.dumps(o))
+"""
+    o = _run(kit, tmp_path, body)
+    assert o == {'text': ['open the order page', 'and press save', '404'], 'kinds': ['video', 'image']}, o

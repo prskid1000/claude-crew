@@ -1,7 +1,7 @@
 """pokey api: call a target API as a test user (users, login + refresh, auth kinds login/none/token/query/basic/cookie/command +
 local api-auth adapters, client certs, test traffic mark, evidence JSON). Usage: verb `api` (pokey.py VERBS); call() runs in process.
 Exit codes: 0 ok · 1 HTTP >= 400 / no answer / crash · 2 NO-USER, usage.
-Sections: L16-103 auth · L106-469 call · L472-526 verb"""
+Sections: L16-103 auth · L106-470 call · L473-527 verb"""
 import base64, contextlib, datetime as dt, http.cookiejar, json, os, os.path as osp, re, ssl, sys, time, urllib.error, urllib.parse, urllib.request
 
 from _kit import cli, log, net, params, paths
@@ -342,14 +342,15 @@ def call(path, method='GET', body=None, target=None, as_='', tenant=None, save=N
         code, content, _, _ = send_http('POST', lu, hd, data, 'application/x-www-form-urlencoded' if form else 'application/json', params.num('api.loginTimeoutSec'), ctx, [urllib.request.HTTPCookieProcessor(jar)],
                                    ua=mark['ua'] if mark else None)
         if code == 0 or code >= 400:
+            msg = re.sub(r'\s+', ' ', str(content or ''))
+            if u[1]:   # a server may repeat the request
+                msg = msg.replace(str(u[1]), '[redacted]')
+            msg = log.redact(msg)
             if refresh or code not in (401, 403):
-                raise ApiError(f'{lu}: HTTP {code} {str(content)[:300]}')
+                raise ApiError(f'{lu}: HTTP {code} {msg[:300]}')
             if code == 401:
                 with open(fail_mark, 'w', encoding='utf-8') as fh:
                     fh.write(f'HTTP {code}')
-            msg = re.sub(r'\s+', ' ', str(content or ''))
-            if u[1]:
-                msg = msg.replace(str(u[1]), '[redacted]')
             raise ApiError(f'{who}: login refused (HTTP {code}): check targets.local.json targets.{target}.users.{as_} (password; the '
                            f"user's tenant: -Tenant) and auth.path{reset_hint}. {msg[:200]}")
         if kind == 'cookie':
@@ -380,7 +381,7 @@ def call(path, method='GET', body=None, target=None, as_='', tenant=None, save=N
 
     tok, is_login = None, kind in ('login', 'cookie')
     if is_login:
-        if osp.isfile(cache):
+        if osp.isfile(cache) and osp.getmtime(cache) >= osp.getmtime(cfg_file):   # the account behind the name may have changed since
             parts = (read_text(cache) or '').splitlines() + ['', '']
             tok, st['rt'] = parts[0], parts[1] or None
         if not str(tok or '').strip():

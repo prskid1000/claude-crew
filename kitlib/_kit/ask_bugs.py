@@ -1,7 +1,7 @@
 """Ask bugs: ONE open QA collector [Bug] per ask, failed-check rows of QA docs (moved from tracker.py; tracker re-exports the names).
 Reads and writes the tracker through `tracker.<name>`, so its vendor state (tracker.TYPE) and test patches hold.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L15-186 ask bugs"""
+Sections: L15-189 ask bugs"""
 import os.path as osp
 import re
 
@@ -148,6 +148,9 @@ def add_ask_bug(ask, key, name, head, defects, list_id='', assignee='', priority
                 b2 = open_(rid)
                 if b2 and bug_collector(b2) and tracker.hook('same_area')(b2, ask):
                     return put(b2)
+                if b2 and tracker.hook('bug_task')(b2) and tracker.hook('same_area')(b2, ask):   # a person's open bug: his text stays
+                    tracker.set_comment(rid, key, s0['section'])
+                    return {'id': rid, 'url': tracker.url(rid), 'action': 'commented', 'duplicates': []}
                 t = mk(f'ask bug: the related task {rid} is closed or not a QA collector')
             else:
                 raise

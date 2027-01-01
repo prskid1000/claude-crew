@@ -16,7 +16,7 @@ What can be turned on or off: [FEATURES.md](FEATURES.md).
   alt="The live dashboard: runs per day, machine and resources (writes per hour)" width="900"></p>
 
 ## Quick start
-1. Install git, Python 3.12+, Claude Code and `glab` or `gh`. Optional: your tracker's CLI, `gws`, the Android SDK.
+1. Install git, Python 3.12+, Node.js, Claude Code and `glab` or `gh`. Optional: your tracker's CLI, `gws`, the Android SDK.
 2. Clone the kit as the `.claude` folder of your workspace and run setup (git hooks, folders, empty local config files):
    ```bash
    git clone https://github.com/prskid1000/claude-crew <workspace>/.claude
