@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L21-30 helpers · L33-75 deployed-env · L77-175 large-writes · L177-315 secrets · L318-355 private files ·
-  L358-491 path words · L494-2191 private reads · L2194-2229 full-tests"""
+Sections: L21-30 helpers · L33-75 deployed-env · L77-175 large-writes · L177-319 secrets · L322-359 private files ·
+  L362-495 path words · L498-2195 private reads · L2198-2233 full-tests"""
 import functools
 import os
 import re
@@ -236,10 +236,14 @@ _DOCKER_ENV = re.compile(_AT + r'(?:docker|podman)(?:\.exe)?\s+(?:(compose(?:\s+
 _NAMES_ONLY = re.compile(r'(?:^|\s)(?:--(?:services|volumes|images|profiles|networks|hash|quiet)\b|-q\b)')
 
 
+# an escaped character, a comment, a quoted text: where a word shell -c is not a command
+_QUOTE_OR_COMMENT = re.compile(r'''\\.|(?:(?<=\s)|^)#[^\n]*|"(?:[^"\\]|\\.)*"|'[^']*\'''', re.S | re.M)
+
+
 def _env_print(cmd, raw):
     """The deny text of a command that prints environment values, else ''."""
-    bare = re.sub(_g('_HS_RX'), ' ', re.sub(_g('_HD_RX'), ' ', raw))   # a here-doc note runs nothing
-    mask = re.sub(r'''(["'])(?:(?!\1).)*\1''', lambda q: q.group(0)[0] + '_' * (len(q.group(0)) - 2) + q.group(0)[0], bare, flags=re.S)
+    bare = re.sub(_g('_HS_RX'), ' ', re.sub(_g('_HD_RX'), lambda h: ' ' + h.group(3) + '\n', raw))   # a here-doc note runs nothing; its opening line does
+    mask = _QUOTE_OR_COMMENT.sub(lambda q: q.group(0)[0] + '_' * (len(q.group(0)) - 1), bare)
     for m in _SHELL_C.finditer(bare):   # sh -c '..': judged as its own command, not where it is quoted text
         if mask[m.start()] != '_' and (why := _env_print(x := next(filter(None, m.groups()), ''), x)):
             return why
