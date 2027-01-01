@@ -454,3 +454,18 @@ def test_a_fault_counts_on_this_machines_day(kitbag, tmp_path, monkeypatch):
     monkeypatch.setattr(fx, 'kit_path', lambda *a, **k: str(tmp_path / 'cursor.json'))
     monkeypatch.setattr(fx, 'log_file', lambda s, day=None, create=False: days.append(day) or str(tmp_path / 'faults.jsonl'))
     assert fx.fault_scan(2) == 1 and days == [at.date()]
+
+
+def test_a_save_that_changes_nothing_is_never_plain_success(levels):
+    """N612: a repo or kind value nothing reads was saved as done. N72: a reset said 'default' while a lower level still won."""
+    st = levels.st
+    for key, value, kw in (('steps.dev.proof', 'off', {'repo': 'r'}), ('steps.dev.local', 'off', {'kind': 'bug'}),
+                           ('steps.dev.precheck.LINT', 'block', {'kind': 'bug'}), ('steps.dev.precheck.LINT', 'warn', {'repo': 'r'})):
+        rc, msg, _ = st.set_setting(key, value, decision='d1', layer='user', **kw)
+        assert rc == 1 and key in msg, (key, kw, msg)
+    rc, msg, _ = st.set_setting('steps.dev.precheck.LINT', 'block', repo='r', layer='user')   # not looser than the team's: read
+    assert rc == 0, msg
+    for layer in ('user', 'machine'):
+        assert st.set_setting('gitHost', f'{layer}.example', layer=layer)[0] == 0
+    rc, msg, _ = st.set_setting('gitHost', None, layer='machine', reset=True)
+    assert rc == 0 and 'still sets it and wins' in msg, msg

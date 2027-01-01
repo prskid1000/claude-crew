@@ -401,3 +401,11 @@ def test_a_worktree_that_is_gone_comes_back_with_its_uncommitted_code(tree):
     git(tree, 'commit', '-q', '-m', 'b')
     shutil.rmtree(tree)
     assert 'older than its last commit' in wip.repair(work.read('u.kit'))[0] and git(tree, 'status', '--porcelain').stdout == ''
+
+
+def test_a_refused_place_keeps_the_finished_part(units):
+    """N585: a branch another unit holds refused the whole note, and the step just finished was lost with it."""
+    work.join_unit(work.reserve_unit('A.api', place={'repo': 'api', 'branch': 'f/x'}), 'a1', 's')
+    k = work.join_unit(work.reserve_unit('B.api'), 'a2', 's')[1]
+    why = work.note({'unit': k}, part='tests', proof='abc', place={'repo': 'api', 'branch': 'f/x'})
+    assert 'A.api' in why and [p['part'] for p in work.read('B.api')['parts']] == ['tests'] and not work.read('B.api').get('place')

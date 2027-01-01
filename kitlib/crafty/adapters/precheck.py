@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L40-371 rules · L374-585 diff checks · L588-891 context · L894-968 verb · L971-1176 selftest · L1179-1314 areas"""
+Sections: L40-371 rules · L374-585 diff checks · L588-908 context · L911-985 verb · L988-1193 selftest · L1196-1331 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 from _kit.os_ import PROSE_UNRUN, prose_unrun
@@ -68,7 +68,7 @@ def r_title(c):
 
 def title_gap(worktree, title):
     """mr --check: the TITLE rule before the push ('' = it passes, no task on the branch, or TITLE does not block)."""
-    if DT.step('steps.dev.precheck.TITLE', DT.CFG) != 'block' or not os.path.isdir(worktree):
+    if not os.path.isdir(worktree) or _mode('steps.dev.precheck.TITLE', tree=worktree) != 'block':
         return ''
     tid = DT.task_of_branch(DT._run(['git', '-C', worktree, 'rev-parse', '--abbrev-ref', 'HEAD']))
     if not tid:
@@ -526,7 +526,7 @@ def diff_facts(gdir, base, head, repo='', lint=True):
     """SECRET, ID-COMMENT and LINT facts of base...head (head 'STAGED': the staged diff, no LINT); files the repo's own hook checks skip
     the kit's copy (owner 2026-12-03: the repo's tooling first, the kit's only where it has none)."""
     c, own, staged = {}, own_checks(gdir, repo), head == 'STAGED'
-    lint = lint and not staged and DT.step('steps.dev.precheck.LINT', DT.CFG) != 'off'   # lint=False: a report-only scan of an older diff (finish: 179 s run, learny-9)
+    lint = lint and not staged and _mode('steps.dev.precheck.LINT', repo, gdir) != 'off'   # lint=False: a report-only scan of an older diff (finish: 179 s run, learny-9)
     unread = lambda why: {'secretErr': why, **({'idErr': why} if DT.cfg('mr.commentIds', '') else {}), **({'lintErr': why} if lint else {})}   # each check holds
     if not staged and not git(gdir, 'merge-base', base, head).strip():   # an unread diff is no clean diff
         return unread(f'nothing checked: {base}...{str(head)[:12]} is not readable in {gdir}')
@@ -692,6 +692,23 @@ def code_key(code):
     return {'LOOP': 'steps.dev.local', 'PROOF': 'steps.dev.proof'}.get(code, f'steps.dev.precheck.{code}')
 
 
+def _own(d):
+    """The repo a worktree's origin names, '' when it cannot be read (the team's value then counts alone)."""
+    try:
+        return DT.remote(d)[1] if d and os.path.isdir(d) else ''
+    except (SystemExit, Exception):
+        return ''
+
+
+def _mode(key, repo='', tree=''):
+    """A precheck leaf's mode for this repo (named, else its worktree's origin): the team's, or the repo's own where stricter."""
+    team = DT.step(key, DT.CFG)
+    if not (DT.CFG.get('steps') or {}).get('byRepo'):
+        return team
+    from crafty.lib.process_gates import repo_step
+    return repo_step(key, repo or _own(tree), DT.CFG, team)
+
+
 def context(tid, title, body, gdir='', base='', head='', ref='', branch=''):
     """Collect MR, git diff, lint, and prose context dict consumed by precheck rule functions."""
     from _kit.paths import is_kit_tree
@@ -703,7 +720,7 @@ def context(tid, title, body, gdir='', base='', head='', ref='', branch=''):
          'repo': ref.split('!')[0] if '!' in ref else '', 'sections': list(DT.MR_SECTIONS), 'sectionGaps': DT.doc_section_gaps('mr-body', text), 'docs': docs, 'taskLink': DT.task_link() if not tid or DT.is_task_id(tid) else '',
          'prose': {k: f for k, f in (('mr-title', prose('mr-title', title)), ('mr-body', prose('mr-body', text))) if f},
          'requiredLines': [str(x) for x in DT.cfg('mr.requiredLines', None) or [] if str(x).strip()]}
-    if gdir and base and head and DT.step('steps.dev.precheck.BEHIND', DT.CFG) != 'off':
+    if gdir and base and head and _mode('steps.dev.precheck.BEHIND', c['repo'], gdir) != 'off':
         c['conflicts'], c['behindErr'] = timed('behind', merge_conflicts, gdir, base, head)
     if gdir and base and head:
         c.update(diff_facts(gdir, base, head, c['repo']))
@@ -760,7 +777,7 @@ def merge_loop_gap(m, proj, iid, worktree):
     """devtools.py merge: NOT_MERGED text when BODY-LINES (every MR) or the LOOP rule refuses it; LOOP: '' when no task, it passes or --override (logged)."""
     body = str(m.get('description') or m.get('body') or '').replace('\r\n', '\n')   # an MR merged without its required line; its body was fixed nowhere after (2026-12-09)
     bl = r_body_lines({'body': body, 'requiredLines': [str(x) for x in DT.cfg('mr.requiredLines', None) or [] if str(x).strip()]})
-    if bl and DT.step('steps.dev.precheck.BODY-LINES', DT.CFG) == 'block':
+    if bl and _mode('steps.dev.precheck.BODY-LINES', proj) == 'block':
         return f'!{iid}: precheck BODY-LINES: {bl[0][1]} -> {bl[0][2]} (devtools.py mr), merge again; a merged MR body is not fixed later\nNOT_MERGED'
     if str(DT.NO_DOCS).lower().startswith('dev-env'):   # the claim that passed the docs gate is checked here, never taken on word (no override)
         tgt, ok = f'origin/{m.get("target_branch") or "main"}', bool(worktree and os.path.isdir(worktree))
@@ -847,7 +864,7 @@ def finish_lint_gap(tid):
         old = r_secret(fc)
         if old:
             print(f'[finish] {tid}: {len(old)} SECRET finding(s) in paired MRs already merged (base {mb[:8]}), not blocking: {old[0][1][:200]}', file=sys.stderr)
-    bad =[x for x in r_secret(c) + r_id_comment(c) + r_lint(c) if DT.step(code_key(x[0]), DT.CFG) == 'block']
+    bad = [x for x in r_secret(c) + r_id_comment(c) + r_lint(c) if _mode(code_key(x[0]), tree=wt) == 'block']
     return '; '.join(f'precheck {code}: {p} -> {fix}' for code, p, fix in bad)
 
 
@@ -907,10 +924,10 @@ def precheck_cmd(argv):
         if not opt('--dir'):
             print('precheck --staged needs --dir <wt>', file=sys.stderr)
             return 2
-        bad = [x for x in staged_cmd(opt('--dir')) if DT.step(code_key(x[0]), DT.CFG) != 'off']
+        bad = [x for x in staged_cmd(opt('--dir')) if _mode(code_key(x[0]), tree=opt('--dir')) != 'off']
         for code, p, fix in bad:
             print(f'PRECHECK staged {code}: {p} -> {fix}')
-        return 1 if any(DT.step(code_key(x[0]), DT.CFG) == 'block' for x in bad) else 0
+        return 1 if any(_mode(code_key(x[0]), tree=opt('--dir')) == 'block' for x in bad) else 0
     DT.SCOPE_OK = opt('--scope-ok') or DT.SCOPE_OK   # a person's scope word (decide record -Gate scope)
     DT.SCOPE = opt('--scope') or DT.SCOPE   # the area globs (the brief's agents[].paths): a branch with no lease or scope log was 'no area'
     tid = next((a for a in argv if not a.startswith('-') and a not in vals), '')
@@ -953,7 +970,7 @@ def precheck_cmd(argv):
         if gdir and base and head and not c.get('globs'):   # a silent SCOPE read as in-area (lessons 2026-12-05/06)
             print(f'SCOPE: no area for {ref or branch} (no --scope, wt lease -Scope or scope log for {branch or "its branch"}): not checked', file=sys.stderr if '--json' in argv else sys.stdout)
         for code, problem, fix in run_rules(c):   # steps.dev.precheck.<CODE>: block | warn (printed, not counted) | off
-            if (pol := DT.step(code_key(code), DT.CFG)) != 'off':
+            if (pol := _mode(code_key(code), ref.split('!')[0] if '!' in ref else '', gdir)) != 'off':
                 (warned if pol == 'warn' else found).append({'mr': ref, 'code': code, 'problem': problem, 'fix': fix})
     for f in warned:   # --json: stdout stays the blocking rows, the warn rows go to stderr
         print(f"PRECHECK-WARN {f['mr']} {f['code']}: {f['problem']} -> {f['fix']}", file=sys.stderr if '--json' in argv else sys.stdout)
