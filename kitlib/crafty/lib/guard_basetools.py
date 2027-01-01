@@ -1,7 +1,7 @@
 """Guard rule base-tools: a shell command runs; its long reads, diffs and waits run capped or with one hint, ending a process or starting
 another agent from the shell is denied. The case-clash hint of an agent's own script edits.
 Usage: imported by crafty.lib.guard (registers its rule at import). Exit codes: none (library).
-Sections: L16-50 edits · L53-250 base tools · L253-626 small reads · L629-942 check"""
+Sections: L16-50 edits · L53-250 base tools · L253-626 small reads · L629-944 check"""
 import json, os, re, shlex, time
 
 from _kit import adapters, paths
@@ -632,6 +632,8 @@ def check_base_tools(a, verb=None):
     asks nobody) or with a hint; ending a process, another agent from the shell and a workflow step's endless wait are denied."""
     hook = a.get('hook') or {}
     tool = str(hook.get('tool_name') or '')
+    if tool == 'Monitor' and base_mode('kill').lower() != 'off' and (why := kill_why(str(a.get('raw') or ''), False, str(hook.get('cwd') or ''))):
+        return f'kit guard: {why}: {KILL_HOW} (base-tool kill)'
     if tool not in ('Bash', 'PowerShell'):
         return None
     raw = str(a.get('raw') or '')

@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-242 helpers · L245-310 shell parse · L313-539 ps parse · L542-1182 guard state · L1185-1208 entry"""
+Sections: L31-242 helpers · L245-316 shell parse · L319-545 ps parse · L548-1190 guard state · L1193-1216 entry"""
 import copy, inspect, json, os, re, sys, time
 import os.path as osp
 
@@ -243,14 +243,20 @@ def _git_out(*args):
 
 
 # ---- shell parse: docs and data stripped, segments
+# a script file is run: a shell, source or eval word, ./x, a path or a variable as the command
+_RUNS_FILE = re.compile(r'''(?im)(?:^|[\s;&|({`"'/\\])(?:(?:ba|z|da|k)?sh|pwsh|powershell|cmd|source|eval|exec|xargs|start)(?:-[\d.]+)?(?:\.exe)?["']?(?=\s|$)|(?:^|[;&|({`]|\b(?:do|then|else|sudo|env|nohup|time|timeout\s+\S+)\s)\s*(?:\.\s|["']?(?:[$~]|[^\s"';&|<>()=]*[\\/][^\s;&|]*|[^\s"';&|<>()=]+\.(?:sh|bash|zsh|ps1|bat|cmd)\b))''')   # ref-ok: shells that run a script file
+
+
 def strip_docs(t):
     """Heredoc bodies (not fed to a shell) and here-strings are data."""
     def hd(m):
         if re.search(r'(?<![\w.-])(?:(?:ba|z|da)?sh|pwsh|powershell)(?:\.exe)?(?![\w.-])', m.group(1), re.I):   # ref-ok: a heredoc fed to a typed shell
             return m.group(0)
-        to = re.search(r'''(?:>|\btee(?:\s+-a)?\s)\s*["']?(?:[^\s"';|&<>]*[\\/])?([^\s"';|&<>\\/]+\.(?:sh|bash|ps1|bat|cmd))\b''', m.group(1) + ' ' + m.group(0)[len(m.group(1)):].split('\n', 1)[0], re.I)
-        rest = m.string[:m.start()] + m.string[m.end():]
-        return m.group(0) if to and to.group(1) in rest else m.group(1) + '<<heredoc'
+        line = m.group(0).split('\n', 1)[0]
+        if not re.search(r'\b(?:ba|z|da)?sh\b|pwsh|powershell|\.(?:bat|cmd|ps1)\b', line, re.I):   # ref-ok: no script is written
+            return m.group(1) + '<<heredoc'
+        rest = '\n'.join((m.string[:m.start()], line, m.string[m.end():]))   # the heredoc's own line can run it: cat > a.sh <<'E'; bash a.sh
+        return m.group(0) if _RUNS_FILE.search(rest) else m.group(1) + '<<heredoc'
     t = re.sub(r'''(?ms)^([^\n]*?)<<-?\s*\\?(['"]?)(\w[\w.-]*)\2[^\n]*\n.*?^\s*\3\s*$''', hd, t or '')
     return re.sub(_HS_RX, '""', t)
 
@@ -1092,7 +1098,7 @@ class _Guard(_FileRules, _CommandRules):
     def check_hooks(self):
         """No commit or push past the hooks."""
         if re.search(r'--no-verify|core\.hooksPath=|GIT_CONFIG_KEY_\d+=.?core\.hooksPath|kit-no-hooks|HUSKY=0|SKIP_HOOKS', self.cmd, re.I) or self.sets_hooks_path() or \
-                re.search(r'\bgit\b[^|;&\r\n]*(?<!\S)commit(?!\S)[^|;&\r\n]*\s-[a-zA-Z]*n[a-zA-Z]*(?=\s|$)', self.cmd, re.I):
+                re.search(r'\bgit\b[^|;&\r\n]*(?<![\w./-])commit(?![\w./-])[^|;&\r\n]*\s-[a-zA-Z]*n[a-zA-Z]*(?=\s|$)', self.cmd, re.I):
             self.deny(f"Hooks must run: commit with {kit_cmd('dev')} wt commit; fix what the hook reports. A pick a formatter hook rewraps, with the owner's word: wt commit -ExactPick <source sha> -Decision <id>.")
 
     def sets_hooks_path(self):
@@ -1161,6 +1167,8 @@ class _Guard(_FileRules, _CommandRules):
         self.check_adb()
         self.check_hooks()
         if why := gl._sql_cli(a):
+            self.deny(why)
+        if gl._TOKEN_PRINT.search(self.cmd) and (why := gl.check_secrets(dict(a, raw=''))):   # bash -c "gh auth token"
             self.deny(why)
         kills = '\n'.join(re.findall(r'(?im)^(?:p?kill|killall|taskkill|stop-process)(?:\.exe)?\s[^$%\n]*$', flat))   # arch-ok: matches agents' commands; $P, %1: the typed text shows whose it is
         if kills and gb.base_mode('kill') == 'on' and (why := gb.kill_why(kills, self.tn != 'Bash', self.here)):

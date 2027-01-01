@@ -1,7 +1,8 @@
 """guard_rules.py: the guard's rule groups as _Guard mixins, moved from guard.py (it imports them back): file rules (edits,
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
-Sections: L17-158 helpers · L161-825 file rules · L828-1620 command rules"""
+Sections: L18-159 helpers · L162-826 file rules · L829-1625 command rules"""
+import itertools
 import glob, itertools, os, re, time
 import os.path as osp
 
@@ -957,7 +958,8 @@ class _CommandRules:
                 target = ws[j]
                 break
             cw = _cli_words(mr_j, mm.start('pre'))
-            if {'--help', '-h'} & set(cw):
+            cw_h = list(itertools.takewhile(lambda w: w != '--' and w[:1] != '#', cw))
+            if any(w in ('--help', '-h') and (not k or not cw_h[k - 1].startswith('-')) for k, w in enumerate(cw_h)):   # after an option it is that option's value
                 continue
             repo, n = _opt_val(cw, ['-R', '--repo']) or next((w[2:].lstrip('=') for w in cw if re.match(r'-R.', w)), None), None
             u = host.mr_url_parts(_s(target))
@@ -1315,7 +1317,10 @@ class _CommandRules:
         raw_joined = re.sub(r"(?<!\\)'\\''", '', self.raw)   # Bash 'it'\''s': one quoted word (2026-12-08: a results patch note read as shell words); $'a\'\'' stays
         text = strip_data(re.sub(r'''"([^"\s;|&>]*)"|'([^'\s;|&>]*)\'''', lambda m: (m.group(1) or '') + (m.group(2) or ''), re.sub(r'''(?i)(\s-(?:Value|InputObject))[ \t]+(?:\'\'|"")(?=\s|$)''', r'\1:_', strip_docs(raw_joined))))
         rm_rx = r'^(Remove-Item|ri|rm|del|erase|rmdir|rd)$'
-        for seg in re.split(r'\r?\n|;|&&|\|\||\|' + (r'|[{}]' if self.tn != 'Bash' else ''), text):
+        segs = re.split(r'\r?\n|;|&&|\|\||\|', text)
+        if self.tn != 'Bash':   # what a block runs, beside the whole: ${x} and "{a}" part no command
+            segs += [x for s in segs if re.search('[{}]', s) for x in re.split('[{}]', s)]
+        for seg in segs:
             tk = seg.split()
             if not tk:
                 continue

@@ -116,7 +116,7 @@ def _files():
 def private_why(f, tier='values'):
     """The refusal of every tool: who may read it, and the route for this file."""
     if 'git did not answer in time' in f:
-        return 'kit guard: git was too slow to check this call for private files (rule private-file): send it again, or name a folder in it. Nothing was found.'
+        return 'kit guard: git did not answer in time (too slow) to check this call for private files (rule private-file): send it again, or name a folder in it. Nothing was found.'
     env = f"python -X utf8 {gc.KIT.replace(chr(92), '/')}/kitlib/crafty/crafty.py env"
     mark = ' This session was started from an agent shell (KIT_PRIVATE_READER is set): start it from your own terminal.' if 'KIT_PRIVATE_READER' in os.environ else ''
     if tier == 'store':
