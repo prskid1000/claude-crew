@@ -5,7 +5,7 @@ Heavy tier only (write_supervise_html); incremental: a per-transcript cache keye
 No message bodies kept: titles (the transcript's ai-title, else the first owner prompt) cut to 80 chars.
 Usage: from bossy.lib import session_history as sh; sh.history(now[, dirs, starts]) -> {at, days, sessions, totals}
 Exit codes: none (library).
-Sections: L15-357 parse · L360-485 rows"""
+Sections: L15-360 parse · L363-488 rows"""
 import datetime, glob, json, os, re, shlex
 import os.path as osp
 
@@ -279,11 +279,14 @@ def scan_file(path, rec, left, gap, now_s=None):
             continue
         left[0] -= end + 1
         rec['off'] += end + 1
+        bad = []
         for ln in b[:end].decode('utf-8', 'replace').split('\n'):
             try:
                 _line(rec, ln, gap)
             except Exception as e:   # noqa: BLE001 (one line of an unknown shape never costs the lines behind it)
-                log.write_log('calls', 'transcript-failed', {'file': osp.basename(path), 'error': f'{type(e).__name__}: {e}'[:200]})
+                bad.append(f'{type(e).__name__}: {e}'[:200])
+        if bad:   # one row a block: a new format fails on every line
+            log.write_log('calls', 'transcript-failed', {'file': osp.basename(path), 'lines': len(bad), 'error': bad[0]})
     rec['size'], rec['mt'], now_s = size, mt, now_s or datetime.datetime.now().timestamp()   # history's now, so a pinned clock prunes alike
     cut = _day(now_s - 15 * 86400)
     rec['d'] = {k: v for k, v in rec['d'].items() if k >= cut}

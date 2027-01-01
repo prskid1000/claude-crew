@@ -312,7 +312,7 @@ def test_the_shells_table_holds_no_login(kit_env, monkeypatch):
     from bossy.lib import supervise_shells as shells
     now = datetime.datetime.now().astimezone()
     old = now - datetime.timedelta(hours=3)
-    for cmd in ('adb -s emu shell input text hunter2x', 'adb shell input text "a&b;hunter2x"', 'adb shell input keyboard text hunter2x', 'adb shell input -d 0 text hunter2x', 'python x.py -Password hunter2x'):
+    for cmd in ('adb -s emu shell input text hunter2x', 'adb shell input text "a&b;hunter2x"', 'adb shell input keyboard text hunter2x', 'adb shell input -d 0 text hunter2x', 'adb shell input text \\\n hunter2x', 'python x.py -Password hunter2x'):
         procs = [{'pid': 1, 'ppid': 0, 'name': 'claude.exe', 'cmd': 'claude', 'created': old}, {'pid': 11, 'ppid': 1, 'name': 'bash.exe', 'cmd': f"bash -c eval '{cmd}'", 'created': old, 'cpu': 0.0}]
         monkeypatch.setattr(shells, 'find_shell_transcripts', lambda want: {k: {'file': 'D:/p/a.jsonl', 'bg': True} for k in want})
         r = shells.shell_sweep({}, now, procs=procs, sampler=lambda pids: {}, gap_seconds=0)

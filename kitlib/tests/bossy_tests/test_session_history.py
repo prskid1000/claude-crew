@@ -40,9 +40,11 @@ def test_one_bad_line_costs_only_itself(kit_env, tmp_path, monkeypatch):
     from bossy.lib import session_history as sh
     f, real, seen = tmp_path / 'a.jsonl', sh._line, []
     f.write_text('\n'.join(_asst(f'08:0{n}', f'msg_{n}') for n in range(1, 7)) + '\n', encoding='utf-8')
-    monkeypatch.setattr(sh, '_line', lambda rec, ln, gap: 1 / 0 if 'msg_3' in ln else (seen.append(ln), real(rec, ln, gap)))
+    monkeypatch.setattr(sh, '_line', lambda rec, ln, gap: 1 / 0 if 'msg_3' in ln or 'msg_4' in ln else (seen.append(ln), real(rec, ln, gap)))
+    rows = []
+    monkeypatch.setattr(sh.log, 'write_log', lambda *a: rows.append(a[2]['lines']))
     rec = sh.scan_file(str(f), None, [10 ** 9], 300)
-    assert len(seen) == 5 and rec['off'] == f.stat().st_size
+    assert len(seen) == 4 and rows == [2] and rec['off'] == f.stat().st_size
 
 
 def test_one_bad_transcript_costs_only_itself(kit_env, tmp_path, monkeypatch):
