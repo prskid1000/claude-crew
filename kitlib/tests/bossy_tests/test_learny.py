@@ -309,3 +309,18 @@ def test_a_kit_worktree_is_sent_to_the_live_clones_learny(tmp_path, monkeypatch,
         assert learny.run_learny(verb, prep_run='r') == 1
         out = capsys.readouterr().out
         assert f'REFUSED learny {verb}' in out and osp.join('main', 'kitlib', 'bossy', 'bossy.py') in out, out
+
+
+def test_a_failed_pull_is_tried_again_and_said(kit_env, monkeypatch, capsys):
+    """N241: only a held pull was retried, and neither a failed pull nor lint problems reached the sweep."""
+    from _kit import jsonio
+    from bossy.lib import learny
+    at = learny._stamp(learny.util.now())
+    for live, due in (('BEHIND 2: pull failed: no', 'pull'), ('fetch failed, lag unknown', 'pull'), ('current', '')):
+        jsonio.write_atomic(learny._upkeep_file(), jsonio.compact({'at': at, 'live': live}))
+        assert learny.upkeep_due() == due, live
+        monkeypatch.setattr(learny, 'live_clone_lag', lambda *a, live=live: live)
+        learny.upkeep(pull_only=True)
+        assert ('WATCH background upkeep: live clone: ' + live in capsys.readouterr().out) == bool(due), live
+    assert learny._alarm('current', ['kitbag lint: 3 problem(s) in x']) == ['WATCH background upkeep: kitbag lint: 3 problem(s) in x']
+    assert learny._alarm('current', ['kitbag lint: 0 problem(s) in x']) == []

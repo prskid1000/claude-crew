@@ -323,3 +323,12 @@ def test_lint_finds_a_new_agent_kind_step_and_a_changed_section(tmp_path, monkey
     C.sections(str(tmp_path), fix=True)
     text = (tmp_path / 'CLAUDE.md').read_bytes().decode()
     assert C.sections(str(tmp_path)) == [] and text.startswith('top\r\n') and 'old\r\n' not in text and not re.search(r'(?<!\r)\n', text)
+
+
+def test_the_put_back_is_found_however_far_back(tmp_path, monkeypatch):
+    """N153: the check read only the transcript's tail and called an older compaction AFTER NOT SEEN."""
+    monkeypatch.setattr(C, 'MAIN_TAIL', 100)
+    tf = tmp_path / 't.jsonl'
+    back = line(type='attachment', attachment={'type': 'hook_additional_context', 'content': [C.TITLE]})
+    tf.write_text('\n'.join([*boundary(1, 'one'), back, *boundary(2, 'two'), user('z' * 500, 3), line(type='x', parentUuid='b1')]) + '\n', encoding='utf-8')
+    assert C._after_seen(str(tf), 'b1') and not C._after_seen(str(tf), 'b9')

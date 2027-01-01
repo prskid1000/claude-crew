@@ -2,7 +2,7 @@
 issue group across retros), the run record and the ship job (moved from outcomes.py; outcomes re-exports the names).
 Usage: library of bossy.py verb learny (run_learny) and kit_admin upkeep; no CLI of its own. Exit codes: none (library); run_learny
 returns the verb's code.
-Sections: L21-587 learny · L590-768 the issue ledger · L771-1062 the run record
+Sections: L21-599 learny · L602-780 the issue ledger · L783-1074 the run record
 """
 import contextlib, datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
@@ -539,7 +539,19 @@ def upkeep_due():
     (cleanup -IfDue and param learn keep their own sweep dues)."""
     uk = jsonio.read_json(_upkeep_file()) or {}
     t = _at(_s(uk.get('at')))
-    return 'lint' if not t or (util.now() - t).total_seconds() / 3600 >= util.fparam('lint.sweepHours') else 'pull' if 'not pulled' in _s(uk.get('live')) else ''
+    return 'lint' if not t or (util.now() - t).total_seconds() / 3600 >= util.fparam('lint.sweepHours') else 'pull' if _behind(uk.get('live')) else ''
+
+
+def _behind(live):
+    """The live clone's pull is still open: held, or it failed."""
+    return any(x in _s(live) for x in ('not pulled', 'pull failed', 'fetch failed'))
+
+
+def _alarm(live, lint=()):
+    """Lines the sweep flags: a failed pull or fetch, lint problems."""
+    out = [f'live clone: {live}'] if ' failed' in live else []
+    out += [x for x in lint if re.search(r'kitbag lint: .*\b[1-9]\d* problem', x)][:1]
+    return [f'WATCH background upkeep: {x}' for x in out]
 
 
 def upkeep(dry_run=False, no_pull=False, pull_only=False):
@@ -549,14 +561,14 @@ def upkeep(dry_run=False, no_pull=False, pull_only=False):
     if pull_only:   # the lint fields stay as the last full upkeep wrote them
         if not dry_run:
             jsonio.write_atomic(_upkeep_file(), jsonio.compact(dict(jsonio.read_json(_upkeep_file()) or {}, live=live)))
-        _out([f'live clone: {live}'])
+        _out([f'live clone: {live}'] + _alarm(live))
         return 0
     r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'kitbag.py'), 'lint', '--warn', '--no-flow'], timeout=600)   # param-ok: hang bound
     l = ((r.out or '') + (r.err or '')).splitlines()
     o = {'at': _stamp(util.now()), 'rc': r.code, 'live': live, 'lint': [x for x in l if x.startswith('kitbag lint:')] + [x for x in l if not x.startswith('kitbag lint:')][:10]}
     if not dry_run:
         jsonio.write_atomic(_upkeep_file(), jsonio.compact(o))
-    _out(o['lint'][:1] or [f'kitbag lint: exit {r.code}'])
+    _out((o['lint'][:1] or [f'kitbag lint: exit {r.code}']) + _alarm(live, o['lint']))
     return 0
 
 

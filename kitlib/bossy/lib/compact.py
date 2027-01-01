@@ -8,7 +8,7 @@ Usage: python -X utf8 <kit>/kitlib/bossy/lib/compact.py before | after < hook in
        before and after run, sizes, ids missing, what the next CALLS calls did; compact sections [-Fix]: the generated Compact instructions.
 Exit codes: hooks 0 always (a fault goes to the kit fault log, never stops a compaction); find, check, sections: 0 ok · 1 none found, stale · 2 usage.
 Sections: L21-91 state and conditions · L94-285 transcript · L288-384 put back · L387-514 ids · L517-673 hooks · L676-723 record ·
-  L726-920 verb"""
+  L726-942 verb"""
 import contextlib, glob, hashlib, json, mmap, os, re, sys, textwrap, time
 import os.path as osp
 from typing import Literal
@@ -867,6 +867,30 @@ def lint(kit):
     return out
 
 
+def _after_seen(tf, boundary):
+    """The put-back text stands in the 80 lines from the boundary's line: searched from the file's end, however far back, never read whole."""
+    if not osp.getsize(tf):
+        return False
+    with open(tf, 'rb') as h, mmap.mmap(h.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        k = len(data)
+        while (k := data.rfind(str(boundary).encode(), 0, k)) >= 0:
+            a = data.rfind(b'\n', 0, k) + 1
+            end = data.find(b'\n', k)
+            if b'"compact_boundary"' in data[a:end if end >= 0 else len(data)]:
+                break
+        else:
+            return False
+        for _ in range(80):
+            end = data.find(b'\n', a)
+            s = data[a:end if end >= 0 else len(data)]
+            if TITLE[:40].encode() in s and b'"hook_additional_context"' in s:
+                return True
+            if end < 0:
+                break
+            a = end + 1
+    return False
+
+
 def check(since='24h'):
     """Each compaction since then: did before and after run, the sizes, and what came later."""
     from _kit import cli, log
@@ -877,9 +901,7 @@ def check(since='24h'):
     tok = lambda n: round((n or 0) / 4)
     for r in put:
         x = more.get(r.get('boundary')) or {}
-        lines = read_lines(r['transcript'], 0 if r.get('role') != 'main' else MAIN_TAIL) if osp.exists(r['transcript']) else []
-        i = next((k for k, (_, s) in enumerate(lines) if str(r.get('boundary')) in s and '"compact_boundary"' in s), None)
-        seen = i is not None and any(TITLE[:40] in s and '"hook_additional_context"' in s for _, s in lines[i:i + 80])
+        seen = osp.exists(r['transcript']) and _after_seen(r['transcript'], r.get('boundary'))
         print(f"{hhmm(r.get('at'))} {r.get('agent')} ({r.get('role') or '?'} {r.get('run') or ''} {r.get('kind') or ''}; {r.get('group')}): BEFORE {'ran' if r.get('before') else 'NOT SEEN'}, "
               f"AFTER {'in the transcript' if seen else 'NOT SEEN'} | tokens: summary {tok(r.get('summary'))}, put back {tok(r.get('back'))} + ids {tok(r.get('idChars'))} | "
               f"{r.get('messages')} messages, {r.get('cut')} cut | ids missing {r.get('missing')} of {r.get('known')}, {r.get('ids')} given"
