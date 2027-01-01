@@ -204,6 +204,7 @@ def test_token_printers_other_db_clients_and_small_false_refusals(tmp_path):   #
     for c in ('gh auth status', 'glab auth status', 'gws auth status', 'gh pr list -t x', 'git credential approve'):
         assert 'login token' not in sec(c), c
     for c in ('printenv', 'env', 'env | sort', 'printenv GITHUB_TOKEN', 'set', 'export -p', 'x=$(env)', 'env > out.txt', 'env | grep -i token', 'env | grep -v KIT', 'env | grep =', 'gci env:', 'sh -c env', 'bash -c "env | sort"', 'case x in a) env;; esac',
+              "\\bash -c 'env'", "C:\\Git\\bin\\bash.exe -c 'env'", '& C:\\Git\\bin\\bash -c env', 'echo "$(env)"', 'x="$(env)"', 'echo "`env`"', 'echo "a $(echo $(env))"', "printenv 'GITHUB_TOKEN'", 'printenv "GITHUB_TOKEN"', 'bash -c "echo \\"a\\"; env"',
               "echo it\\'s; bash -c 'env'", "# don't\nbash -c 'env'", "cat <<E && bash -c 'env'\nx\nE",
               'docker inspect web', 'docker container inspect web', "docker inspect -f '{{json .Config}}' web", "docker inspect --format '{{.}}' web", 'docker compose config', 'docker compose -f a.yml config', 'docker-compose config'):
         assert 'environment values' in sec(c), c
@@ -211,6 +212,7 @@ def test_token_printers_other_db_clients_and_small_false_refusals(tmp_path):   #
               "docker inspect --format='{{.Config.Image}}' web", 'docker compose config --services', 'docker compose ps', 'docker compose up config', 'git commit -m x', 'echo env',
               'echo ${env}', 'for env in dev qa; do echo ${env}; done', 'MODE=env; ls', 'foo --type=set', 'x.py --scope=env', 'case $1 in env) echo x;; set) echo y;; esac',
               "env | grep '^KIT_'", 'env | wc -l', 'env | sort | cut -d= -f1', 'sh -c "echo ${env}"',
+              "echo '$(env)'", 'echo "\\$(env)"', 'echo "$(env | wc -l)"', "printenv 'PWD'", 'git commit -m "$(cat <<\'EOF\'\nfix: env and set\nenv\nEOF\n)"', 'grep -rn "bash -c env" src', 'echo "$(date) env"',
               'git log --grep "bash -c env"', 'echo "sh -c env"', "cat > n.md <<'E'\nbash -c 'env'\nE"):
         assert 'environment values' not in sec(c), c
     from crafty.lib.guard import strip_data
