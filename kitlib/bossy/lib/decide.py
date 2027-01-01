@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-193 helpers · L196-328 ask · L331-409 list · L412-551 answer · L554-584 wait · L587-823 record · L826-1047 check ·
-  L1050-1105 verb"""
+Sections: L22-199 helpers · L202-334 ask · L337-415 list · L418-557 answer · L560-590 wait · L593-829 record · L832-1053 check ·
+  L1056-1111 verb"""
 import contextlib, datetime, functools, io, os, re, sys
 import os.path as osp
 from typing import Literal
@@ -148,6 +148,12 @@ def plain_yes(ans, opts):
     if (opts and not pick) or (pick and re.search(NOT_PLAIN, str(pick.get('description') or ''))):
         return False
     return bool(re.fullmatch(PLAIN_YES, str(pick.get('label') or '') if pick else ans))
+
+
+def run_yes(d):
+    """A decision answered with a yes to a run: a plain yes, or, without options, 'yes, run it' / 'yes please' / 'yes, go ahead'."""
+    ans, opts = d.get('answer'), d.get('options')
+    return plain_yes(ans, opts) or not opts and bool(re.fullmatch(r"(?i)\W*(?:yes|yep|ok|okay)(?:,? (?:please|go ahead|(?:please )?run (?:it|them|the full (?:suite|run))(?: now)?))\W*", str(ans or '')))
 
 
 def names(named, refs, tasks=None):
@@ -644,7 +650,7 @@ def full_suite_word(did):
     at = util.parse_at((o or {}).get('answeredAt'))
     age = util.now().timestamp() - at.timestamp() if at else -1
     return bool(o and o.get('item') == 'full-suite' and o.get('gate') == 'other' and o.get('status') == 'answered' and o.get('source') != 'rule'
-                and not re.search(_crew_rx(), str(o.get('by') or '')) and plain_yes(o.get('answer'), o.get('options')) and 0 <= age < 12 * 3600 and not decisions.no_word(o, paths.main_clone()))
+                and not re.search(_crew_rx(), str(o.get('by') or '')) and run_yes(o) and 0 <= age < 12 * 3600 and not decisions.no_word(o, paths.main_clone()))
 
 
 def _withdraw(d, a, crew):

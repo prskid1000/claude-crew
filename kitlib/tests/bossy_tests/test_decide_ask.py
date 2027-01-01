@@ -522,9 +522,12 @@ def test_only_the_main_session_writes_down_a_persons_word(kit_env, monkeypatch, 
     assert [r.get('recordedBy', {}).get('session') for r in decide_rules.read_standing_rules()] == ['5e55-1', 'unknown']
 
 
-def test_repeat_used_and_full_suite_words(kit_env, capsys):
+def test_repeat_used_and_full_suite_words(kit_env, capsys, monkeypatch):
     import os
     from _kit import paths
+    from bossy.lib import kit_admin
+    monkeypatch.setattr(paths, 'main_clone', lambda *a, **k: paths.KIT_DIR)
+    monkeypatch.setattr(kit_admin, 'main_path', lambda *a, **k: paths.kit_path(*a))
     dd = paths.kit_path('decisions', create=True)
     said = lambda *a, **k: (decide.decide(*a, **k), capsys.readouterr().out)
     ask = lambda agent, item: said('ask', agent=agent, item=item, run='r', task='86abc', question='Keep it?', context='today: it stays; a run asks', options=['A: Yes, keep — the page stays for every user', 'B: No, drop — users lose the page today'], recommend='A', no_publish=True)[1]
@@ -543,11 +546,12 @@ def test_repeat_used_and_full_suite_words(kit_env, capsys):
     f = osp.join(dd, f'{rec}.json')
     base = jsonio.read_json(f)
     from _kit import log
-    for word, ok in (('yes', True), ('later', False), ('never', False), ('wait until tonight', False), ('only the bossy tests', False), ('do not run it', False)):
+    for word, ok in (('yes', True), ('later', False), ('never', False), ('wait until tonight', False), ('only the bossy tests', False), ('do not run it', False),
+                     ('Yes, run it', True), ('yes please', True), ('yes, go ahead', True), ('Yes, run the full suite', True), ('yes, later', False), ('yes, run only bossy', False)):
         r = {**base, 'answer': word}
         jsonio.write_state(f, r, 2)
         log.write_log('decisions-log', 'answered', r)
-        assert decide.full_suite_word(rec) == ok, word
+        assert decide.full_suite_word(rec) == kit_admin.impact_ok_answered(rec) == ok, word
 
 
 def test_a_record_no_verb_wrote_is_no_word(kit_env, capsys, monkeypatch):

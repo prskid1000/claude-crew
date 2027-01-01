@@ -136,13 +136,27 @@ def test_a_rule_with_an_end_stops_there(kit_env, monkeypatch, capsys):
     text = 'Until Friday deploy the label change to the staging host'
     assert outcomes.standing_rules(text=text) == 1 and '-Until' in capsys.readouterr().out and not outcomes.read_standing_rules()
     assert outcomes.standing_rules(text=text, until='Friday') == 2
+    monkeypatch.setenv('KIT_NOW', '2027-03-01T09:00:00')
+    monkeypatch.setattr(decide_rules, 'RULE_LOG_FROM', '2026-01-01')
+    assert outcomes.standing_rules(text=text, until='2027-13-45') == 2 and outcomes.standing_rules(text=text, until='2020-01-01') == 2
+    assert outcomes.standing_rules(text='Till Friday skip the mail') == 1 and not outcomes.read_standing_rules()
     assert outcomes.standing_rules(text=text, until='2027-03-05') == 0
     ask = {'kind': 'decision', 'question': 'Deploy the label change to the staging host?'}
     monkeypatch.setenv('KIT_NOW', '2027-03-05T20:00:00')
     got = outcomes.guidance_lines(ask)
     assert len(got) == 1 and 'word of 20' in got[0], got
+    capsys.readouterr()
+    outcomes.standing_rules()
+    assert '| until 2027-03-05' in capsys.readouterr().out
     monkeypatch.setenv('KIT_NOW', '2027-03-06T08:00:00')
     assert outcomes.guidance_lines(ask) == []
+    rule = outcomes.read_standing_rules()[0]
+    outcomes.save_standing_rules([{k: v for k, v in rule.items() if k != 'until'}])   # the end taken off by hand
+    assert outcomes.guidance_lines(ask) == []
+    capsys.readouterr()
+    outcomes.standing_rules()
+    assert '-Approve ' + rule['id'] in capsys.readouterr().out
+    assert outcomes.standing_rules(text='Never merge until the pipeline is green') == 0
 
 
 WEB, T, RUN = 'Waive the local tests for the web and the app?', 'Waive the local test of T1 and T2?', [{'key': 'A', 'label': 'Run it'}, {'key': 'B', 'label': 'Waive it'}]

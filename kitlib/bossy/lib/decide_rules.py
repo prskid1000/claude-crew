@@ -3,9 +3,9 @@ the rules store and its auto-answers (never deploy, data, prod or customer-visib
 (moved from outcomes.py; outcomes re-exports the names).
 Usage: library of bossy.py verbs decide rules (standing_rules) and decide ask (ask_gap, standing_rule_answer,
 set_standing_rule_answer); no CLI of its own. Exit codes: none (library); standing_rules returns the verb's code.
-Sections: L21-123 patterns · L126-701 rules
+Sections: L21-123 patterns · L126-715 rules
 """
-import getpass, json, os, re
+import datetime, getpass, json, os, re
 import os.path as osp
 
 from _kit import config, decisions, jsonio, locks, log, paths, proc
@@ -303,10 +303,20 @@ def drop_rules_md():
 
 
 RULE_LOG_FROM = '2027-01-03'   # rules approved before carry no approval line
+_END_WORDS = (r'(?i)\b(?:until|till)\s+(?:the\s+)?(?:end\s+of\s+)?(?:(?:next|this|the)\s+)?(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day|tomorrow|tonight|week|month|year|\d|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b)'
+              r'|\b(?:this (?:week|month)|tonight|(?:for|only|just) today)\b|^\W*today\b')   # words that name when a rule ends (a condition like 'until green' does not)
+
+
+def _day_ahead(s):
+    """s is a date yyyy-mm-dd, today or later."""
+    try:
+        return bool(re.fullmatch(r'\d{4}-\d\d-\d\d', s)) and datetime.date.fromisoformat(s) >= util.now().astimezone().date()
+    except ValueError:
+        return False
 
 
 def _rule_said(r):
-    return {'rule': rule_words(r), 'gate': _s(r.get('gate')), 'auto': bool(r.get('auto')), 'pick': _s(r.get('pick'))}
+    return {'rule': rule_words(r), 'gate': _s(r.get('gate')), 'auto': bool(r.get('auto')), 'pick': _s(r.get('pick')), 'until': _s(r.get('until'))}
 
 
 def _log_rule(r):
@@ -321,7 +331,7 @@ def rule_in_force(r):
         return True
     rows = jsonio.read_jsonl(paths.kit_path('decisions-log'), contains=_s(r.get('id')))
     x = next((x for x in reversed(list(rows)) if x.get('id') == r.get('id') and str(x.get('event')).startswith('rule-')), {})
-    return x.get('event') == 'rule-approved' and all(x.get(k) == v for k, v in log.mask(_rule_said(r)).items())
+    return x.get('event') == 'rule-approved' and all(x.get(k, '') == v for k, v in log.mask(_rule_said(r)).items())
 
 
 def save_standing_rules(rules):
@@ -587,11 +597,11 @@ def standing_rules(propose=False, approve='', revoke='', by='owner', json_=False
         if _crew(by):
             print("REFUSED decide rules: a standing rule is the owner's words; use -By owner (the coordinator relays them)")
             return 1
-        if not until and re.search(r'(?i)\b(until|today|tonight|this week)\b', text):
+        if not until and re.search(_END_WORDS, text):
             print('REFUSED decide rules: the words name an end: give it as -Until yyyy-mm-dd (the last day the rule holds)')
             return 1
-        if until and not re.fullmatch(r'\d{4}-\d\d-\d\d', until):
-            print(f'decide rules: -Until {until} is no date (yyyy-mm-dd)')
+        if until and not _day_ahead(until):
+            print(f'decide rules: -Until {until} is no date from today on (yyyy-mm-dd)')
             return 2
         with locks.locked(f):
             rules = read_standing_rules()
@@ -697,5 +707,9 @@ def standing_rules(propose=False, approve='', revoke='', by='owner', json_=False
         gate = f" [{r['gate']}]" if r.get('gate') else ''
         used = f" | used {r['used']}x" if r.get('used') else ''
         off = r.get('status') == 'approved' and not rule_in_force(r)   # ended, or no approval line for what it says now
+        if r.get('until'):
+            used += f" | until {r['until']}"
+        if off and not (r.get('until') and str(r['until']) < util.now().astimezone().date().isoformat()):
+            used += f" | no approval line for these words: decide rules -Approve {r.get('id')} when the owner says so"
         print(f"{'NOT IN FORCE' if off else _s(r.get('status')).upper()} {r.get('id')}{gate}: {show(r)}{'' if r.get('auto') else ' (guidance)'} | evidence {', '.join(_s(x) for x in _list(r.get('evidence')))}{used}")
     return 0
