@@ -2,7 +2,7 @@
 -Show; kitty's tools -Stats and -Fixed <text> -Ref <sha>: the one open signal with that exact text (or the only one holding it) is fixed in kit.
 Usage: bossy.py learn -Skill <s> -Kind <k> -Text <t> [-Ref <id>] | -Show [-Last] | -Stats | -Skill <s> -Fixed <text> -Ref <sha> | -Fixed <g-id> -Ref <sha> (a learny ledger group).
 Exit codes: 0 ok · 1 -Fixed matched no open signal or more than one (listed) · 2 usage.
-Sections: L13-32 record · L35-78 admin · L81-110 verb"""
+Sections: L13-32 record · L35-79 admin · L82-113 verb"""
 import json, re
 import os.path as osp
 
@@ -12,7 +12,7 @@ from bossy.lib import util
 
 # ---- record: signal lines
 KINDS = 'friction | failure | defect-missed | false-positive | rule-violation | stale-env | flaky | idea | win | cost | observed'   # cost: a token / time waste with its size; observed: a person's habit -> the practice store (practice.mine evidence)
-KIND_FOR = {'surprise': 'friction', 'deviation': 'friction', 'sink': 'cost', 'time-sink': 'cost', 'slow': 'cost', 'waste': 'cost', 'error': 'failure', 'bug': 'failure', 'success': 'win', 'lesson': 'idea'}   # words agents guessed (crew "Learn" names events)
+KIND_FOR = {'surprise': 'friction', 'deviation': 'friction', 'sink': 'cost', 'time-sink': 'cost', 'slow': 'cost', 'waste': 'cost', 'error': 'failure', 'bug': 'failure', 'success': 'win', 'lesson': 'idea', 'gotcha': 'friction', 'trap': 'friction', 'fix': 'friction', 'finding': 'friction', 'gap': 'friction'}   # words agents guessed (crew "Learn" names events)
 
 
 def _signals(f):
@@ -62,8 +62,9 @@ def fix_signals(f, skill, words, ref):
         print('need -Skill <skill> with -Fixed <text> -Ref <sha>')
         return 2
     sig = _signals(f)
-    done = {str(s.get('text')) for s in sig if s.get('kind') == 'retired'}
-    open_ = sorted({str(s.get('text')) for s in sig if s.get('skill') == skill and s.get('kind') != 'retired'} - done)
+    last = lambda rows: {str(s.get('text')): str(s.get('at') or '') for s in sorted(rows, key=lambda s: str(s.get('at') or ''))}
+    done = last(s for s in sig if s.get('kind') == 'retired')
+    open_ = sorted(t for t, at in last(s for s in sig if s.get('skill') == skill and s.get('kind') != 'retired').items() if t not in done or at > done[t])   # seen again after its fix: open again
     hit = [t for t in open_ if t == words] or [t for t in open_ if words in t]   # exact text first, else one substring match
     if not hit:
         print(f'-Fixed -Ref: no open {skill} signal holds "{words}" (learn -Show lists them)')
@@ -92,6 +93,8 @@ def learn(*, skill='', kind='', text='', ref='', source='agent', show=False, las
         return _stats(f)
     if show:
         return _show(last)
+    if kind.lower() == 'decision':
+        raise cli.Stop("learn: a decision is a note, not a signal: kitbag.py note save '<fact>' --kind decision")
     kind = KIND_FOR.get(kind.lower(), kind)   # the last line names the kind recorded
     if kind and kind not in KINDS.split(' | '):
         raise cli.Stop(f"learn: -Kind '{kind}' is not a kind; kinds: {KINDS}")   # Stop: the call log keeps the reason

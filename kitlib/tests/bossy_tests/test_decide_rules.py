@@ -89,8 +89,8 @@ def test_local_never_word_is_no_block():
 def test_rule_that_cannot_pick_passes_to_the_next(kit_env, monkeypatch):
     q = 'Waive the local screen checks and merge on unit proof with a person checking the screens on staging?'
     words = sorted(outcomes.topic_words(q))
-    rules = [{'id': 'r-best', 'status': 'approved', 'auto': True, 'gate': 'proof', 'words': words, 'question': q, 'answer': 'Yes, waive all'},
-             {'id': 'r-pick', 'status': 'approved', 'auto': True, 'gate': 'proof', 'words': words[:-1], 'question': q, 'answer': 'yes',
+    rules = [{'id': 'r-best', 'status': 'approved', 'approvedAt': '2026-01-01T00:00:00Z', 'auto': True, 'gate': 'proof', 'words': words, 'question': q, 'answer': 'Yes, waive all'},
+             {'id': 'r-pick', 'status': 'approved', 'approvedAt': '2026-01-01T00:00:00Z', 'auto': True, 'gate': 'proof', 'words': words[:-1], 'question': q, 'answer': 'yes',
               'pick': '(?i)^(yes|waive|A:)'}]
     monkeypatch.setattr(decide_rules, 'read_standing_rules', lambda: [dict(r) for r in rules])
     monkeypatch.setattr(decide_rules, 'save_standing_rules', lambda r: None)
@@ -112,15 +112,24 @@ def test_rules_reach_a_step_through_ask_not_a_rules_file(kit_env, monkeypatch):
     __import__('os').makedirs(osp.dirname(old), exist_ok=True)
     open(old, 'w', encoding='utf-8').write('old')
     outcomes.save_standing_rules([
-        {'id': 'rule-guide', 'status': 'approved', 'auto': False, 'person': 'me', 'question': q, 'answer': 'Allow it', 'words': sorted(outcomes.topic_words(q))},
-        {'id': 'rule-words', 'status': 'approved', 'auto': False, 'person': 'me', 'text': 'Deploy the merged label change to the staging host tonight', 'words': []},
+        {'id': 'rule-guide', 'status': 'approved', 'approvedAt': '2026-01-01T00:00:00Z', 'auto': False, 'person': 'me', 'question': q, 'answer': 'Allow it', 'words': sorted(outcomes.topic_words(q))},
+        {'id': 'rule-words', 'status': 'approved', 'approvedAt': '2026-01-01T00:00:00Z', 'auto': False, 'person': 'me', 'text': 'Deploy the merged label change to the staging host tonight', 'words': []},
         {'id': 'rule-gone', 'status': 'revoked', 'auto': False, 'person': 'me', 'question': q, 'answer': 'x', 'words': sorted(outcomes.topic_words(q))},
-        {'id': 'rule-other', 'status': 'approved', 'auto': False, 'person': 'you', 'question': q, 'answer': 'x', 'words': sorted(outcomes.topic_words(q))}])
+        {'id': 'rule-other', 'status': 'approved', 'approvedAt': '2026-01-01T00:00:00Z', 'auto': False, 'person': 'you', 'question': q, 'answer': 'x', 'words': sorted(outcomes.topic_words(q))}])
     assert not osp.exists(old) and len(outcomes.read_standing_rules()) == 4
     ask = {'kind': 'decision', 'gate': '', 'question': q, 'options': decisions.choices(['A: yes', 'B: no'], 'A')}
     said = outcomes.guidance_lines(ask)
     assert outcomes.standing_rule_answer(ask) is None and [x.split()[1] for x in said] == ['rule-guide', 'rule-words'] and 'Allow it' in said[0], said
     assert outcomes.guidance_lines({**ask, 'question': 'Which colour should the hero title use?'}) == []
+    # a rule approved from now on counts only with its approval line in the decisions log: a file written by hand has none
+    hand = {'id': 'rule-hand', 'status': 'approved', 'approvedAt': '2027-02-01T00:00:00Z', 'auto': False, 'person': 'me', 'text': 'Deploy the merged label change to the staging host tonight', 'words': []}
+    outcomes.save_standing_rules([hand])
+    named = lambda: [x.split()[1] for x in outcomes.guidance_lines(ask)]
+    assert named() == []
+    for verb, want in (('approve', ['rule-hand']), ('revoke', []), ('approve', ['rule-hand'])):
+        assert outcomes.standing_rules(**{verb: 'rule-hand'}) == 0
+        outcomes.save_standing_rules([{**hand, 'status': 'approved'}])   # flipped back by hand: the newest line decides
+        assert named() == want, verb
 
 
 WEB, T, RUN = 'Waive the local tests for the web and the app?', 'Waive the local test of T1 and T2?', [{'key': 'A', 'label': 'Run it'}, {'key': 'B', 'label': 'Waive it'}]
@@ -214,14 +223,14 @@ def test_workflow_config_names_the_rule(kit_env, kit_conf, monkeypatch):
     assert launch.workflow_config({}, 'buildy.js').get('localWaiverRule') == 'rule-x' and 'localWaiverRule' not in launch.workflow_config({}, 'testy.js')
     assert [launch.workflow_config({}, 'testy.js')[k] for k in ('prepareWaitSec', 'prepareRuns')] == [600, 10]   # qa.prepare* defaults
     # key unset: approved auto rules that waive the local proof
-    rules = [{'id': 'rule-env', 'status': 'approved', 'auto': True, 'question': 'Local env / screen tests today?', 'answer': 'waive local tests, merge on unit tests + review'},
-             {'id': 'rule-guide', 'status': 'approved', 'auto': False, 'question': 'waive local loop', 'answer': 'yes'},
-             {'id': 'rule-deploy', 'status': 'approved', 'auto': True, 'question': 'Waive the local check and deploy to prod?', 'answer': 'yes'},
-             {'id': 'rule-css', 'status': 'approved', 'auto': True, 'question': 'Custom CSS size?', 'answer': '1,500 characters'},
-             {'id': 'rule-no', 'status': 'approved', 'auto': True, 'gate': 'proof', 'question': 'Waive the local proof for B-T2?', 'answer': 'No, run it locally'},
-             {'id': 'rule-prod', 'status': 'approved', 'auto': True, 'question': 'Waive the local loop?', 'answer': 'yes, also on prod'},
-             {'id': 'rule-scope', 'status': 'approved', 'auto': True, 'gate': 'scope', 'question': 'Allow a local helper file outside the area?', 'answer': 'yes, waive it'},
-             {'id': 'rule-other', 'status': 'approved', 'auto': True, 'person': 'someone@x', 'question': 'Waive the local loop?', 'answer': 'yes'}]
+    rules = [{'id': 'rule-env', 'status': 'approved', 'approvedAt': '2026-01-01T00:00:00Z', 'auto': True, 'question': 'Local env / screen tests today?', 'answer': 'waive local tests, merge on unit tests + review'},
+             {'id': 'rule-guide', 'status': 'approved', 'approvedAt': '2026-01-01T00:00:00Z', 'auto': False, 'question': 'waive local loop', 'answer': 'yes'},
+             {'id': 'rule-deploy', 'status': 'approved', 'approvedAt': '2026-01-01T00:00:00Z', 'auto': True, 'question': 'Waive the local check and deploy to prod?', 'answer': 'yes'},
+             {'id': 'rule-css', 'status': 'approved', 'approvedAt': '2026-01-01T00:00:00Z', 'auto': True, 'question': 'Custom CSS size?', 'answer': '1,500 characters'},
+             {'id': 'rule-no', 'status': 'approved', 'approvedAt': '2026-01-01T00:00:00Z', 'auto': True, 'gate': 'proof', 'question': 'Waive the local proof for B-T2?', 'answer': 'No, run it locally'},
+             {'id': 'rule-prod', 'status': 'approved', 'approvedAt': '2026-01-01T00:00:00Z', 'auto': True, 'question': 'Waive the local loop?', 'answer': 'yes, also on prod'},
+             {'id': 'rule-scope', 'status': 'approved', 'approvedAt': '2026-01-01T00:00:00Z', 'auto': True, 'gate': 'scope', 'question': 'Allow a local helper file outside the area?', 'answer': 'yes, waive it'},
+             {'id': 'rule-other', 'status': 'approved', 'approvedAt': '2026-01-01T00:00:00Z', 'auto': True, 'person': 'someone@x', 'question': 'Waive the local loop?', 'answer': 'yes'}]
     monkeypatch.setattr(decide_rules, 'read_standing_rules', lambda: rules)
     monkeypatch.setattr(decide_rules, 'person_id', lambda: 'owner')
     kit_conf({})

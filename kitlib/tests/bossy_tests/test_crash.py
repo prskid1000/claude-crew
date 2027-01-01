@@ -17,6 +17,18 @@ def _row(tok, **k):
     util.update_entry(osp.join(board.board_dir(), f'{tok}.json'), lambda x: {**x, **k})
 
 
+def test_a_pick_is_started_by_its_agent_under_another_run_name(kit_env):
+    from bossy.lib import crash
+    row = {'agent': 'sheet-web', 'run': 'sheet-web', 'items': 'abc12345 sheet', 'joined': '2026-12-30T12:27:00Z'}
+    recs = type('R', (), {'rows': [row], 'newest': {}, 'handed': set(), 'of': lambda *a: [], 'row': lambda *a: {}})()
+    u = {'run': 'sprint', 'runs': ['sprint'], 'agent': '', 'kind': 'agent', 'tasks': ['abc12345'], 'members': []}
+    m = {'name': 'sheet-web', 'run': 'sprint', 'type': 'devy', 'tasks': ['abc12345'], 'state': 'picked', 'pickedAt': '2026-12-30T10:00:00Z', 'noticed': '2026-12-30T09:00:00Z', 'cut': '2026-12-30T09:00:00Z', 'at': '2026-12-30T09:00:00Z', 'why': 'cut'}
+    for b, want in ((dict(row, joined='2026-12-30T09:30:00Z'), 'picked'), (dict(row, items='zzz99999 other'), 'picked'), (dict(row, agent='api'), 'picked'), (row, 'started')):
+        recs.rows, got = [b], dict(m)
+        crash._event(u, got, recs)
+        assert got['state'] == want, b
+
+
 def _swept(*sections, auto_fix=True):
     from bossy.lib import supervise
     sw = supervise.Sweep(time.time(), {}, auto_fix, 'server')

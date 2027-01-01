@@ -1,7 +1,7 @@
 """Decision texts and payloads: bossy decide, ask payloads, task decision rows. Texts render through the
 document engine (_kit/docs.py render, in process).
 Each def names its old function.
-Sections: L12-73 texts · L76-110 caller · L113-214 rows
+Sections: L12-73 texts · L76-120 caller · L123-224 rows
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import datetime, re
 
@@ -91,17 +91,27 @@ def crew_why(verb):
             'board msg -To coordinator with the words and where they were said; it passes you the id')
 
 
+def _last_line(d, kit=None):
+    """The newest answered / withdrawn line of d's id in the decisions log ({}: none)."""
+    from .jsonio import read_jsonl
+    from .paths import kit_path
+    at = parse(d.get('answeredAt'), naive=True)
+    since = {'since': (at - datetime.timedelta(days=1)).astimezone()} if at else {}
+    return next((l for l in reversed(list(read_jsonl(kit_path('decisions-log', kit=kit), contains=s_(d.get('id')) or None, **since))) if l.get('id') == d.get('id') and l.get('event') in ('answered', 'withdrawn')), {})
+
+
+def logged_answer(d, kit=None):
+    """The answer the log holds for d's id ('' : none): what the person said when the file was changed by hand."""
+    return str(_last_line(d, kit).get('answer') or '')
+
+
 def unlogged(d, kit=None):
     """True: no decide verb wrote this answer (every one of them logs it), so the file was made or changed by hand; the newest line of its id counts,
     so a withdrawn yes stays withdrawn. kit: the clone whose log it is (a kit worktree has its own)."""
-    from .jsonio import read_jsonl
     from .log import mask
-    from .paths import kit_path
     same = ('answer', 'item', 'gate', 'by', 'mrs', 'answeredAt', 'ask', 'question', 'options', 'files', 'source', 'branches', 'task', 'kind', 'list', 'commit', 'supersedes', 'noGate')   # what was asked too: a yes for one file is none for another
     want = mask({k: d.get(k) for k in same})
-    at = parse(d.get('answeredAt'), naive=True)
-    since = {'since': (at - datetime.timedelta(days=1)).astimezone()} if at else {}
-    last = next((l for l in reversed(list(read_jsonl(kit_path('decisions-log', kit=kit), contains=s_(d.get('id')) or None, **since))) if l.get('id') == d.get('id') and l.get('event') in ('answered', 'withdrawn')), {})
+    last = _last_line(d, kit)
     return last.get('event') != 'answered' or any((last.get(k) or None) not in (want[k] or None, d.get(k) or None) for k in same)   # an older line was masked by older rules
 
 

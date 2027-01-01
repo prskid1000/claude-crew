@@ -241,6 +241,13 @@ def test_no_message_is_dropped_for_another(agent, monkeypatch):
         h.write('\n'.join(json.dumps({'at': T.format(5), 'from': 'devy-3', 'read': True, **m}) for m in (dict(text='Stop.'), dict(text='use the blue one', ref='x'), dict(text='which one?', kind='question'))) + '\n')
     pushed = [dict(text='do not stop now'), dict(text='Stop. Land only when CI is green'), dict(text='use the blue one (ref x)'), dict(text='[question]: which one?')]
     assert [m['text'] for m in C.inbox({'agent': 'kitty-9'}, pushed)] == ['Stop.']
+    from bossy.lib import supervise_report
+    with open(osp.join(paths.kit_path('board'), 'inbox', 'kitty-9.jsonl'), 'w', encoding='utf-8') as h:
+        h.write('\n'.join(json.dumps({'at': paths.kit_stamp(), 'from': 'devy-3', **m}) for m in (dict(text='sent before the join', read=False),
+                dict(text='read before the join', read=True, readAt=T.format(8)), dict(text='an older row', read=True))) + '\n')
+    supervise_report.read_inbox_new('kitty-9')
+    got = [m['text'] for m in C.inbox({'agent': 'kitty-9', 'joined': T.format(9)}, [])]
+    assert got == ['sent before the join', 'an older row']
 
 
 def test_an_odd_row_or_a_new_shape_is_named_not_silent(agent, tmp_path, monkeypatch):

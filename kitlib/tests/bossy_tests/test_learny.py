@@ -10,6 +10,17 @@ import pytest
 from bossy.lib import outcomes
 
 
+def test_a_should_fix_of_an_earlier_head_survives_the_next_review(kit_env, tmp_path):
+    from bossy.lib import learny
+    fj = tmp_path / 'f.json'
+    for sha, found in (('a' * 40, [{'file': 'f', 'severity': 'should-fix', 'problem': 'p', 'fix': 'x'}]), ('b' * 40, [])):
+        learny.part_write('learny-9', 'commit', sha, 1)
+        fj.write_text(json.dumps({'sha': sha, 'findings': found}), encoding='utf-8')
+        assert learny.learny_part('learny-9', 'review', '', '', '', '', str(fj)) == 0
+    learny._owe_findings(learny.jsonio.read_json(learny.state_file('learny-9')), 'b' * 40)
+    assert [x.split(' · ')[0].split()[-1] for x in learny.open_todos()] == ['learny-9-aaaaaaa-f1']
+
+
 def _st(res, typ, role, err='', at='2026-12-05T10:00', mrs=()):
     return {'result': res, 'type': typ, 'label': f'{typ}:a', 'role': role, 'err': err, 'at': at, 'mrAll': list(mrs)}
 

@@ -2,7 +2,7 @@
 issue group across retros), the run record and the ship job (moved from outcomes.py; outcomes re-exports the names).
 Usage: library of bossy.py verb learny (run_learny) and kit_admin upkeep; no CLI of its own. Exit codes: none (library); run_learny
 returns the verb's code.
-Sections: L21-592 learny · L595-773 the issue ledger · L776-1072 the run record
+Sections: L21-592 learny · L595-773 the issue ledger · L776-1073 the run record
 """
 import contextlib, datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
@@ -861,7 +861,8 @@ def learny_part(run, part, wt, agent, session, items, file):
         if len(saw) < 7 or not sha.startswith(saw):
             print(f"REFUSED learny part review: it read {saw[:9] or 'no sha'}, the commit is {sha[:9]}: review that one")
             return 1
-        part_write(run, 'review', sha, len(j['findings']), findings=[{'id': f'f{i + 1}', 'sha': sha, 'state': 'open', **x} for i, x in enumerate(j['findings'])])
+        part_write(run, 'review', sha, len(j['findings']), findings=[*(x for x in s['findings'] if x.get('sha') != sha and x.get('state') == 'open'),   # an earlier head's stay owed
+                                                       *({'id': f'f{i + 1}', 'sha': sha, 'state': 'open', **x} for i, x in enumerate(j['findings']))])
         print(f"PART review {sha[:9]}: {len(j['findings'])} finding(s)")
         return 0
     git = lambda *a: _s(proc.run_exe('git', ['-C', wt, *a], timeout=60).out).strip()   # param-ok: hang bound
@@ -1064,9 +1065,9 @@ def _ship_marks(s, sha):
 
 
 def _owe_findings(s, sha):
-    """The open should-fix findings of the boarded sha -> to-do items; safe to repeat. The sha is in the code: each review numbers from f1."""
+    """The open should-fix findings of the boarded sha and of earlier heads -> to-do items; safe to repeat. The finding's sha is in the code: each review numbers from f1."""
     for x in s['findings']:   # boarded with them: only a blocking finding holds the ship, the rest is owed (learny-19 lost 2 should-fix)
-        if x.get('sha') == sha and x.get('state') == 'open' and x.get('severity') == 'should-fix':
-            code = f"{s['run']}-{sha[:7]}-{x['id']}"
+        if x.get('state') == 'open' and x.get('severity') == 'should-fix':
+            code = f"{s['run']}-{str(x.get('sha') or sha)[:7]}-{x['id']}"
             text = ' '.join(f"{x.get('file', '')}:{x.get('line', '')} {x.get('problem', '')} Fix: {x.get('fix', '')}".split()).replace('·', ';')
             _todo('add', todo_file(code), code, text, sha[:9])

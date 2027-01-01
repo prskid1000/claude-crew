@@ -263,7 +263,7 @@ def inbox(row, seen):
         t = str(m.get('text') or '')
         kind = f"[{m['kind']}]: " if m.get('kind') and m['kind'] != 'note' else ''
         said = {flat(t), flat(f"{kind}{t}{' (ref ' + str(m['ref']) + ')' if m.get('ref') else ''}")}   # as the hook writes it (ctx_hook.inbox_lines)
-        if m.get('read') and t and str(m.get('at') or '') >= str(row.get('joined') or '') and not said & have:
+        if m.get('read') and t and (not m.get('readAt') or str(m['readAt']) >= str(row.get('joined') or '')) and not said & have:
             out.append(dict(n=None, at=str(m['at']), who=board_name(m.get('from')), text=t))
     return out
 
