@@ -162,6 +162,12 @@ def test_supervise_intest_retries_due_tasks_by_name(kit_env):
     done.append('HELD  H2  late line')
     res = deploy_supervise.supervise_flags_deploys(auto_fix=True, sw=sw)   # inside both intervals: nothing runs, the finished job is read
     assert len(calls) == 2 and 'ON HOLD H2: late line' in [r.get('what') for r in res], res
+    import datetime
+    jsonio.set_task_fields('T2', {'inTestDue': (datetime.datetime.now().astimezone() + datetime.timedelta(minutes=3)).isoformat()})
+    done[:] = ['SKIP  T1  x', 'SKIP  T2  x']
+    deploy_supervise.supervise_flags_deploys(auto_fix=True, sw=sw)
+    tk = jsonio.read_tracking()['tasks']
+    assert not tk['T1'].get('inTestDue') and tk['T2'].get('inTestDue')   # due after that job began: it says nothing about it
 
 
 def test_the_deployed_check_and_plan_follow_the_branch_that_carried_an_mr(kit_env, kit_conf, monkeypatch):
