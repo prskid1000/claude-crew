@@ -2,7 +2,7 @@
 file; board messages; transcript tails and the board's Doing · next; the supervise sweep; status rows. Each def names its PS function.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library). Times: naive local datetimes (_kit.status).
 Sections: L21-47 helpers · L50-126 report · L129-287 flags · L290-392 board messages · L395-404 inbox · L407-482 supervise out ·
-  L485-596 transcripts · L599-641 doing · L644-707 sweep · L710-1022 status rows
+  L485-596 transcripts · L599-641 doing · L644-708 sweep · L711-1023 status rows
 """
 import contextlib, datetime as dt, fnmatch, importlib, json, os, os.path as osp, re, subprocess, sys
 
@@ -663,7 +663,8 @@ def _cut_why(er):
 
 
 def background_call(name, script, a, on_seconds=None, cost=0.0, start=True):
-    """Return last finished background sweep lines (with stale-hang WATCH flags) and trigger a fresh background run (start=False: read only, the lines stay)."""
+    """Return last finished background sweep lines (with stale-hang WATCH flags) and trigger a fresh background run (start=False: read only, the lines stay;
+    None: never starts one)."""
     from _kit.proc import kill_tree, pid_alive, pid_start
     sl = paths.slug(name)
     if len(sl) > 100:   # stay within MAX_PATH
@@ -695,7 +696,7 @@ def background_call(name, script, a, on_seconds=None, cost=0.0, start=True):
                 on_seconds((dt.datetime.fromtimestamp(osp.getmtime(base + '.out')) - _dt(run.get('at'))).total_seconds())
             run['read'] = True
             write_atomic(base + '.json', json.dumps(run, separators=(',', ':')))
-        if not busy and (start or not out or any(x.startswith('WATCH background ') for x in out)):   # a failed job always starts again
+        if not busy and start is not None and (start or not out or any(x.startswith('WATCH background ') for x in out)):   # a failed job always starts again
             for x in ('.out', '.err'):
                 with contextlib.suppress(OSError):
                     os.remove(base + x)
