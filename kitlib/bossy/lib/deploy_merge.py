@@ -1125,7 +1125,7 @@ def _merge_on_green(c, iid, url, made, ahead):
     if done.get('state') != 'merged':
         print(f"deploy MR {url} merge FAILED (state {done.get('state')}): merge it by hand ({c['dmm_text']})")
         return 1
-    return _after_merge(c, url, done, ahead, was)
+    return _after_merge(c, url, {**cur, **done}, ahead, was)
 
 
 def _after_merge(c, url, done, ahead, was):
