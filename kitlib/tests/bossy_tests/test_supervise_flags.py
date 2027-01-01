@@ -728,7 +728,7 @@ def test_af_memsvc_restarts_once_when_ram_is_free(kit_env, monkeypatch):
     grace = [dict(envs[0], leases=[{'agent': 'devy-1', 'services': ['api'], 'graceLeft': 5}])]
     assert le.mem_restarts(grace, sw, True, free_gb=20.0, restart=ok) == []          # a lease in grace needs nothing
     sw0 = type('S', (), {'keep_free': 0.0})()
-    monkeypatch.setattr(le.config, 'setting', lambda k, d=None: 30 if k == 'gate.keepFreeGB' else d)
+    monkeypatch.setattr(le.gate, 'keep_free_gb', lambda mem=None: 30.0)
     assert le.mem_restarts(envs, sw0, True, free_gb=20.0, restart=ok) == []          # no sec_memory floor: the gate's (30 GB)
     assert le.mem_restarts(envs, sw, False, free_gb=20.0, restart=ok) == []          # paused: no fix
     out = le.mem_restarts(envs, sw, True, free_gb=20.0, restart=ok)

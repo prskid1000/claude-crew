@@ -9,7 +9,7 @@ Sections: L20-63 helpers · L66-142 logs · L145-198 rows · L201-277 spike · L
 import contextlib, datetime, json, os, re, socket, subprocess, time
 import os.path as osp
 
-from _kit import config, jsonio, locks, log, paths, proc
+from _kit import config, gate, jsonio, locks, log, paths, proc
 from bossy.lib import util
 from bossy.lib.storage import stamp
 from bossy.lib.util import fparam
@@ -415,7 +415,7 @@ def mem_restarts(envs, sw, auto_fix, free_gb=None, restart=None):
     if free_gb is None:
         import psutil
         free_gb = psutil.virtual_memory().available / 2 ** 30
-    keep = float(getattr(sw, 'keep_free', 0) or config.setting('gate.keepFreeGB', 6) or 6)   # sec_memory did not run: the gate's floor
+    keep = float(getattr(sw, 'keep_free', 0) or gate.keep_free_gb())   # sec_memory did not run: the gate's floor
     restart = restart or (lambda env, svc: proc.kit_cmd('envy', 'restart', '-Env', env, '-Services', svc, '-Agent', 'supervise', timeout=min(120.0, _left(sw))))
     out = []
     for ev in envs or []:

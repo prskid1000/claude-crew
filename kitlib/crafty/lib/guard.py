@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-242 helpers · L245-322 shell parse · L325-551 ps parse · L554-1199 guard state · L1202-1225 entry"""
+Sections: L31-242 helpers · L245-322 shell parse · L325-551 ps parse · L554-1200 guard state · L1203-1226 entry"""
 import copy, inspect, json, os, re, sys, time
 import os.path as osp
 
@@ -1056,8 +1056,9 @@ class _Guard(_FileRules, _CommandRules):
         gws = [m.group(0) for m in re.finditer(r'''(?m)(?:^|[;&|(]\s*)(?:\S*[\\/])?"?gws(?:\.(?:exe|cmd))?"?\s(?:'[^']*'|"[^"]*"|[^|;&\r\n'"])*''', self.raw, re.I)]   # each gws call, quoted params whole
         if any(re.search(r'\bfiles\s+(export|delete)\b|["\']alt["\']\s*:\s*["\']media', c, re.I) and not re.search(r'\s(-o|--output)([\s=]|$)|\s(-h|--help|--dry-run)\b', c) for c in gws):
             self.deny('gws: add -o <path from crafty.py dir -Agent <id> -Name <file>> (else download.<ext> lands in the working folder)')
-        if self.in_.get('agent_id') and any(not re.search(r'\s-Agent\b', m.group(1)) for m in re.finditer(
-                r'''(?m)(?:^|[;&|(]\s*)python\S*\s+(?:-X\s+utf8\s+)?["']?[^\s"';&|]*envy\.py["']?\s+(?:-Env\s+\S+\s+)?use\b((?:'[^']*'|"[^"]*"|[^|;&\r\n'"])*)''', self.raw)):
+        if self.in_.get('agent_id') and any(not re.search(r'(?i)\s--?agent\b|\s(?:-h|--?help|-\?)(?=\s|$)', m.group(1)) for m in re.finditer(
+                r'''(?m)(?:^|[;&|(]\s*)(?:(?:\w+=[^\s"';&|]*|timeout\s+\S+|then|do)\s+)*python\S*\s+(?:-X\s*utf8\s+|-u\s+)*(?:"[^"\r\n]*envy\.py"|'[^'\r\n]*envy\.py'|[^\s"';&|]*envy\.py)\s+'''
+                r'''(?:localenv\s+|-Env\s+\S+\s+)?use\b((?:\\\r?\n|'[^']*'|"[^"]*"|[^|;&\r\n'"])*)''', self.raw)):
             self.deny('kit guard: envy.py use from a subagent needs -Agent <your id>: without it the lease is "main"\'s, never reclaimed, and the release train waits on it')
         ds = self.find_drive_search(self.raw, self.tn)
         if ds:
