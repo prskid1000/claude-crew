@@ -158,11 +158,11 @@ class Masker:
         if rule:
             m = s.value(rule, v)
             if m is None: return 'NULL'
-            if n and len(m) > n: m = re.sub(r'[\s,;|<>]+[^\s,;|<>]*$', '', m[:n]) if m.count('@') > 1 else m[:n]   # no half address at the end of a list
         elif s.scan and '@' in v:
             m = EMAIL.sub(lambda x: s.email(x.group(0)), v)
             if m != v: s.emails += 1
         else: return raw
+        if n and len(m) > n: m = re.sub(r'[\s,;|<>]+[^\s,;|<>]*$', '', m[:n]) if m.count('@') > 1 else m[:n]   # no half address at the end of a list
         return "'" + m.replace('\\', '\\\\').replace("'", "\\'").replace('\n', '\\n').replace('\r', '\\r').replace('\0', '\\0').replace('\x1a', '\\Z') + "'"
 
     def insert(s, line):

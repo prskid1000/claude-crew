@@ -881,7 +881,7 @@ def _json_as_xml(text):
                 if isinstance(body, str):
                     out.append(f'<{k}>{html.escape(body, False)}</{k}>')
                 elif isinstance(x, dict) and (x.get('tableName') or x.get('baseTableName') or x.get('oldTableName')):
-                    at = ' '.join(f'{n}="{x[n]}"' for n in ('tableName', 'baseTableName', 'columnName', 'oldColumnName', 'oldTableName', 'newTableName') if isinstance(x.get(n), str))
+                    at = ' '.join(f'{n}="{x[n]}"' for n in ('tableName', 'baseTableName', 'columnName', 'oldColumnName', 'oldTableName', 'newTableName', 'column1Name', 'column2Name') if isinstance(x.get(n), str))
                     cols = [c.get('column', {}).get('name') for c in x.get('columns') or [] if isinstance(c, dict) and isinstance(c.get('column'), dict)]
                     out.append(f'<{k} {at}>' + ''.join(f'<column name="{c}"/>' for c in cols if c) + f'</{k}>' if k == 'dropColumn' and cols else f'<{k} {at}/>')
                     walk(x)
@@ -907,8 +907,8 @@ def touched_cmd(a):
                 if tag == 'renameTable' and to:
                     out += [{'table': (at.get('oldTableName') or '').split('.')[-1], 'kind': 'create', 'columns': [], 'to': to}, {'table': to, 'kind': 'create', 'columns': []}]; continue
                 if not t: continue
-                if tag in ('dropColumn', 'modifyDataType', 'renameColumn'):
-                    cols = [at.get('columnName') or at.get('oldColumnName')]
+                if tag in ('dropColumn', 'modifyDataType', 'renameColumn', 'mergeColumns'):
+                    cols = [at.get('column1Name'), at.get('column2Name')] if tag == 'mergeColumns' else [at.get('columnName') or at.get('oldColumnName')]
                     if tag == 'dropColumn' and not cols[0] and m.group(1) and not attrs.rstrip().endswith('/'):   # <column name> children
                         e = text.find('</dropColumn>', m.end())
                         cols = re.findall(r'<column\b[^>]*?\bname\s*=\s*"([\w.]+)"', text[m.end():max(e, m.end())])
