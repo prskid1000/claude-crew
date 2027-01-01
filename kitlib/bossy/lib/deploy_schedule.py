@@ -2,7 +2,7 @@
 staggered | mixed) from p50 / p90 live-moment history (start to the deploy job done, never the whole pipeline; host + deploy-log timing), edges (role, deploys[].after, -After / -Strict, breaking
 migrations), deploy.schedule limits; saved deploys/schedule-<env>.json; PATTERN: past producer / consumer start offsets vs the mode. watch: one bounded poll loop, returns on the deploy job's end: START · DONE · FAILED (dependents held) · WAIT · RUNNING / NO JOB (manual or absent job: returns, never the whole pipeline); pipeline + job ids.
 Usage: from bossy.lib import deploy_schedule (deploys.deploy calls schedule / watch). Exit codes: 0 ok · 1 still running / REFUSED · 2 usage.
-Sections: L15-106 timing · L109-205 shape · L208-268 migrations · L271-326 pattern · L329-472 schedule · L475-712 watch"""
+Sections: L15-106 timing · L109-205 shape · L208-268 migrations · L271-326 pattern · L329-474 schedule · L477-737 watch"""
 import datetime, functools, glob, json, os.path as osp, re, sys, time
 
 from _kit import cli, clock, config, host, jsonio, locks, log, params, paths
@@ -462,6 +462,8 @@ def schedule(envs, mrs, repo_names, after, strict, mode, decision, json_=False):
         bd = f" (build {_f(i['build'])}, deploy {_f(i['deploy'])})" if i['build'] is not None else ''
         print(f"  {i['name']} -> {i['target']}: start {st} · finish {'+' + _f(i['finish']) if i['finish'] is not None else '?'} · p50 {_f(i['p50'])} / p90 {_f(i['p90'])} min{bd} · basis {i['basis']}"
               f"{' · gate: ' + ', '.join(g) if g else ''}{' · lock ' + i['lock'] if i['lock'] else ''}")
+        if st == 'now' and (b := ''.join(busy_line(i, {})).lstrip('; ')):
+            print(f'    {b}')
     for w in lo_lines:
         print(f'  {w}')
     for w in sh['why']:
@@ -469,10 +471,25 @@ def schedule(envs, mrs, repo_names, after, strict, mode, decision, json_=False):
     for t in envs:
         for w in pattern_lines(t, mode):
             print(w)
-    print(f"Next: deploy each 'start now' target (deploy merge / deploy run), then bossy.py deploy watch -Env {','.join(envs)} -Started <name>=<merge sha>,.. in the background: one loop polls them all, prints START / DONE / FAILED and ends itself (schedule {osp.basename(f)})")
+    print(f"Next: deploy each 'start now' target (deploy merge / deploy run), then bossy.py deploy watch -Env {','.join(envs)} -Started <name>=<merge sha>,.. in the background: one loop polls them all, prints START / DONE / FAILED / HOST BUSY and ends itself (schedule {osp.basename(f)})")
 
 
 # ---- watch: the saved schedule's started pipelines polled in one bounded loop
+def busy_line(i, seen):
+    """(HOST BUSY line, '') while the item's host has live work, ('', note) when its busy check cannot say; asked again each deploy.restartRecheckSec."""
+    from bossy.lib import deploys
+    at, said = seen.get(i['name'], (0, ('', '')))
+    if time.time() < at:
+        return said
+    d = next((x for x in _ls((config.repo_row(i['repo']) or {}).get('deploys')) if x.get('target') == i['target']), {})
+    st, text = deploys.host_busy(d)
+    at = time.time() + util.fparam('deploy.restartRecheckSec')
+    said = (f"HOST BUSY {i['target']}, retry {time.strftime('%H:%M', time.localtime(at))}: live work on {d['ssh']['host']} ({text})" if st == 'busy' else '',
+            f'; {text}: look at the host first (opsy step 3)' if st == 'unknown' else '')
+    seen[i['name']] = (at, said)
+    return said
+
+
 def release(items, name):
     """The items held behind `name` (and behind them) wait again: its deploy turned out live."""
     by, free, done = {x.get('name'): x for x in items}, [name], []
@@ -574,7 +591,7 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
                 x['status'] = 'held'
                 out.append(f"HELD {x['name']}: its producer {bad} failed (never started past it)")
                 held(x['name'])
-    go, polls = [], 0
+    go, polls, seen = [], 0, {}
     from crafty.lib import process_gates
     from pokey.lib import deployed
     while polls == 0 or time.time() <= end:   # do-while: one poll even at -WaitMinutes 0
@@ -646,22 +663,30 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
             if i['status'] == 'success':
                 out.append(f"DONE {i['name']} -> {i['target']} in {_f(tot)} min ({vs}{ids}): verify it now (opsy step 5){'; pipeline ' + str(i['post']) + ' after the deploy job: post-deploy tests reported apart, never waited' if i.get('post') else ''}; the others go on")
             else:
-                out.append(f"FAILED {i['name']} -> {i['target']}{f' after {_f(tot)} min' if tot else ''}{f' ({ids[2:]})' if ids else ''}: opsy step 6 for this target only; the others go on")
+                what, busy = f"{f' after {_f(tot)} min' if tot else ''}{f' ({ids[2:]})' if ids else ''}", busy_line(i, seen)[0]
+                out.append(f"{busy}; {i['name']} failed{what}: its job's log says it gave up on the busy host: run it again at that time, then deploy watch -Started {i['name']}=<sha>; "
+                           "any other cause: opsy step 6 for this target only; the others go on" if busy else
+                           f"FAILED {i['name']} -> {i['target']}{what}: opsy step 6 for this target only; the others go on")
                 held(i['name'])
-        run_l, go = [i for i in doc['items'] if i.get('status') == 'running'], []
+        run_l, go, held_up = [i for i in doc['items'] if i.get('status') == 'running'], [], {}
         for i in [i for i in doc['items'] if i.get('status') == 'pending']:
             res = [gate_ok(g, by[g['on']], util.now()) for g in i.get('gates') or []]
             lk = [x for x in run_l + go if i.get('lock') and x.get('lock') == i['lock']]
             full = (doc.get('maxParallel') or 0) > 0 and len(run_l) + len(go) >= doc['maxParallel']
             i['wait'] = '; '.join([r['text'] for r in res] + ([f"lock {i['lock']} held by {lk[0]['name']}"] if lk else []) + ([f"maxParallel {doc['maxParallel']}"] if full else []))
             if not [r for r in res if not r['ok']] and not lk and not full:
-                go.append(i)
+                busy, note = busy_line(i, seen)
+                if busy:
+                    held_up[i['name']] = busy
+                else:
+                    i['wait'] += note
+                    go.append(i)
         pq = ' '.join(f"{x['name']} {x.get('status')}" for x in doc['items'])
         if pq != pz:
             print(f"watch {time.strftime('%H:%M:%S')} {pq}", file=sys.stderr)
             pz = pq
         live = [x for x in run_l if polled(x)]
-        if go or not live or out or time.time() > end or all(x.get('noJob') for x in live):
+        if go or out or time.time() > end or (live or not held_up) and all(x.get('noJob') for x in live):
             break
         process_gates.wait_backoff(bk, pq, 30, end)   # epoch seconds (a datetime crashed it: datetime minus float)
     for i in go:
@@ -669,7 +694,7 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
         out.append(f"START {i['name']} -> {i['target']} now ({i.get('wait') or 'no gate'}): bossy.py deploy {how}{' -Mrs ' + ','.join(i['mrs']) if i.get('mrs') else ''}"
                    f"{' -Decision ' + doc['decision'] if doc.get('decision') else ''}; then deploy watch -Env {','.join(envs)} -Started {i['name']}=<merge sha>")
     for i in [i for i in doc['items'] if i.get('status') == 'pending' and i not in go]:
-        out.append(f"WAIT {i['name']}: {i.get('wait')}")
+        out.append(f"{held_up[i['name']]}; {i['name']} not started: deploy watch again" if i['name'] in held_up else f"WAIT {i['name']}: {i.get('wait')}")
     for i in [i for i in doc['items'] if i.get('status') == 'running' and i.get('notLive')]:
         out.append(f"NOT LIVE {i['name']} -> {i['target']}: pipeline green, {str(i['sha'])[:8]} not deployed ({i['notLive']}): deploy watch again (same -Env)")
     for i in [i for i in doc['items'] if i.get('status') == 'running' and polled(i) and not i.get('notLive')]:
@@ -694,7 +719,7 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
                     mine.pop('byPipeline', None)
                     if mine.get('status') == 'success' and was == 'failed':   # the live run frees what this watch held on its failed pipeline
                         fr = release(doc['items'], mine.get('name'))
-                        out[:] = [l for l in out if not l.startswith((f"FAILED {mine['name']} ",) + tuple(f'HELD {x}:' for x in fr))]
+                        out[:] = [l for l in out if not l.startswith((f"FAILED {mine['name']} ", f"HOST BUSY {mine['target']},") + tuple(f'HELD {x}:' for x in fr))]
                         out.append(f"DONE {mine['name']} -> {mine['target']}: its deploy run succeeded (its pipeline failed); {', '.join(fr) or 'nothing'} waits again")
         new = json.dumps(doc, separators=(',', ':'), default=str)
         if new != json.dumps(disk, separators=(',', ':'), default=str):   # write only on a real change (owner 12-09)

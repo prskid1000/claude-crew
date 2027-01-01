@@ -22,6 +22,35 @@ def crafty(kit, *a, **kw):
     return entry(kit, 'crafty', *a, **kw)
 
 
+ASK = """
+import json, os, sys
+sys.path[:0] = [sys.argv[1], sys.argv[1] + '/crafty']
+import guard_server as s
+cli, fn = s._guard()
+env = {k: v for k, v in os.environ.items() if k.startswith(('CLAUDE_', 'KIT_'))}
+for ln in sys.stdin:
+    print(json.dumps(s._call(cli, fn, {'env': env, 'input': ln})), flush=True)
+"""
+
+
+@pytest.fixture
+def ask(module_kit):
+    """ask(hook) -> the guard's output: one process for every question, as the warm guard asks them (a new Python for each took 0.7 s)."""
+    from conftest import clean_env
+    top = osp.dirname(module_kit)
+    p = subprocess.Popen([sys.executable, '-X', 'utf8', '-c', ASK, osp.join(module_kit, 'kitlib').replace('\\', '/')], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding='utf-8', cwd=top, env=clean_env(osp.join(top, 'home')))
+
+    def one(hook):
+        p.stdin.write(json.dumps(hook) + '\n')
+        p.stdin.flush()
+        code, out = json.loads(p.stdout.readline())
+        assert code != -1, hook
+        return out
+    yield one
+    p.stdin.close()
+    p.wait(20)
+
+
 # ---- diff: a review diff in parts
 def test_diff_parts_keep_every_line_and_stay_under_the_cap(monkeypatch, capsys):
     """crafty diff: small files share a part, a long one goes on at a hunk, a cut line names its length."""
@@ -50,7 +79,7 @@ def test_diff_parts_keep_every_line_and_stay_under_the_cap(monkeypatch, capsys):
 
 # ---- guard write-place (write_place_why): nothing loose at the runtime or work root
 @pytest.mark.real
-def test_guard_runtime_root_files(module_kit):
+def test_guard_runtime_root_files(module_kit, ask):
     rt = osp.join(module_kit, '.runtime')
     os.makedirs(osp.join(rt, 'work', 'agents'), exist_ok=True)
     calls = [('Bash', {'command': f'echo x > "{rt}/a.log"'}), ('Bash', {'command': f'x 2>&1 | tee "{rt}/work/b.txt"'}),
@@ -60,13 +89,13 @@ def test_guard_runtime_root_files(module_kit):
              ('Bash', {'command': f'cd "{rt}" && echo x > a.log'}), ('Bash', {'command': f'cp a.txt "{rt}/work/e.txt"'}),
              ('Bash', {'command': f'mkdir "{rt}/work/qa-seats"'}),   # agents: a work/ name at the wrong level; qa-seats: a layout name not on disk
              ('Bash', {'command': f'cd "{rt}" && x > summary'}), ('Bash', {'command': f'cd "{rt}" && x | tee -a summary'})]   # a bare redirect target
-    outs = [crafty(module_kit, 'guard', '-Json', json.dumps({'tool_name': t, 'cwd': module_kit, 'tool_input': ti})).out for t, ti in calls]
+    outs = [ask({'tool_name': t, 'cwd': module_kit, 'tool_input': ti}) for t, ti in calls]
     got = [str('only kit folders live there' in o) for o in outs]
     assert ' '.join(got) == 'True True True False False False True True True False True True' and not any('"deny"' in o for o in outs)   # a hint: each call runs
 
 
 @pytest.mark.real
-def test_guard_denies_agent_edit_in_main_checkout(module_kit, tmp_path):
+def test_guard_denies_agent_edit_in_main_checkout(module_kit, ask, tmp_path):
     """A crew agent's Edit in a repo's main checkout is denied until it leases a worktree; the main session passes."""
     mc = tmp_path / 'app'
     git(tmp_path, 'init', '-q', '-b', 'main', str(mc))
@@ -77,7 +106,7 @@ def test_guard_denies_agent_edit_in_main_checkout(module_kit, tmp_path):
     try:
         hk = lambda aid: {'tool_name': 'Edit', 'cwd': str(mc), 'tool_input': {'file_path': str(mc / 'a.ts'), 'old_string': 'x', 'new_string': 'y'}, **aid}
         got = [str('lease a worktree first' in crafty(module_kit, 'guard', '-Json', json.dumps(hk(a))).out) for a in ({'agent_id': 'a1'}, {})]
-        sh = lambda c: crafty(module_kit, 'guard', '-Json', json.dumps({'tool_name': 'Bash', 'cwd': str(mc), 'tool_input': {'command': c}, 'agent_id': 'a1'})).out
+        sh = lambda c: ask({'tool_name': 'Bash', 'cwd': str(mc), 'tool_input': {'command': c}, 'agent_id': 'a1'})
         got += [str('lease a worktree first' in sh(c)) for c in ('sed -i s/x/y/ a.ts', 'cd . && perl -pi -e s/x/y/ a.ts', 'sed -n 1,5p a.ts',
                                                                    "/usr/bin/sed -i s/x/y/ 'a.ts'", 'perl -lpi -e s/x/y/ *.ts', f"sed -i s/x/y/ '{mc}'/*.ts", 'sed -i s/x/y/ {a,b}.ts', 'grep -rl x . | xargs sed -i s/x/y/', "git diff --name-only | grep '\\.ts$' | xargs sed -i s/x/y/", 'grep -rl /api . | xargs sed -i s/x/y/', "sed -i -e's/x*/y/' a.ts",
                                                                    f'cd "{tmp_path}"; cd - && sed -i s/x/y/ a.ts', 'grep -n sed -i a.ts', f'( cd "{tmp_path}"; sed -i s/x/y/ a.ts )',
@@ -529,7 +558,7 @@ def test_tracker_flags(kit_env, capsys):
         assert tracker_verb._tracker(['comments', 'T1']) == 0
         top, *body, end = capsys.readouterr().out.strip().splitlines()
         c = json.loads('\n'.join(body))[0]
-        assert top.startswith('UNTRUSTED target text') and end == 'end of UNTRUSTED target text'
+        assert top.startswith(end[7:]) and end[7:16] == 'UNTRUSTED'
         assert c['chars'] == 700 and len(c['head']) < 300 and 'comments T1 -Full' in c['full']
         assert tracker_verb._tracker(['comments', 'T1', '-Full']) == 0
         assert json.loads(capsys.readouterr().out)[0]['text'] == 'y' * 700

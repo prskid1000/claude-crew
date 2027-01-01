@@ -239,6 +239,88 @@ def test_an_endless_call_ends_the_server_and_every_caller_is_answered(kit_env, t
                     p.kill()
 
 
+LATE = r"""
+import json, os, sys, time
+role, name = sys.argv[1:3]
+if role == 'plain':
+    time.sleep(60)
+import threading
+import guard_client as c
+c._guard_cmd = lambda server: [sys.executable, '-X', 'utf8', __file__, 'plain', name]
+c.param = lambda key: 8000 if key == 'guard.plainMs' else 50
+c.guard_log = lambda stream='guard': __file__ + f'.{stream}.jsonl'
+def warm(msg):
+    time.sleep(7)   # past the start of the cold guard (at 4 s: 12 - 8), before the hook's end
+    return json.dumps({'code': 0, 'out': '{"warm":1}'}).encode()
+c._exchange = warm
+c.main()
+"""
+
+
+@pytest.mark.real
+def test_a_late_warm_answer_counts_while_the_cold_guard_runs(tmp_path):
+    """The warm guard's answer was thrown away once the cold guard had started, and the call was blocked at the time limit."""
+    fake = tmp_path / 'late.py'
+    fake.write_text(LATE, encoding='utf-8')
+    env = {**os.environ, 'KIT_GUARD_TIMEOUT_MS': '12000', 'PYTHONPATH': os.pathsep.join([osp.dirname(guard_server.__file__), guard_server.SKILLS])}
+    env.pop('KIT_GUARD_WARM', None)
+    name = f'kit-test-late-{os.getpid()}'
+    r = subprocess.run([sys.executable, '-X', 'utf8', str(fake), 'client', name], input=json.dumps({'tool_name': 'Bash', 'tool_input': {'command': 'ls'}}), capture_output=True, text=True, encoding='utf-8', env=env, timeout=40)
+    assert (r.returncode, r.stdout.strip()) == (0, '{"warm":1}'), r.stderr
+    import psutil
+    assert not [p for p in psutil.process_iter(['cmdline']) if name in (p.info['cmdline'] or [])]   # the cold guard ended with it
+
+
+def test_a_frozen_client_does_not_hold_the_warm_guard(kit_env, monkeypatch):
+    """One caller that connects and sends nothing blocked the one-at-a-time server for every other call."""
+    from multiprocessing.connection import Client
+    from _kit import cli
+    monkeypatch.setattr(guard_server, '_guard', lambda: (cli, cli.aliases(json_=['json'])(lambda *, json_='': 'ok')))
+    monkeypatch.setattr(guard_server, 'FIRST_BYTE_S', 0.3, raising=False)
+    addr = guard_server.address(name := f'kit-test-frozen-{os.getpid()}')
+    t = threading.Thread(target=guard_server.main, args=(['-Pipe', name],), daemon=True)
+    t.start()
+
+    def connect():
+        for _ in range(100):
+            try:
+                return Client(addr)
+            except OSError:
+                time.sleep(0.1)
+        raise AssertionError('no server')
+    frozen = connect()
+    got = []
+
+    def ask():
+        c = connect()
+        c.send_bytes(json.dumps({'env': {}, 'input': '{}'}).encode())
+        got.append(json.loads(c.recv_bytes()))
+        c = connect()
+        c.send_bytes(b'{"stop":true}')
+        c.recv_bytes()
+    a = threading.Thread(target=ask, daemon=True)
+    a.start()
+    a.join(8)
+    early = list(got)
+    frozen.close()   # an unfixed server goes on here
+    t.join(10)
+    assert early == [{'code': 0, 'out': 'ok'}] and not t.is_alive()
+
+
+def test_the_next_server_logs_what_the_last_one_hung_on(tmp_path, monkeypatch):
+    import guard_client
+    said = []
+    monkeypatch.setattr(guard_client, 'log_line', lambda f, *a: said.append(f))
+    f = tmp_path / 'x.slow'
+    guard_server._slow_rule(str(f))   # none yet
+    f.write_text('', encoding='utf-8')
+    guard_server._slow_rule(str(f))   # a server that hung on nothing
+    lib = osp.join(osp.dirname(guard_server.__file__), 'lib', 'guard_rules.py')
+    f.write_text(f'Timeout (0:00:30)!\nThread 0x1 (most recent call first):\n  File "C:\\py\\re.py", line 5 in search\n  File "{lib}", line 41 in merge_rule\n  File "{lib}", line 9 in run\n', encoding='utf-8')
+    guard_server._slow_rule(str(f))
+    assert said == [{'event': 'slow-rule', 'why': 'guard_rules.py:41 merge_rule < guard_rules.py:9 run'}]
+
+
 def test_client_denies_count_repeats(tmp_path, monkeypatch):
     """guard_client.repeat_why (both guards): the 3rd same call leads with STOP; the 5th of one rule in a row alerts the coordinator once, a probe's or one
     sent together with the last never (2026-12-25: 5 calls of one message, then the agent followed the rewrite)."""
