@@ -1,7 +1,7 @@
 """envy db presets: db.engine presets, engine dispatch, marks, flashback, snapshot marks, temp watchdog, buffer pool, doctor rows.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L20-51 value helpers · L54-84 presets · L87-172 engine dispatch · L175-286 marks · L289-379 snapshot marks ·
-  L382-482 temp · L485-606 pool"""
+  L382-484 temp · L487-608 pool"""
 import datetime, json, math, os, re, time, uuid
 import os.path as osp
 
@@ -435,6 +435,8 @@ def get_db_temp_doctor(e):
     try:
         for row in db_sql(e, "SHOW GLOBAL VARIABLES WHERE Variable_name IN ('temptable_max_ram', 'temptable_max_mmap', 'innodb_temp_data_file_path', 'max_execution_time', 'slow_query_log', 'log_output', 'datadir')") or []:
             w[row[0]] = row[1]
+        if '?' in _s(w.get('datadir')):   # the client garbles an ANSI umlaut, and no Windows path holds a '?'
+            w['datadir'] = bytes.fromhex(db_sql(e, 'SELECT HEX(@@datadir)')[0][0]).decode('mbcs' if os.name == 'nt' else 'utf-8', 'replace')
     except Exception as ex:
         return [_row('WARN', f'db temp: {first_line(ex)}')]
     mx = _temp_max(e)

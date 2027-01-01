@@ -86,7 +86,7 @@ def test_apply_writes_only_what_is_kept(tmp_path, monkeypatch):
 
     def sql(mysql, port, q, raw=False, env=None):
         sent.append(q)
-        return {m.COUNT_SQL: ['shop\t3'], 'SELECT @@datadir': [lane_dir]}.get(q) or (["'app'@'%'"] if 'mysql.user' in q else ['GRANT USAGE ON *.* TO app'])
+        return {m.COUNT_SQL: ['shop\t3'], 'SELECT HEX(@@datadir)': [lane_dir.encode(m.INI_ENC, 'replace').hex()]}.get(q) or (["'app'@'%'"] if 'mysql.user' in q else ['GRANT USAGE ON *.* TO app'])
 
     monkeypatch.setattr(m.proc, 'spawn_hidden', spawn)
     monkeypatch.setattr(m.proc, 'run_exe', lambda exe, args, **kw: sent.append(kw.get('stdin') or ' '.join(args)) or types.SimpleNamespace(code=0, out='', err=''))
@@ -847,3 +847,38 @@ def test_a_refused_flashback_after_a_change_never_says_unchanged(monkeypatch, pl
         monkeypatch.setattr(o, n, v)
     err = db.restore_db('shop', {'name': 'm1', 'release': 1}, ['adm'], plan, tool)
     assert 'flashback refused' in err and 'unchanged' not in err, err
+
+
+def test_rename_keeps_the_ini_in_the_code_page(tmp_path):
+    from envy.lib import mysql_base_move as m
+
+    def run(name, enc, text=''):
+        b = (tmp_path / name).as_posix()
+        ln = f'{b}/st/lanes-\u00fc'
+        os.makedirs(f'{ln}/mysql-shop2')
+        with open(f'{ln}/mysql-shop2.ini', 'w', encoding=enc) as fh:
+            fh.write(f'[mysqld]\ndatadir={ln}/mysql-shop2\n{text}')
+        set_json(f'{b}/c.json', {'localEnv': {'envs': {'shop': {'lanes': {'max': 2}}, 'shop2': {'services': [{'name': 'mysql', 'start': 'x'}]}}}})
+        rc = m._rename(lanes=ln, runtime=f'{b}/rt', config_file=f'{b}/c.json', pokey_file=f'{b}/none.json', birds=['falcon', 'kestrel'], ids='bird', apply=True, rollback=False)
+        return rc, f'{ln}/mysql-shop-kestrel.ini'
+    for name, enc in (('a', 'utf-8'), ('b', 'mbcs' if os.name == 'nt' else 'utf-8')):
+        rc, p = run(name, enc)
+        with open(p, 'rb') as fh:
+            assert rc == 0 and 'lanes-\u00fc/mysql-shop-kestrel'.encode(m.INI_ENC) in fh.read()
+    if os.name == 'nt':
+        rc, p = run('c', 'utf-8', '# \u4e00')
+        assert rc == 1 and not osp.exists(p)
+
+
+def test_the_doctor_reads_an_umlaut_datadir_as_hex(monkeypatch):
+    from envy.lib import db_presets as d
+    enc = 'mbcs' if os.name == 'nt' else 'utf-8'
+
+    def sql(e, q, *a):
+        if 'HEX' in q:
+            return [['/data/Bj\u00f6rn/'.encode(enc).hex()]]
+        return [['datadir', '/data/Bj?rn/']] if 'VARIABLES' in q else []
+    for o, n, v in ((d, 'test_db_temp', lambda e: True), (d, 'db_sql', sql), (d, '_temp_max', lambda e: 4), (d, '_db', lambda e: {}),
+                    (d.gate, 'sys_mem', lambda: {'TotalGB': 32}), (d.kc, 'setting', lambda *a: ['/elsewhere'])):
+        monkeypatch.setattr(o, n, v)
+    assert 'lacks the db datadir' in str(d.get_db_temp_doctor('shop')) and 'Bj\u00f6rn' in str(d.get_db_temp_doctor('shop'))

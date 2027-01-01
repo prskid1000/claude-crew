@@ -3,6 +3,7 @@ resource and clock hour (the statistics reset clips them), the disk-write tracer
 tracer share: test_supervise_flags.py. Usage: python -X utf8 kitlib/tests/kit_tests.py --area supervise-stats. Exit codes: pytest's."""
 import datetime
 import json
+import os
 
 from bossy.lib import supervise_stats as ss
 
@@ -96,3 +97,9 @@ def test_write_history_appends_closed_hours_once(kit_env, tmp_path):
     assert rows[0]['k'] == 1.0 and rows[0]['o']['mysql (devy-1)'] == 1.0
     ss.update_write_history(hist, [sample], NOW)
     assert len(open(hist, encoding='utf-8').read().splitlines()) == 2
+
+
+def test_a_code_page_ini_names_its_umlaut_write_folder(tmp_path):
+    ini = tmp_path / 'my.ini'
+    ini.write_bytes('[mysqld]\ndatadir=D:/w/Bj\u00f6rn/data\n'.encode('mbcs' if os.name == 'nt' else 'utf-8'))
+    assert ss.write_dirs(f'mysqld --defaults-file="{ini}"') == ['D:\\w\\Bj\u00f6rn\\data']
