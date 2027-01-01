@@ -1,7 +1,7 @@
 # devtools_publish.py: devtools.py docs, publish and testing-doc quality sections (report adapters, publish rounds, QUALITY checks).
 # Usage: devtools.py runs it in its own namespace (_part('publish')): devtools' names are its names; never imported or run alone.
 # The verbs: devtools.py doc / evidence / publish / quality. Exit codes: none (devtools.py's).
-# Sections: L9-335 docs · L338-679 publish · L682-1034 testing-doc quality (owner 2026-12-10)
+# Sections: L9-335 docs · L338-682 publish · L685-1037 testing-doc quality (owner 2026-12-10)
 
 import csv, functools, hashlib, itertools   # beside devtools' own
 
@@ -400,10 +400,13 @@ def local_pass(task):
     return (loop_passed(last), str(last.get('evidence', ''))) if last else (None, '')
 
 
-def loop_gate(where, ev=''):
+def loop_gate(where, ev='', tid=''):
     """A missing local loop PASS refuses only under steps.dev.local block; warn prints, off passes (every route:
     finish, doc publish, merge, /buildy; owner 2026-12-15 "no local testing unless i say")."""
+    from crafty.lib.process_gates import repo_step
     pol = str(step('steps.dev.local', CFG) or 'block')
+    for m in ((read_tracking().get('tasks') or {}).get(tid) or {}).get('mrs') or []:   # a repo's own counts where stricter
+        pol = repo_step('steps.dev.local', str(m).split('!')[0], CFG, pol)
     if pol == 'warn':
         print(f'[{where}] WARN (steps.dev.local warn): local loop {ev[:60] or "not recorded"}, not PASS', file=sys.stderr)
     return pol == 'block'
@@ -923,7 +926,7 @@ def _check_doc(kind, scope, path, body, prior=(), quiet=False):
             raise SystemExit(f'{path}: ' + '; '.join(gaps) + '. Nothing was published.')
         return   # published every loop round: it is the loop's record
     ok, ev = local_pass(scope)
-    if not ok and loop_gate(f'{scope}:{kind}', ev):
+    if not ok and loop_gate(f'{scope}:{kind}', ev, scope):
         raise SystemExit(f'{kind} of {scope} refused: its local test loop is {"at " + repr(ev) if ev else "not recorded"}, not PASS.'
                          f' Run the loop until every case passes, then `crafty.py checkpoint -Step loop -Item {scope} -Evidence "round <n> PASS"`.'
                          ' Nothing was published.')

@@ -889,6 +889,10 @@ def test_a_cut_merge_and_the_kits_own_conflict_choice_are_started_over(kit_env, 
         assert not reusable(), other
     mark.write_text(' '.join(mine), encoding='utf-8')
     (co / 'b.txt').write_text('solved by hand', encoding='utf-8')
+    lock = co / '.git' / 'index.lock'
+    lock.write_text('', encoding='utf-8')
+    assert not reusable()   # its files cannot be kept: never reset
+    lock.unlink()
     assert g('status', '--porcelain') and reusable()
     assert g('show', g('for-each-ref', '--format=%(refname)', 'refs/kit') + ':b.txt') == 'solved by hand'
     cut.clear()

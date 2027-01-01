@@ -8,8 +8,8 @@ qa.aiWaiver (owner decision id: an ai goal's local run waived while its env runs
 qa.preflight {env, tool, tenantSql, roles, maxScanRows} (unset: off): `proof <task> --preflight` lists the read-only checks of the spec's
 `preflight` (EXPLAIN + row count per query, NULL / value scans per field, env keys, each call x role); the agent runs them and saves
 the results; `--preflight <results.json>` checks the file and records the run; a gap refuses finish, a non-Draft mr and merge.
-Sections: L16-238 gaps · L241-352 wraps · L355-453 matrix scope · L456-682 preflight · L685-1020 verb"""
-import json, os, re, sys
+Sections: L16-249 gaps · L252-368 wraps · L371-469 matrix scope · L472-698 preflight · L701-1037 verb"""
+import contextlib, json, os, re, sys
 
 DT = None
 CHANNELS = ('ui', 'api', 'job', 'ai')
@@ -25,17 +25,27 @@ def on():   # steps.docs.goals off: no goal proof is due (steps.policy.finish: p
     return DT.gate_how('finish') == 'builtin:testingDocs' and step_on('steps.docs.goals', cfg=DT.CFG)
 
 
-def proof_mode():
-    """steps.dev.proof: block | warn | off (the proof leaf; the testing-docs flow must be on too)."""
-    m = DT.step('steps.dev.proof', DT.CFG)
+def _mode(key, repos=()):
+    """The team's mode, or one of these repos' own where stricter."""
+    m = DT.step(key, DT.CFG)
+    if (DT.CFG.get('steps') or {}).get('byRepo'):
+        from crafty.lib.process_gates import repo_step
+        for r in repos:
+            m = repo_step(key, r, DT.CFG, m)
+    return m
+
+
+def proof_mode(repos=()):
+    """steps.dev.proof for these repos: block | warn | off (the proof leaf; the testing-docs flow must be on too)."""
+    m = _mode('steps.dev.proof', repos)
     return m if on() and m in ('block', 'warn') else 'off'
 
 
-def proof_refusal(g, head):
+def proof_refusal(g, head, repos=()):
     """Proof gaps under proof_mode: block -> the refusal text, warn -> '' after a WARNING line, off -> ''."""
-    if not g or proof_mode() == 'off':
+    if not g or proof_mode(repos) == 'off':
         return ''
-    if proof_mode() == 'warn':
+    if proof_mode(repos) == 'warn':
         print(f'WARNING (steps.dev.proof warn): {head}: {"; ".join(g)}', file=sys.stderr)
         return ''
     return f'{head}: {"; ".join(g)}'
@@ -112,7 +122,7 @@ def waiver_gap(g, tid):
     return '' if _waives(word) else f'check {g.get("id")}: waiver {g["waiver"]} is no owner word that clearly waives it for {tid} ({word[:80]})'
 
 
-def proof_gaps(c, tid='', me=''):
+def proof_gaps(c, tid='', me='', repos=()):
     """Every goal proven on its channel (ui: UI evidence at the testers' viewport + hit test; ai: a deterministic guard + one
     local run; api, job: a passed case), no case left at FAIL, impact items resolved, a failure path run. me: another agent's checks (by) on a shared task are its own. -> [str]"""
     if not c or not c.get('checks'):
@@ -134,6 +144,7 @@ def proof_gaps(c, tid='', me=''):
     if DT.step('testing.missingValueCase', DT.CFG) == 'on' and not re.match(r'(?i)n/a:\s*\S', str(c.get('missingValue') or '')) and not any(x.get('missing') is True and _ran(x) for x in cases):
         out.append('no missing-value case: run one case with "missing": true (an optional value left out, its fallback proven), or set the goals doc\'s missingValue "n/a: <why>"')
     red_na = re.match(r'(?i)n/a:\s*\S', str(c.get('redFirst') or ''))
+    local = _mode('steps.dev.local', [*repos, *task_repos(tid)])
     for g in [g for g in c['checks'] if not (me and g.get('by') and g['by'] != me)]:
         gid, ch = g.get('id'), str(g.get('channel') or '').lower()
         ok = [x for x in cases if x.get('check') == gid and _passed(x)]
@@ -147,8 +158,8 @@ def proof_gaps(c, tid='', me=''):
         elif ch == 'ui':
             want, shown = vp['mobile'] if g.get('mobile') else vp['web'], [x for x in ok if _ev_ui(x)]
             at = [x for x in shown if str(x.get('viewport')) == want or g.get('mobile') and str(x.get('viewport', '')).startswith('device')]
-            if not shown and (lp := DT.step('steps.dev.local', DT.CFG)) != 'block':   # no local loop by policy: a tester checks it
-                print(f'[proof] check {gid} (ui): no local UI proof (precheck.LOOP {lp})', file=sys.stderr) if lp == 'warn' else None
+            if not shown and local != 'block':   # no local loop by policy: a tester checks it
+                print(f'[proof] check {gid} (ui): no local UI proof (precheck.LOOP {local})', file=sys.stderr) if local == 'warn' else None
             elif not shown:
                 out.append(f'check {gid} (ui): no PASS case with UI evidence (screenshot, video, trace) of the testing doc steps; API or stub'
                            ' proof and NOT_TESTED_LOCAL prove no ui goal (staging: "preverify": "<link>"; owner: "waiver": "<decision id | local-waiver standing rule id>")')
@@ -160,7 +171,7 @@ def proof_gaps(c, tid='', me=''):
                 out.append(f'check {gid} (ui): the task spans {", ".join(sorted(rs))}: run every branch together on one lane through this'
                            f' path (cases result ... repos={",".join(sorted(rs))})')
         elif ch in ('api', 'job'):
-            if not ok and not any(x.get('check') == gid and (re.match(r'(?i)NOT_TESTED_LOCAL[\W_]+\w', str(x.get('result') or '')) or waived(x)) for x in cases) and DT.step('steps.dev.local', DT.CFG) == 'block':
+            if not ok and not any(x.get('check') == gid and (re.match(r'(?i)NOT_TESTED_LOCAL[\W_]+\w', str(x.get('result') or '')) or waived(x)) for x in cases) and local == 'block':
                 out.append(f'check {gid} ({ch}): no case of it passed: cases result <task> <case> PASS <evidence> (not runnable locally: NOT_TESTED_LOCAL: <the stub used>)')
         elif ch == 'ai':   # owner 2026-11-26 (dec-came-back C): proof = the declared pass rate over real model runs on a lane
             out += [f'check {gid} (ai): no deterministic guard: "guard": "<unit test: code validates the AI output / plan>"'] if not g.get('guard') else []
@@ -243,7 +254,9 @@ def wrap_finish(orig):
     """finish's testingDocs gate: a passing gate also refuses on the task's proof gaps (steps.dev.proof)."""
     def run(p):
         ok, why = orig(p)
-        if ok and proof_mode() != 'off' and (no := proof_refusal(proof_gaps((p.get('ts') or {}).get('cases') or {}, p.get('task') or '', DT.me_agent()), 'proof gaps (testing.md "Proof")')):
+        tid = p.get('task') or ''
+        rs = task_repos(tid) if ok else ()
+        if ok and proof_mode(rs) != 'off' and (no := proof_refusal(proof_gaps((p.get('ts') or {}).get('cases') or {}, tid, DT.me_agent()), 'proof gaps (testing.md "Proof")', rs)):
             return False, no
         return ok, why
     return run
@@ -252,9 +265,12 @@ def wrap_finish(orig):
 def wrap_mr(orig):
     """mr_create: a non-Draft MR (not --check) of a task with proof gaps is refused (steps.dev.proof)."""
     def run(worktree, title, body_md, tgt=None, check=False):   # no --override here: a wave's prior-work override must not pass it
-        if not check and proof_mode() != 'off' and not DRAFT.match(title or ''):
+        rs = []
+        with contextlib.suppress(SystemExit, Exception):
+            rs = [DT.remote(worktree)[1]]
+        if not check and proof_mode(rs) != 'off' and not DRAFT.match(title or ''):
             tid = DT.task_of_branch(DT._run(['git', '-C', worktree, 'rev-parse', '--abbrev-ref', 'HEAD']))
-            if tid and (no := proof_refusal(proof_gaps((DT.state_read(DT.task_file(tid)) or {}).get('cases') or {}, tid, DT.me_agent()), f'task {tid} proof gaps (testing.md "Proof")')):
+            if tid and (no := proof_refusal(proof_gaps((DT.state_read(DT.task_file(tid)) or {}).get('cases') or {}, tid, DT.me_agent(), rs), f'task {tid} proof gaps (testing.md "Proof")', rs)):
                 raise SystemExit(f'mr refused: {no}. Close them, or open a Draft MR (title "Draft: ..."). Nothing was opened.')
         return orig(worktree, title, body_md, tgt, check)
     return run
@@ -692,16 +708,17 @@ def proof_cmd(argv):
     if not (tid or br) or argv[:1] in (['-h'], ['--help']):
         print(__doc__.strip(), file=sys.stderr)
         return 2
-    off = '--preflight' not in argv and '--impact' not in argv and (not on() or proof_mode() == 'off')
+    rs = [argv[argv.index('--repo') + 1]] if '--repo' in argv[:-1] else task_repos(tid)
+    off = '--preflight' not in argv and '--impact' not in argv and (not on() or proof_mode(rs) == 'off')
     if tid and off:   # learny-14: a silent exit 0 read as proven; the exit stays 0 for the merge gates
         why = 'steps.docs.goals off or finish gate not testingDocs' if not on() else 'steps.dev.proof off'
         print(f'proof {tid}: no cases ({why}): nothing ran')
-    if not tid or not on() or (DT.step('steps.dev.impactMap', DT.CFG) == 'off' if '--impact' in argv else '--preflight' not in argv and proof_mode() == 'off'):
+    if not tid or not on() or (DT.step('steps.dev.impactMap', DT.CFG) == 'off' if '--impact' in argv else '--preflight' not in argv and proof_mode(rs) == 'off'):
         return 0   # no task branch, no testing-docs flow, or its leaf off (steps.dev.impactMap / steps.dev.proof): nothing to prove
     if '--preflight' in argv:
         return preflight_cmd(tid, argv)
     c = (DT.state_read(DT.task_file(tid)) or {}).get('cases') or {}
-    gaps = impact_gaps(c) if '--impact' in argv else proof_gaps(c, tid, DT.me_agent())   # the merge gate's agent id: another agent's checks on a shared task are not this agent's gaps
+    gaps = impact_gaps(c) if '--impact' in argv else proof_gaps(c, tid, DT.me_agent(), rs)   # the merge gate's agent id: another agent's checks on a shared task are not this agent's gaps
     for g in gaps:
         print(f'GAP {tid}: {g}')
     print(f'proof {tid}: {len(gaps)} gap(s)' + (' (impact map: testing.md "Impact map")' if gaps and '--impact' in argv else ''))

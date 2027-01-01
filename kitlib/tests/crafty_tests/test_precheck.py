@@ -341,3 +341,30 @@ def test_a_git_that_does_not_answer_is_no_clean_lint(monkeypatch, tmp_path):
     for late[:] in (['--numstat'], ['--ignore-cr-at-eol']):   # one of the two counts alone made each file an EOL finding
         got = precheck.git_facts(str(tmp_path), 'b', 'h')
         assert got[2] == [] and 'timed out' in got[3], late
+
+
+def test_a_repos_own_stricter_mode_holds_every_gate(monkeypatch):
+    """Team off, web's own block: the merge, finish, doc publish, mr and proof routes hold web's task, never api's."""
+    from types import SimpleNamespace as NS
+    from _kit import steps
+    from crafty import devtools as dp
+    from crafty.adapters import precheck as pc, proof
+    cfg = {'repos': [{'name': 'web'}, {'name': 'api'}], 'steps': {'dev': {'local': 'off', 'proof': 'off'}, 'byRepo': {'web': {'steps.dev.local': 'block', 'steps.dev.proof': 'block'}}}}
+    mrs, step = {'W': ['grp/web!1'], 'A': ['api!2']}, lambda k, c: steps.step(k, cfg=c)
+    monkeypatch.setattr(pc, 'DT', NS(CFG=cfg, step=step, cfg=lambda k, d=None: d, NO_DOCS='', OVERRIDE='', _mr_task=lambda *a: 'T1'))
+    monkeypatch.setattr(pc, 'loop_gap', lambda *a: [('LOOP', 'none', 'run it')])
+    got = {r: pc.merge_loop_gap({'sha': 'a', 'description': 'x'}, f'grp/{r}', '7', '') for r in ('web', 'api')}
+    assert 'NOT_MERGED' in got['web'] and got['api'] == ''
+    monkeypatch.setattr(dp, 'CFG', cfg), monkeypatch.setattr(dp, 'step', step), monkeypatch.setattr(dp, 'read_tracking', lambda: {'tasks': {t: {'mrs': m} for t, m in mrs.items()}})
+    assert [dp.loop_gate('finish', '', t) for t in ('W', 'A')] == [True, False]
+    monkeypatch.setattr(proof, 'DT', NS(CFG=cfg, step=step, cfg=lambda k, d=None: d, gate_how=lambda g: 'builtin:testingDocs', me_agent=lambda: '', spec_rule_gaps=lambda *a: [],
+                                        task_file=lambda t: t, state_read=lambda t: {'track': {'mrs': mrs.get(t, [])}}, remote=lambda w: ('h', f'grp/{w}'), _run=lambda a: a[2],
+                                        task_of_branch=lambda b: {'web': 'W', 'api': 'A'}[b], VERBS={}))
+    assert [proof.wrap_finish(lambda p: (True, ''))({'task': t, 'ts': {'cases': {}}})[0] for t in ('W', 'A')] == [False, True]
+    create = proof.wrap_mr(lambda *a: 'opened')
+    with pytest.raises(SystemExit, match='mr refused'):
+        create('web', 'a change', '')
+    assert create('api', 'a change', '') == 'opened'
+    assert [proof.proof_cmd(['U', '--repo', f'grp/{r}']) for r in ('web', 'api')] == [1, 0]   # a task with no tracked MR yet
+    goal = {'checks': [{'id': 'T1', 'channel': 'api'}]}
+    assert ['no case of it passed' in str(proof.proof_gaps(goal, t)) for t in ('W', 'A')] == [True, False]
