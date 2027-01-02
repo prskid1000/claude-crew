@@ -464,3 +464,7 @@ def test_a_probe_of_a_kit_copy_is_the_callers_own_slip(kitbag):
     assert ad.fault_class('python -X utf8 kitlib/crafty/crafty.py check', tb(kit, 'jinja2'))[0] != 'py-import'
     assert [ad.fault_class(f'python -X utf8 {f} check', tb(f, '_kit'))[0] for f in (copy, kit)] == ['py-import', 'kit-part']   # the copy run by itself
     assert ad.fault_kit(at(copy, "KeyError: 'a'")) and ad.fault_class('python own.py', at(copy, "KeyError: 'a'"))[0] == 'py-exception'   # any other crash in the copy is the kit's
+    guess, paths_f = "KeyError: \"kit_path: unknown name 'stats'", 'D:/k/kitlib/_kit/paths.py'
+    via = lambda first: at(first, '').rstrip() + f'\n  File "{paths_f}", line 57, in kit_path\n    x\n{guess}'
+    assert [ad.fault_kit(via(f)) for f in ('D:/k/r/work/agents/a/own.py', kit)] == [False, True]   # a path name the caller guessed; a kit verb's own wrong name stays a crash
+    assert [ad.fault_class('python own.py', guess, k)[0] for k in (False, True)] == ['kit-path-name'] * 2   # its own group, a stored record too
