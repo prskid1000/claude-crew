@@ -20,8 +20,8 @@
       skipData, passwordHash, salt, keepValues, keepDomains, scanEmails); routines, triggers, events kept (bodies unmasked); DEFINER clauses dropped
 Common: --host --port --user (password: MYSQL_PWD) [--mysql <exe>] [--mysqlbinlog <exe>] [--mysqldump <exe>]. Out: JSON.
 Exit codes: 0 ok · 1 refused or failed · 2 usage.
-Sections: L42-364 binlog · L367-503 row events · L506-844 flashback · L847-934 touched · L937-1050 slices · L1053-1185 structure ·
-  L1188-1238 objects · L1241-1309 guard · L1312-1368 moved
+Sections: L42-364 binlog · L367-503 row events · L506-844 flashback · L847-934 touched · L937-1050 slices · L1053-1204 structure ·
+  L1207-1257 objects · L1260-1328 guard · L1331-1387 moved
 """
 import argparse, base64, gzip, hashlib, html, importlib, json, os, re, struct, subprocess, sys, tempfile, zlib
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'bossy'))
@@ -1106,6 +1106,18 @@ def inverse_alter(sch, t, cur, old):
     return out, [f'ALTER TABLE {tn} ADD {of[n]};' for n in of if cf.get(n) != of[n]], ren
 
 
+def unfit(cur, x):
+    """Of the columns that go back in place: ([those a NULL of now would break for good: a key column, or no slice refills it], True when the ALTERs may run
+    without strict mode: each column whose values they convert is refilled from its slice and finds no row)."""
+    (cc, _, _), (oc, ok, _) = parts(cur), parts(x['create'])
+    ours, both = {c.lower() for c in x['columns'] or {}}, [c for c in cc if c in oc and cc[c] != oc[c]]
+    tight = lambda d: ' NOT NULL' in d.split(" COMMENT '")[0]
+    kind = lambda d: re.match(r"\w+(\(('([^']|'')*'|[^')])*\))?( unsigned)?( zerofill)?( CHARACTER SET \w+)?( COLLATE \w+)?", d)[0]
+    held = lambda c, *ks: any(f'`{c.lower()}`' in v[v.index('('):].lower() for v in ok.values() if v.startswith(ks))
+    return ([c for c in both if tight(oc[c]) and not tight(cc[c]) and (c.lower() not in ours or held(c, 'PRIMARY ', 'UNIQUE '))],
+            all(kind(cc[c]) == kind(oc[c]) or c.lower() in ours and not held(c, 'PRIMARY ') for c in both))
+
+
 def structure_cmd(a, db):
     """Revert altered/dropped/created tables back to their sliced CREATE definitions and refill preserved row slices."""
     d = a.dir; idx = json.load(open(os.path.join(d, 'index.json'), encoding='utf-8'))
@@ -1138,8 +1150,12 @@ def structure_cmd(a, db):
             alters, fadd, ren = inverse_alter(sch, t, cur, x['create'])
             gone = [p for p in re.findall(r'`((?:[^`]|``)+)`', parts(x['create'])[1].get('PRIMARY', '')) if p not in parts(cur)[0] and p not in [w for _, w in ren]]
             if gone and f'{sch}.{t}' not in emptied: fb[f'{sch}.{t}'] = f"its key column {', '.join(gone)} was dropped or renamed with another definition: the table stays as it is now"; continue
+            stuck, loose = ([], False) if f'{sch}.{t}' in emptied else unfit(cur, x)
+            stuck = [c for c in stuck if db.rows(f'SELECT 1 FROM {tn} WHERE {q(c)} IS NULL LIMIT 1')]
+            if stuck: fb[f'{sch}.{t}'] = f"column {', '.join(stuck)} was NOT NULL, holds NULL now and is a key or has no slice: the table stays as it is now"; continue
+            if loose: alters = ["SET @kit_mode = @@SESSION.sql_mode, SESSION sql_mode = REPLACE(REPLACE(@@SESSION.sql_mode, 'STRICT_TRANS_TABLES', ''), 'STRICT_ALL_TABLES', '');", *alters, 'SET SESSION sql_mode = @kit_mode;']   # a NULL or a value too long now passes as an empty or cut one; the refill and the row flashback then set or remove its row
             sql += alters; fk_last += fadd
-            done.append(f'{sch}.{t}: {len(alters) + len(fadd)} inverse ALTER(s)')
+            done.append(f'{sch}.{t}: {len(alters) - 2 * loose + len(fadd)} inverse ALTER(s)')
             back = [w for _, w in ren] + list(parts(cur)[0]) + list(x['columns'] or {})
             bare = [c for c, v in parts(x['create'])[0].items() if c.lower() not in {b.lower() for b in back} and ' GENERATED ALWAYS ' not in v]
             if bare and f'{sch}.{t}' not in emptied: fb[f'{sch}.{t}'] = f"column {', '.join(bare)} was dropped after the mark and no slice kept its values"
@@ -1175,7 +1191,10 @@ def structure_cmd(a, db):
         if not a.out: os.remove(path)
         for x in items:
             if x['rows'] and os.path.exists(os.path.join(d, x['rows'][:-3])): os.remove(os.path.join(d, x['rows'][:-3]))
-    if r.returncode: return {'refused': [], 'fallback': fbl, 'done': done, 'error': r.stderr.decode(errors='replace').strip()[-300:]}
+    if r.returncode:
+        err = r.stderr.decode(errors='replace').strip()[-300:]; at = re.search(r'at line (\d+):', err)
+        hit = re.findall(r'^(?:ALTER|UPDATE|CREATE|DROP|TRUNCATE) ?(?:TABLE)? (`.+?`\.`.+?`)[ ;]', '\n'.join('\n'.join(sql + fk_last).split('\n')[:int(at[1])]), re.M) if at else []
+        return {'refused': [], 'fallback': fbl, 'done': done, 'error': (f'{hit[-1]}: ' if hit else '') + err}
     made = {(x['schema'], x['table']) for x in items if x['kind'] == 'table' and x['rows'] and f"{x['schema']}.{x['table']}" not in fb}
     have = {(r[0], r[1]) for r in db.rows('SELECT TRIGGER_SCHEMA, TRIGGER_NAME FROM information_schema.TRIGGERS')} if made else set()
     tg = [o for o in idx.get('objects') or [] if o['type'] == 'TRIGGER' and (o['schema'], o.get('table')) in made and (o['schema'], o['name']) not in have]

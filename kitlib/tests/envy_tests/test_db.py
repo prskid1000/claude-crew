@@ -417,7 +417,7 @@ def test_restore_undoes_rows_its_slice_already_held(kit_env, monkeypatch, mysqld
         sql('DROP DATABASE IF EXISTS kt_c')
 
 
-MOVED = {   # case: (SQL between the mark and its slice, the migration, SQL between the slice and the migration)
+MOVED = {   # case: (SQL before the slice [| once marked], the migration, SQL between the slice and the migration)
     'swap': ('', 'RENAME TABLE t TO t_old; CREATE TABLE t (id int AUTO_INCREMENT PRIMARY KEY, v varchar(9)); INSERT INTO t SELECT * FROM t_old; DROP TABLE t_old', ''),
     'renamed-truncated': ('', 'RENAME TABLE t TO t2; TRUNCATE TABLE t2', ''),
     'replaced-truncated': ('', "RENAME TABLE t TO t_old; CREATE TABLE t (id int AUTO_INCREMENT PRIMARY KEY, v varchar(9)); INSERT INTO t (v) VALUES ('n'), ('m'); TRUNCATE TABLE t; DROP TABLE t_old", ''),
@@ -480,7 +480,7 @@ MOVED = {   # case: (SQL between the mark and its slice, the migration, SQL betw
     'key-copied-before-the-mark': ('ALTER TABLE t ADD COLUMN new_id bigint; UPDATE t SET new_id = id', "ALTER TABLE t MODIFY id int NOT NULL, DROP PRIMARY KEY; ALTER TABLE t DROP COLUMN id, CHANGE new_id id bigint NOT NULL, ADD PRIMARY KEY (id); UPDATE t SET v = 'q' WHERE id = 1", ''),
     'key-copied-then-filled': ('ALTER TABLE t ADD COLUMN new_id bigint; UPDATE t SET new_id = id WHERE id < 3', 'UPDATE t SET new_id = id WHERE new_id IS NULL; ALTER TABLE t MODIFY id int NOT NULL, DROP PRIMARY KEY; ALTER TABLE t DROP COLUMN id, CHANGE new_id id bigint NOT NULL, ADD PRIMARY KEY (id)', "INSERT INTO t (v) VALUES ('n')"),
     'lost: key-filled-with-other-values': ('ALTER TABLE t ADD COLUMN new_id bigint; UPDATE t SET new_id = 2 WHERE id = 1', 'UPDATE t SET new_id = 1 WHERE id = 2; UPDATE t SET new_id = 3 WHERE id = 3; ALTER TABLE t MODIFY id int NOT NULL, DROP PRIMARY KEY; ALTER TABLE t DROP COLUMN id, CHANGE new_id id bigint NOT NULL, ADD PRIMARY KEY (id)', ''),
-    'date-key-moved-late': ("ALTER TABLE t ADD COLUMN d date NOT NULL DEFAULT '2026-01-01'; ALTER TABLE t DROP PRIMARY KEY, ADD PRIMARY KEY (id, d) | UPDATE t SET d = '2026-02-02' WHERE id = 2", 'ALTER TABLE t MODIFY v varchar(30)', ''),   # after the |: once the mark is set
+    'date-key-moved-late': ("ALTER TABLE t ADD COLUMN d date NOT NULL DEFAULT '2026-01-01'; ALTER TABLE t DROP PRIMARY KEY, ADD PRIMARY KEY (id, d) | UPDATE t SET d = '2026-02-02' WHERE id = 2", 'ALTER TABLE t MODIFY v varchar(30)', ''),
     'lost: decimal-key-made-anew-after-late-writes': ("ALTER TABLE t MODIFY id decimal(9,0); UPDATE t SET id = id + 10 | UPDATE t SET v = 'l'", 'ALTER TABLE t DROP PRIMARY KEY, DROP COLUMN id, ADD COLUMN id bigint NOT NULL AUTO_INCREMENT PRIMARY KEY FIRST', ''),
     'lost: key-swapped-then-made-equal': ('ALTER TABLE t MODIFY id int NOT NULL, ADD COLUMN new_id int NOT NULL; UPDATE t SET new_id = 4 - id', 'ALTER TABLE t DROP PRIMARY KEY, RENAME COLUMN id TO new_id, RENAME COLUMN new_id TO id, ADD PRIMARY KEY (id); UPDATE t SET new_id = id', ''),
     'lost: key-taken-by-another-column': ('ALTER TABLE t ADD COLUMN new_id bigint; UPDATE t SET new_id = 4 - id', 'ALTER TABLE t MODIFY id int NOT NULL, DROP PRIMARY KEY; ALTER TABLE t DROP COLUMN id, CHANGE new_id id bigint NOT NULL, ADD PRIMARY KEY (id)', ''),
@@ -494,6 +494,9 @@ MOVED = {   # case: (SQL between the mark and its slice, the migration, SQL betw
     'on-update-beside': ("ALTER TABLE t ADD COLUMN u datetime DEFAULT '2020-01-01 10:00:00' ON UPDATE CURRENT_TIMESTAMP", 'ALTER TABLE t DROP COLUMN v', ''),
     'on-update-dropped': ("ALTER TABLE t ADD COLUMN u datetime DEFAULT '2020-01-01 10:00:00' ON UPDATE CURRENT_TIMESTAMP", "ALTER TABLE t DROP COLUMN u; UPDATE t SET v = 'q' WHERE id = 1", ''),
     'trigger-with-windows-lines': ("CREATE TRIGGER tr BEFORE INSERT ON t FOR EACH ROW\r\nSET NEW.v =\r\nNEW.v", 'ALTER TABLE t DROP COLUMN v', ''),
+    'null-now': ("ALTER TABLE t MODIFY v text NOT NULL, ADD n enum('a','b') NOT NULL", 'ALTER TABLE t DROP n, MODIFY v varchar(90), ADD n int, ADD KEY k (v); ALTER TABLE t MODIFY id int NOT NULL, DROP PRIMARY KEY; INSERT INTO t (id) VALUES (9)', ''),
+    'lost: unique-null-now': ('ALTER TABLE t MODIFY v varchar(9) NOT NULL, ADD UNIQUE u (v)', 'ALTER TABLE t DROP v, ADD v text', ''),
+    'lost: null-now-bare': ('ALTER TABLE t ADD n text NOT NULL', 'ALTER TABLE t CHANGE id nid int; RENAME TABLE t TO t3; ALTER TABLE t3 DROP COLUMN n; ALTER TABLE t3 ADD COLUMN n int', ''),
     'column-with-dollar': ("ALTER TABLE t ADD COLUMN a$b varchar(9) DEFAULT 'k'", 'ALTER TABLE t DROP COLUMN a$b; ALTER TABLE t ADD COLUMN a$b varchar(9)', '')}
 
 
@@ -683,7 +686,7 @@ def test_tenant_plan_clone_and_drop(monkeypatch, tmp_path):
         if "`name` = 'neo'" in q:
             return [['7']]
         return [] if q.startswith(('CREATE DATABASE', 'DROP DATABASE')) or 'SCHEMATA' in q or 'MAX(' in q else sql(e, q, *a)
-    body = 'DELIMITER ;;\n-- Table structure for table `x`\nCREATE TABLE `INNER` (\nINSERT INTO `log` VALUES (9);\nDELIMITER ;\n'   # code, no table of the dump
+    body = 'DELIMITER ;;\n-- Table structure for table `x`\nCREATE TABLE `INNER` (\nINSERT INTO `log` VALUES (9);\nDELIMITER ;\n'
     big, small, one, end = section('LOG', 5, body), section('log', 0), section('a', 1), f"--\n-- Dumping routines for database 'neo'\n--\n{body}-- Dump completed\n"
     kept = {'log': '5', 'a': '1'}
     with monkeypatch.context() as mp:
