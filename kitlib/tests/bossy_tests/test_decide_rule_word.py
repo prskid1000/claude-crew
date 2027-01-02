@@ -331,8 +331,9 @@ def test_a_no_on_one_mr_is_seen_on_every_route(words, capsys):
     for q, a in ((ask, pick + ' but not svc!8'), (ask, pick + '; svc!8 later'), (ask, 'Web, not all named: svc!5'), (ask, 'svc!5'), (ask, pick + ', no/!7'), (ask, pick + ', not-svc!7'), (ask, pick + ', -svc!7'), ('svc-prod deploy without: web?', pick), ('Hold svc-prod: web?', pick)):
         w.put('dec-n', 'svc-prod', a, 3, question=q)
         assert 'svc!5' in left('dec-y', 'svc-prod'), (q, a)
-    w.put('dec-n', 'svc-prod', pick, 3, question=ask, mrs=['svc!5', 'svc!8', 'web!6'])
-    assert [left('dec-y', e) for e in ('svc-prod', 'web-test')] == [['svc!8'], ['web!6']]   # MRs the answer does not list: its !6 is svc's
+    for s in (', ', '; ', ' '):   # MRs the answer does not list stay out: its !6 is svc's
+        w.put('dec-n', 'svc-prod,web-test', f'Web + svc, all named: svc!5{s}!6', 3, question=ask, mrs=['svc!5', 'svc!8', 'web!6'])
+        assert [left('dec-y', e) for e in ('svc-prod', 'web-test')] == [['svc!8'], ['web!6']], s
     w.put('dec-n', 'svc-prod', pick, 3, question=ask)
     w.put('dec-o', 'svc!5', 'no', 4)
     w.put('dec-p', 'svc!6', 'no', 1)

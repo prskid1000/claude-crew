@@ -993,7 +993,7 @@ def deploy_left_out(decision, envs):
     def named(r, lst=False):
         pin = deploy_word_pin(r)   # its text and -Mrs
         text, own = str(r.get('answer') or '') if lst else '', {}   # only in a list of what goes (named_list): a bare number of a no stays any repo's
-        for m in re.finditer(r'([\w./-]+)!\d+((?:(?:\s*(?:,|&|\+|\band\b))+\s*!\d+\b)+)', text):   # 'java!1, !2; web!3': !2 is java's
+        for m in re.finditer(r'([\w./-]+)!\d+((?:(?:[\s,;&+]|\band\b)+!\d+\b)+)', text):   # 'java!1, !2; web!3': !2 is java's
             for b in re.findall(r'!\d+', m[2]) if config.repo_row(left_repo(m[1] + '!0')) else []:
                 own[b] = f'{m[1]}{b}' if len(re.findall(rf'(?<![\w./-]){b}\b', text)) == 1 else b
         refs = [own.get(x, x) for x in [*rec_list(r)['refs'], *pin['mrs'], *pin['not']]]
