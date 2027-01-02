@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-103 helpers · L106-179 refs · L182-1496 track · L1499-1553 rebuild · L1556-1570 verb"""
+Sections: L16-103 helpers · L106-179 refs · L182-1499 track · L1502-1556 rebuild · L1559-1573 verb"""
 import contextlib, datetime, glob, io, os, re, sys, time
 import os.path as osp
 from typing import Literal, Optional
@@ -389,8 +389,11 @@ class _Track:
         if not rts or ref in (o.get('routedMrs') or []):
             return False
         st, since = self.task_status(o['task']), failed_at(o['task'])
-        if not since and not tracker.status_is(st, 'failedTesting') and not (jsonio.read_state(paths.task_file(o['task'])) or {}).get('failedQa'):   # failedQa: in its fix round, failed still
+        failed = tracker.status_is(st, 'failedTesting') or (jsonio.read_state(paths.task_file(o['task'])) or {}).get('failedQa')   # failedQa: in its fix round, failed still
+        if not since and not failed:
             return not self.unread(st)
+        if failed and ref in (o.get('fixedMrs') or []):   # it moved the task once already: a second failure needs a new one
+            return False
         since = since or min((at for x in rts if (at := util.parse_at(x.get('at')))), default=None)
         return bool(since) and _after([ref], since, True, o['task'])
 
