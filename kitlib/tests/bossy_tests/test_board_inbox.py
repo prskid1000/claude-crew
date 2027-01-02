@@ -94,7 +94,7 @@ def test_a_subagent_never_waits_as_the_coordinator(kit_env, monkeypatch):
     from _kit import cli
     from bossy.lib import wake
     monkeypatch.setenv('KIT_TRANSCRIPT', 'C:/p/s1/subagents/agent-a1.jsonl')
-    for k in ({}, {'agent': 'coordinator'}):
+    for k in ({}, {'agent': 'coordinator'}, {'agent': 'Coordinator'}):
         with pytest.raises(cli.Stop, match='-Agent <your board name>'):
             wake.wake(max_minutes=0, **k)
     assert wake.wake(max_minutes=0, agent='devy-1') == 4

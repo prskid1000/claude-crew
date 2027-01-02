@@ -215,7 +215,7 @@ def _lock(me):
 
 def wake(action: Literal['wait'] = 'wait', *, max_minutes: float = 55, agent='coordinator', grace_sec: float = 90):
     """bossy.py wake wait: the first new wake rows, one WAKE line each, the coordinator's burst as one print."""
-    me = agent or 'coordinator'
+    me = 'coordinator' if str(agent or '').lower() in ('', 'coordinator') else agent   # Windows: both spellings are one file
     if me == 'coordinator' and (by := decisions.caller()['agent']):   # it would take the main session's wakes
         raise cli.Stop(f'wake wait: {by} is a subagent, and only the main session waits as the coordinator: add -Agent <your board name>')
     fh = locks.os_hold(_lock(me))   # the OS frees it when its holder dies: no takeover by age
