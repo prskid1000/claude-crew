@@ -2,6 +2,7 @@
 in the call refuses none. Usage: python -X utf8 kitlib/tests/kit_tests.py --area guard-localenv-search. Exit codes: pytest's."""
 import json
 import os
+import time
 
 import pytest
 
@@ -221,14 +222,19 @@ def test_token_printers_other_db_clients_and_small_false_refusals(tmp_path):   #
               'n=$(grep -cE "docker logs web|docker inspect web" a.md)', 'out=$(sqlite3 x.db "update t\nset\n  a = 1")', "x=$(docker inspect -f '{{.State.Status}}' web)", "x=`docker inspect -f '{{.State.Status}}' web`", "n=$(env | grep -c '^KIT_')",
               'docker exec web sh -c "env | grep -i \'spring\\|server\'"', 'docker exec web sh -c \'env | grep "^SPRING_.*="\'', 'docker exec web sh -c "env | egrep \'SPRING|SERVER\'"', 'bash -c "env | grep -o \'^KIT_[A-Z]*\'"',
               "env | grep 'KIT_\\|NODE_ENV'", 'env | grep -E "^(KIT|NODE)_" | sort', 'echo "$(env | sed \'s/=.*//\' | sort)"', 'echo "$(env | awk -F= \'{print $1}\')"', 'x="$(env | grep -c TOKEN)"', 'echo "$(env | cut -f1 -d=)"', 'echo "$(env | sort | wc -l)"',
+              'docker exec web env | sort | grep SPRING', 'docker exec web env | grep TOKEN | cut -d= -f1', 'docker exec web env | grep -i pass | wc -l', 'n="$(env | grep -i token | wc -l)"', '[ -n "$(env | grep GH_TOKEN)" ] && echo set', 'env | grep PATH # no key shown', 'docker exec web env >/dev/null 2>&1 && echo up',
               'docker exec web env FOO=1 ls', "docker exec -u root web env | grep '^SPRING_'", 'git log --grep "bash" -c env', 'echo "$(docker inspect web >/dev/null 2>&1 && echo exists)"', 'echo "$(docker compose config >/dev/null && echo valid)"',
               'echo "$(echo "$(grep -rn "bash -c env" src)")"', 'echo $(echo $(case $1 in env) echo x;; set) echo y;; esac))',
               'docker exec web sh -c "env | cut -d\'=\' -f1"', 'bash -c \'env | cut -d"=" -f1\'', 'echo "$(env | cut -d\'=\' -f1)"'):   # the real guard hands cmd with its quotes emptied
         assert not gl._env_print(strip_data(c), c), c
     for c in ("env | grep 'TO.EN'", "env | grep 'X\\|GH_TOKEN'", "env | grep 'KIT\\|GH_TOKEN'", "env | grep -e 'KIT' -e 'TOKEN'", 'env | grep -e KIT_ -e TOKEN', 'env | grep KIT\\|TOKEN', 'env | grep KIT_ -v', "env | grep -z 'KIT\\|NODE'", 'env | cut -d= -f1 --complement', "env | grep 'KIT' ; env", "env | grep -v 'KIT'", 'env | grep -ec', "env | sed 's/a/b/'",
               'docker exec web sh -c "env | grep \'KIT\\|TOKEN\'"', 'echo "$(env | sed \'s/a/b/\')"', 'env # all', 'docker exec web env', 'docker exec -u root web env', 'docker compose exec api env', 'docker exec web printenv DB_PASSWORD',
+              "env | grep -oP '(?<==).*' | cut -d= -f1", 'env | grep TOKEN | cut -d= -f2', '[ -n "$(env | tee /dev/stderr)" ]', 'test -n x && echo "$(env)"', 'env | grep KIT -e TOKEN # x', 'env | findstr "JAVA ="',
               'bash -l -c "env"', '"C:/Program Files/Git/bin/bash.exe" -c env', 'x=$(docker exec web sh -c "case x in a) env;; esac")', 'bash -c "bash -c \\"env\\""'):
         assert gl._env_print(strip_data(c), c), c
+    t0 = time.monotonic()
+    gl._env_print('docker exec ' + '-e ' * 40 + ';', '')
+    assert time.monotonic() - t0 < 2   # no exponential search
     assert all(pf.by_name(f) == 'holder' for f in ('/h/.config/gh/hosts.yml', 'C:/u/AppData/Roaming/GitHub CLI/hosts.yml', '/h/.config/glab-cli/config.yml', '/h/.m2/settings.xml', '/h/.m2/settings-security.xml'))
     assert not any(pf.by_name(f) for f in ('repo/config.yml', 'repo/settings.xml', 'repo/gh/notes.md', '/h/.m2/repository/a/b.pom'))
     watched = lambda **h: gl.check_secrets({'raw': 'grep -rn x .', 'cmd': 'grep -rn x .', 'hook': {'tool_name': 'Bash', 'agent_id': 'a', 'agent_type': 'devy', 'cwd': str(tmp_path), **h}})
