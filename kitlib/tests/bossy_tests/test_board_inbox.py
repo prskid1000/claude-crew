@@ -89,6 +89,19 @@ def test_a_result_over_the_line_is_saved_whole_and_cut(tmp_path, monkeypatch):  
         assert ctx_hook.spill_out(j) is None
 
 
+def test_a_subagent_never_waits_as_the_coordinator(kit_env, monkeypatch):
+    """N671: without -Agent it took the coordinator's wakes; its own wait and the main session's run as before."""
+    from _kit import cli
+    from bossy.lib import wake
+    monkeypatch.setenv('KIT_TRANSCRIPT', 'C:/p/s1/subagents/agent-a1.jsonl')
+    for k in ({}, {'agent': 'coordinator'}):
+        with pytest.raises(cli.Stop, match='-Agent <your board name>'):
+            wake.wake(max_minutes=0, **k)
+    assert wake.wake(max_minutes=0, agent='devy-1') == 4
+    monkeypatch.setenv('KIT_TRANSCRIPT', 'C:/p/s1.jsonl')
+    assert wake.wake(max_minutes=0) == 4
+
+
 def test_wake_wait_relays_idle_agents_only(kit_env, tmp_path, monkeypatch, capsys):   # wake rows (board msg, wait verb end) -> bossy.py wake wait lines
     import json, os, time
     from _kit import wake as wk

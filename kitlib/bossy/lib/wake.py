@@ -9,17 +9,17 @@ a `progress` message, a `note` or `report` to the coordinator, an agent's messag
 `decide show`, also after a re-arm, and a supervise `rule` to an agent (its next call shows it).
 The coordinator's burst is one print: supervise.wakeQuietSec after its last event, supervise.wakeMaxSec after its first at most; a red or rollback message prints it at once.
 The coordinator's wait ends when its session's transcript is still for -MaxMinutes (its cache lives 1 h), an agent's -MaxMinutes after its start. One wait per reader: a second exits 3; one whose session died ends unprinted.
-Only the coordinator's wait relays other agents' rows; an agent's wait (-Agent <you>) returns its own.
+Only the coordinator's wait relays other agents' rows; an agent's wait (-Agent <you>, refused without it) returns its own.
 stop-wait blocks a stop once (stop_hook_active ends it): H1 the main session while board agents are live and no `wake wait` of its own runs; H2 a
 subagent whose last message says it waits while none of its background tasks runs; H3 one whose only running tasks are spawned agents. No background_tasks in the input: allowed.
 Exit codes: 0 printed (stop-wait: allowed, or a block printed as hook JSON) · 2 usage · 3 this reader's wait already runs · 4 no event within -MaxMinutes (rerun).
 
-Sections: L26-329 wait · L332-391 stop-wait"""
+Sections: L26-331 wait · L334-393 stop-wait"""
 import contextlib, functools, glob, json, os, re, sys, time
 import os.path as osp
 from typing import Literal
 
-from _kit import cli, jsonio, locks, paths, proc, wake as wk
+from _kit import cli, decisions, jsonio, locks, paths, proc, wake as wk
 from bossy.lib import board, util
 
 
@@ -216,6 +216,8 @@ def _lock(me):
 def wake(action: Literal['wait'] = 'wait', *, max_minutes: float = 55, agent='coordinator', grace_sec: float = 90):
     """bossy.py wake wait: the first new wake rows, one WAKE line each, the coordinator's burst as one print."""
     me = agent or 'coordinator'
+    if me == 'coordinator' and (by := decisions.caller()['agent']):   # it would take the main session's wakes
+        raise cli.Stop(f'wake wait: {by} is a subagent, and only the main session waits as the coordinator: add -Agent <your board name>')
     fh = locks.os_hold(_lock(me))   # the OS frees it when its holder dies: no takeover by age
     if not fh:
         w = jsonio.read_json(_lock(me) + '.json') or {}
