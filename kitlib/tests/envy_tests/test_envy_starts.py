@@ -1,11 +1,14 @@
 """envy starts and releases: a start called off, the lane a release ends, a late git, a silent service in the smoke check, a start
-that died, healths side by side, the build before a dead switch-over. Usage: python -X utf8 kitlib/tests/kit_tests.py --area envy-starts. Exit codes: pytest's (0 pass, 1 a test failed)."""
+that died, healths side by side, the build before a dead switch-over, no old lane id in the code. Usage: python -X utf8 kitlib/tests/kit_tests.py --area envy-starts. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import glob
 import os.path as osp
+import re
 import types
 
 import pytest
 
 from _kit import paths
+from conftest import SRC
 from helpers import mem_state as _mem_state
 
 
@@ -603,3 +606,14 @@ def test_a_new_virtual_device_keeps_an_umlaut_in_its_paths(kit_env, tmp_path):
     (sdk / 'system-images' / 'android-34' / 'google_apis' / 'x86_64').mkdir(parents=True)
     avd._new_avd({'avd': {'tag': 'google_apis', 'abi': 'x86_64', 'api': 'android-34', 'device': 'pixel_7'}, 'lanes': []}, str(sdk), str(home), 'lane1')
     assert str(home) in (home / 'lane1.ini').read_text(encoding='utf-8') and 'Bj\u00f6rn' in (home / 'lane1.avd' / 'config.ini').read_text(encoding='utf-8')   # skin.path
+
+
+def test_no_old_lane_ids():
+    files = [f for f in glob.glob(osp.join(SRC, 'kitlib', 'envy', '**', '*.py'), recursive=True) if osp.basename(f) != 'mysql_base_move.py']
+    files += glob.glob(osp.join(SRC, 'kitlib', 'bossy', '**', 'localenv*.py'), recursive=True)
+    rx = re.compile(r'["\'/\-](shop|docs)[2-9]\b|\b(shop|docs)[2-9][-/.\\"\']')
+    old = []
+    for f in files:
+        with open(f, encoding='utf-8') as fh:
+            old += [f'{osp.basename(f)}:{i}' for i, l in enumerate(fh, 1) if rx.search(l) and not l.lstrip().startswith('#')]
+    assert not old, old

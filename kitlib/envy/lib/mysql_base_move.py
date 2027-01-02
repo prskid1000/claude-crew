@@ -17,7 +17,7 @@ Never stops, starts or reconfigures the service: the last steps print for the co
 statement on the donor (-Force: ignore).
 Exit codes: 0 ok · 1 refused or failed.
 Sections: L34-182 small helpers standing in for former-shell built-ins · L185-187 names · L190-299 ini and config edit ·
-  L302-526 rename helpers · L529-850 sql"""
+  L302-530 rename helpers · L533-854 sql"""
 import datetime, glob, json, os, re, shutil, socket, subprocess, sys, time
 from typing import Literal
 
@@ -517,6 +517,10 @@ def _rename(*, lanes, runtime, config_file, pokey_file, birds, ids, apply, rollb
             for n in list(envs):
                 hit = next((m for m in key_moves if m['from'] == n), None)
                 ne[hit['to'] if hit else n] = envs[n]
+            to = {m['from']: m['to'] for m in key_moves}
+            for v in ne.values():
+                if isinstance(v, dict) and v.get('extends') in to:
+                    v['extends'] = to[v['extends']]
             cfg['localEnv']['envs'] = ne
             cfg['localEnv']['laneIds'] = 'nn'
             _write_json(config_file, cfg)
