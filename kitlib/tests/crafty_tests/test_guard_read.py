@@ -253,7 +253,7 @@ def test_no_command_prints_a_private_file(tmp_path, monkeypatch):   # revy-2391:
               "true # x; cat <<'E'\nsort e/.env\nE",
               "cat > t.sh <<'E'\nsort e/.env\nE\nbash t.sh",
               'echo "sort e/.env" > t.sh; bash t.sh',
-              'ssh(){ shift; sort "$@"; }; ssh -i e/.env', 'KIT_DECISION=$(sort e/.env) ssh h', 'KIT_DECISION=.env ssh -o ProxyCommand=\'sort e/$KIT_DECISION >&2\' h', 'KIT_DECISION=dec-env ssh -i k/server.pem h -o ProxyCommand=\'sort e/.$(printenv | sed -n s/^KIT_D.*=dec-//p) >&2\'', 'KIT_DECISION=dec-a ssh -i k/server.pem -F c h',
+              'ssh(){ shift; sort "$@"; }; ssh -i e/.env', 'KIT_DECISION=$(sort<e/.env) ssh -i k/server.pem h', 'KIT_DECISION=dec-env ssh -i k/server.pem h; sort e/.${KIT_DECISION#dec-}', 'KIT_DECISION=.env ssh -o ProxyCommand=\'sort e/$KIT_DECISION >&2\' h', 'KIT_DECISION=dec-env ssh -i k/server.pem h -o ProxyCommand=\'sort e/.$(printenv | sed -n s/^KIT_D.*=dec-//p) >&2\'', 'KIT_DECISION=dec-a ssh -i k/server.pem -F c h',
               'grep "" do KIT_DECISION=dec-a ssh -i k/server.pem x', 'x=(KIT_DECISION=dec-a ssh -i k/server.pem h); cat $x',
               'git mv e/.env x.txt; sort x.txt',
               'git add -f e/.env; git diff --cached',
@@ -485,29 +485,6 @@ def test_script_guesses_are_hints(tmp_path):
     assert f'{gone}/none' in sf(f'cd {gone}/none && ls') and f'{gone}/none.py' in sf(f'python {gone}/none.py')
     assert not sf(f'cd {gone} && ls') and not sf(f'mkdir -p {gone}/none && cd {gone}/none')
 
-
-def test_a_kit_part_is_never_run_as_a_script(tmp_path, kitbag):
-    """kitlib/<e>/<x>.py was rewritten to kitlib/<e>/lib/<x>.py, which cannot start: the note names <e>.py; a script that can start still runs."""
-    from crafty.lib import guard_scripts as gs
-    lib = tmp_path / 'kitlib' / 'crafty' / 'lib'
-    lib.mkdir(parents=True)
-    (lib.parent / 'crafty.py').write_text('')
-    (lib / 'part.py').write_text('from _kit import cli')
-    (lib / 'tool.py').write_text("if __name__ == '__main__':\n    pass")
-    at = lib.parent.as_posix()
-
-    def sf(raw):
-        return str(gs.check_script_faults({'raw': raw, 'rw': raw, 'hook': {'tool_name': 'Bash', 'cwd': str(tmp_path)}}) or '')
-    for c in (f'python -X utf8 {at}/part.py commit -Dir x', f'python -X utf8 {at}/lib/part.py commit', 'python -X utf8 kitlib/crafty/part.py commit'):
-        assert 'crafty/crafty.py --help' in sf(c) and 'lib/part.py runs' not in sf(c), c
-    assert 'lib/tool.py runs' in sf(f'python -X utf8 {at}/tool.py') and 'kit-part' not in sf(f'python -X utf8 {at}/lib/tool.py {at}/crafty.py')
-    cls = lambda c, e: kitbag.plugin('faults').fault_class(c, e)[0]
-    lost = "Traceback (most recent call last):\n  File \"D:/k/kitlib/crafty/lib/wt.py\", line 11, in <module>\n    from _kit import cli\nModuleNotFoundError: No module named '_kit'"
-    assert cls("python - <<'E'\nx\nE\npython -X utf8 D:/k/kitlib/crafty/wt.py commit", lost) == 'kit-part'
-    denied = 'ec2-user@10.0.0.1: Permission denied (publickey,gssapi-with-mic).'
-    assert cls('ssh -o BatchMode=yes ec2-user@10.0.0.1 date', denied) == 'ssh-key' and cls('ssh -i k.pem ec2-user@10.0.0.1 date', denied) == 'exit'   # with a key: a real refusal
-    gone = "ModuleNotFoundError: No module named 'service'"
-    assert cls('python -X utf8 tests/test_x.py; grep -c def tests/test_x.py', gone) == 'own-module' and cls('python -X utf8 -c "import service"; python x.py', gone) != 'own-module'
 
 def test_open_file_skips_quoted_data_in_a_python_call():
     """rule open-file treats quoted -Patch JSON and open('x.json') inside $(...) as data; a real file argument is still caught."""

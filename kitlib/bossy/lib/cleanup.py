@@ -327,9 +327,9 @@ def _cleanup(dry_run, if_due, quiet, worktrees_only, worktree_root, worktree_idl
             orph = set(orphan_builds(os.listdir(bd), live | running, lambda n: old(osp.join(bd, n), 2)))
             for n in orph:
                 gone(osp.join(bd, n), 'build cache of a removed checkout > 2 h')
-            for p in (x for d in _ls(bd) if osp.basename(d) not in orph for x in _ls(d)   # a gated pytest's default basetemp (TEMP = this cache)
-                      if osp.basename(x).startswith('pytest-of-') and old(x, 2)):
-                gone(p, 'pytest temp in a build cache > 2 h')
+            for p in (x for d in _ls(bd) if osp.basename(d) not in orph for x in _ls(d)   # a gated test run's leftovers (TEMP = this cache): a broken kit copy in one was run from a find
+                      if osp.basename(x).startswith(('pytest-of-', 'kit-tests-rt-', 'playwright-artifacts-')) and old(x, 2)):
+                gone(p, 'test temp in a build cache > 2 h')
             for p, why in (x for d in _ls(bd) if osp.basename(d) not in orph for x in stale_caches(d, old)):
                 gone(p, why)
             cap = float(params.num('cleanup.buildCacheMaxMB') or 0) * 2 ** 20

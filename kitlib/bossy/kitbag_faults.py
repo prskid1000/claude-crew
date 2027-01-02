@@ -91,7 +91,7 @@ def fault_kit(text):
     return bool(fs) and bool(kit.search(fs[-1])) and not (part and not any(re.search(rf'[\\/]{part[1]}\.py$', f) for f in fs))
 
 def fault_class(cmd, text, kit=False, rc=None):
-    """(class, prevention, since) of one failed command (rc: its exit code, when known); a kit crash (kit, or its traceback says so) never gets an accepted class."""
+    """(class, prevention, since) of one failed command (rc: its exit code, when known); a kit crash (kit, or its traceback says so) never gets an accepted class, but ui-wait: pokey's wait_for raises it for its caller."""
     for m in re.finditer(r'[^\s\'";|&]+\.ps1\b', cmd or ''):   # ref-ok: an agent's own old script in a past command
         p = re.sub(r'^/([A-Za-z])/', r'\1:/', m.group(0).replace('\\', '/'))
         if '/work/agents/' in p and osp.isfile(p) and ps_case(read(p)):
@@ -101,7 +101,7 @@ def fault_class(cmd, text, kit=False, rc=None):
     for cls, orx, crx, prev, since in FAULT_CLASSES[1:]:
         if cls == 'ui-killed' and rc not in (None, 124, 137, 143):   # the browser ended by itself, not by the timeout
             continue
-        if re.search(orx, text, re.M) and (not crx or re.search(crx, cmd or '')) and not (kit and prev.startswith('accepted')):
+        if re.search(orx, text, re.M) and (not crx or re.search(crx, cmd or '')) and not (kit and prev.startswith('accepted') and cls != 'ui-wait'):
             return cls, prev, since
     return 'exit', '', ''
 

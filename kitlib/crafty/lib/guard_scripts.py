@@ -4,7 +4,7 @@ known (python -c through a .bat shim, Git Bash /x arguments, bare java tools, a 
 command; else run with a note (a folder or script that is not there, halved backslashes, a write that empties its file first, /tmp in python code).
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L23-383 commands · L385-478 agent id · L481-506 typed steps · L509-520 moved"""
+Sections: L23-392 commands · L394-487 agent id · L490-515 typed steps · L518-529 moved"""
 import glob
 import importlib.util
 import json
@@ -40,6 +40,15 @@ def py_truncating_write(code):
         return None
     return ("kit guard: open(<file>, 'wb').write(<expr>) empties the file before <expr> runs: an error in <expr> leaves it 0 bytes. "
             "Build the bytes first (new = ...), then write them (with open(p, 'wb') as fh: fh.write(new)), or use the Edit tool (script-fault py-truncate).")
+
+
+def kit_path_part(code):
+    """A python snippet that puts kitlib/<entry>/lib on sys.path and never kitlib itself: most modules there import _kit from kitlib.
+    Not kitlib/<entry> (kitbag, devtools, guard_client ... import from there alone) nor pokey (browser does)."""
+    m = re.search(r"""\bsys\.path\.(?:insert\(\s*\d+\s*,|append\()\s*r?['"]([^'"\n]*?kitlib)[\\/]+(?!(?:tests|pokey)\b)\w+[\\/]+lib[\\/]*['"]""", code or '')
+    if not m or re.search(r"""kitlib[\\/]*['"]""", code):
+        return None
+    return (f"kit guard: only a part of kitlib is on sys.path, its modules import _kit: put '{m[1]}' there instead and import <entry>.lib.<module> (rule kit-path).")
 
 
 def _py_risky(code):
@@ -97,7 +106,7 @@ def check_script_faults(a, verb=None):
     body = _DOC_BODY.sub(r'<<doc\3', raw)   # heredoc bodies are data
     segs = _g('split_command_segments')(body, 'Bash') if is_bash or not tool else []
     py_src = [c for s in segs if (c := py_code(bash_words(s)))] + [m.group(3) for m in _PY_DOC.finditer(raw)]   # code only: a message quoting it is data
-    notes = [tw] if (tw := next((t for c in py_src if (t := py_truncating_write(c))), None)) else []
+    notes = [tw] if (tw := next((t for c in py_src if (t := py_truncating_write(c) or kit_path_part(c))), None)) else []
     ps_memo = {}
 
     def ps_cmds():

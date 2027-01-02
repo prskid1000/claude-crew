@@ -683,7 +683,9 @@ def test_fault_classes_name_the_guards(tmp_path, monkeypatch, capsys):
     assert fc('python -c "import types, gone_mod"', "ModuleNotFoundError: No module named 'gone_mod'")[0] == 'py-probe'   # types alone is no stub: a bare import probe
     assert fc('python -c "import pokey.lib, types"',"ModuleNotFoundError: No module named 'pokey.lib'")[0] == 'py-import'   # a kit module stays the guard's
     assert fc('python -X utf8 crafty.py tracker find "x"', 'usage: crafty.py tracker view|statuses')[0] == 'tracker-verb'
-    assert fc('python -X utf8 s.py', 'playwright._impl._errors.TimeoutError: Locator.click: Timeout 20000ms exceeded.')[0] == 'ui-timeout'
+    assert fc('x', 'playwright._impl._errors.TimeoutError: a')[0] == 'ui-timeout'
+    wt = 'Traceback (most recent call last):\n  File "k/kitlib/pokey/lib/u.py", line 1, in w\n'
+    assert fc('x', wt + 'TimeoutError: waitFor a: not within 1')[0] == 'ui-wait' and fc('x', wt + 'playwright._impl._errors.TimeoutError: a')[0] != 'ui-timeout'
     assert fc('cd s; python -X utf8 setup_roles.py','FileNotFoundError: [WinError 206] The filename or extension is too long')[0] == 'cmdline-long'   # faults 2026-12-08
     nf = "FileNotFoundError: [Errno 2] No such file or directory: 'e/T2-x.json'"
     assert fc('cd s; NN0=40 python -X utf8 verify_t2.py c9', nf)[0] == 'own-file'   # a name its own run built

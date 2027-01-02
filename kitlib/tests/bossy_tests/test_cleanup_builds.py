@@ -149,7 +149,7 @@ def test_cleanup_dry_run_lists_without_removing_and_if_due_skips(kit_env, monkey
     import json, os, types
     old = 1_000_000_000
     bd = cleanup.paths.kit_path('tmp') + '/build'
-    for rel in ('gone-repo/x.bin', 'live/pytest-of-me/t.txt'):
+    for rel in ('gone-repo/x.bin', 'live/pytest-of-me/t.txt', 'live/kit-tests-rt-a/t.txt', 'live/playwright-artifacts-a/t.txt', 'live/kept/t.txt'):
         p = os.path.join(bd, rel)
         os.makedirs(os.path.dirname(p))
         with open(p, 'wb') as fh:
@@ -184,7 +184,8 @@ def test_cleanup_dry_run_lists_without_removing_and_if_due_skips(kit_env, monkey
     out = capsys.readouterr().out
     assert bak in out and 'a backup copy' in out and due in out and young not in out
     assert [ln.strip() for ln in out.splitlines() if ln.startswith('  ') and os.sep + 'pyc' in ln and 'MB' not in ln] == [dead]
-    for why in ('build cache of a removed checkout > 2 h', 'pytest temp in a build cache > 2 h', 'idle worktree', 'forgotten items past retention'):
+    assert all(os.path.normpath(f'{bd}/live/{n}') in out for n in ('kit-tests-rt-a', 'playwright-artifacts-a')) and os.path.normpath(f'{bd}/live/kept') not in out
+    for why in ('build cache of a removed checkout > 2 h', 'test temp in a build cache > 2 h', 'idle worktree', 'forgotten items past retention'):
         assert why in out
     assert out.startswith('[dry run] would free') and '-DryRun' in sweep[0] and 'kept (1):' in out
     assert os.path.isdir(os.path.join(bd, 'gone-repo')) and not os.path.exists(cleanup.paths.kit_path('last-cleanup'))

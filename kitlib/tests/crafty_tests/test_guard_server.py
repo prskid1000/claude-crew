@@ -433,3 +433,38 @@ def test_a_hash_after_an_escaped_space_is_no_comment():
     two = "echo \\\\ # don't\nrm x"   # an escaped backslash, then a comment
     assert [guard_basetools.split_shell_statements(c, 'Bash') for c in ('echo \\ #a > b; ls', 'echo x #a > b; ls', two)] == [[['echo \\ #a > b'], ['ls']], [['echo x']], [['echo \\\\'], ['rm x']]]
     assert [len(guard.split_command_segments(c, 'Bash')) for c in ('echo \\ #a > b; ls', 'echo x #a > b; ls', two)] == [2, 1, 2]
+
+
+def test_a_kit_part_is_never_run_as_a_script(tmp_path, kitbag):
+    """kitlib/<e>/<x>.py was rewritten to kitlib/<e>/lib/<x>.py, which cannot start: the note names <e>.py; a script that can start still runs."""
+    from crafty.lib import guard_scripts as gs
+    lib = tmp_path / 'kitlib' / 'crafty' / 'lib'
+    lib.mkdir(parents=True)
+    (lib.parent / 'crafty.py').write_text('')
+    (lib / 'part.py').write_text('from _kit import cli')
+    (lib / 'tool.py').write_text("if __name__ == '__main__':\n    pass")
+    at = lib.parent.as_posix()
+
+    def sf(raw):
+        return str(gs.check_script_faults({'raw': raw, 'rw': raw, 'hook': {'tool_name': 'Bash', 'cwd': str(tmp_path)}}) or '')
+    for c in (f'python -X utf8 {at}/part.py commit -Dir x', f'python -X utf8 {at}/lib/part.py commit', 'python -X utf8 kitlib/crafty/part.py commit'):
+        assert 'crafty/crafty.py --help' in sf(c) and 'lib/part.py runs' not in sf(c), c
+    assert 'lib/tool.py runs' in sf(f'python -X utf8 {at}/tool.py') and 'kit-part' not in sf(f'python -X utf8 {at}/lib/tool.py {at}/crafty.py')
+    cls = lambda c, e: kitbag.plugin('faults').fault_class(c, e)[0]
+    lost = "Traceback (most recent call last):\n  File \"D:/k/kitlib/crafty/lib/wt.py\", line 11, in <module>\n    from _kit import cli\nModuleNotFoundError: No module named '_kit'"
+    assert cls("python - <<'E'\nx\nE\npython -X utf8 D:/k/kitlib/crafty/wt.py commit", lost) == 'kit-part'
+    denied = 'ec2-user@10.0.0.1: Permission denied (publickey,gssapi-with-mic).'
+    assert cls('ssh -o BatchMode=yes ec2-user@10.0.0.1 date', denied) == 'ssh-key' and cls('ssh -i k.pem ec2-user@10.0.0.1 date', denied) == 'exit'   # with a key: a real refusal
+    gone = "ModuleNotFoundError: No module named 'service'"
+    assert cls('python -X utf8 tests/test_x.py; grep -c def tests/test_x.py', gone) == 'own-module' and cls('python -X utf8 -c "import service"; python x.py', gone) != 'own-module'
+    for bad in ("sys.path.insert(0,'.claude/kitlib/envy'); sys.path.insert(0,'.claude/kitlib/envy/lib'); import config", r"sys.path.append(r'D:\k\kitlib\envy\lib'); import config"):
+        assert 'rule kit-path' in sf(f"python -X utf8 - <<'E'\nimport sys\n{bad}\nE"), bad
+    for ok in ("sys.path[:0] = ['k/kitlib']; sys.path.insert(0, 'k/kitlib/envy/lib')", "sys.path.insert(0, 'k/kitlib')", "sys.path.insert(0, 'k/kitlib/tests')", "print('k/kitlib/envy/lib')",
+               "sys.path.insert(0, 'k/kitlib/bossy'); import kitbag", "sys.path.insert(0, 'k/kitlib/pokey/lib'); import browser"):   # both import today
+        assert 'kit-path' not in sf(f"python -X utf8 - <<'E'\nimport sys\n{ok}\nE"), ok
+    fa = kitbag.plugin('faults')
+    half = "ModuleNotFoundError: No module named '_kit'"
+    assert [fa.fault_class("python - <<'E' import sys E", half, k)[0] for k in (False, True)] == ['py-import', 'kit-path']   # a crash flag: open again when it comes back
+    left = r"FileNotFoundError: [Errno 2] No such file or directory: 'D:\\k\\tmp\\build\\kitlib-tests\\kit-tests-rt-8np5\\.claude\\k"
+    assert fa.fault_class('python -X utf8 $f spec show', left)[0] == 'test-copy'
+    assert fa.fault_class('python -X utf8 work/agents/a/probe.py', "FileNotFoundError: [Errno 2] No such file or directory: 'C:/T/kit-tests-rt-a/state/a.json'")[0] == 'own-file'   # a running test's own folder
