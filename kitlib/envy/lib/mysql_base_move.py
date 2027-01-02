@@ -462,8 +462,8 @@ def _rename(*, lanes, runtime, config_file, pokey_file, birds, ids, apply, rollb
             if m and m.group('b') in pk['targets']:
                 tg_keys.append({'from': n, 'to': f"{m.group('b')}-{_bird(birds, int(m.group('k')))}"})
     key_moves = []
-    for r in [r for r in nn_rows if r['k'] > 1]:
-        for ok in (r['bird'], r['old']):
+    for r in nn_rows:   # lane 1's old id is the env itself
+        for ok in (r['bird'], r['old'])[:1 if r['k'] == 1 else 2]:
             if ok in envs and r['id'] not in envs:
                 key_moves.append({'from': ok, 'to': r['id']})
                 break
