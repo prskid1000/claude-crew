@@ -495,10 +495,12 @@ def test_a_route_to_a_gone_run_rings_for_an_open_task_only(failed_task, monkeypa
         jsonio.update_tracking(lambda t: t['tasks']['F1'].update(done=False, routedMrs=[], routes=[None, {'to': 'gone-run', 'kind': 'run'}]))
         assert 'HOLD' not in run() and rec()['done'] and not sets
         jsonio.update_tracking(lambda t: t['tasks']['F1'].update(done=False, mrs=[], routedMrs=[], routes=[{'to': 'gone-run', 'kind': 'run'}]))
-        assert 'HOLD' not in run() and rec()['done'] and not sets   # no MR of its own
+        assert 'no MR of its own' in run() and rec()['done'] and not sets
         jsonio.update_tracking(lambda t: t['tasks']['F1'].update(done=False, mrs=['w!1']))
         monkeypatch.setattr(track.tracker, 'get_task', lambda i, fresh=False: {'id': i, 'name': 'x', 'status': 'failed testing' if fresh else 'closed'})
         assert 'DANGLING F1' in run() and not rec().get('done')   # a kept Closed view, re-opened by hand since
+        monkeypatch.setattr(track.tracker, 'get_task', lambda i, fresh=False: {} if fresh else {'id': i, 'name': 'x', 'status': 'closed'})
+        assert 'its status was not read' in run() and not rec().get('done')   # the fresh read failed: the kept view ends nothing
     if rings:   # its MR was tracked before: the add names the command that clears it
         jsonio.update_tracking(lambda t: t['tasks']['F1'].update(fixedMrs=['w!1']))   # used once
         assert 'track remove -Task F1 -Mrs w!1' in '\n'.join(track.run_track('add', task='F1', mrs=['w!1'])) and 'DANGLING' in run()

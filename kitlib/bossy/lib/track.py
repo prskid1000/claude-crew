@@ -1204,14 +1204,14 @@ class _Track:
             gone = [str(x.get('to')) for x in o['routes'] if x and not route_target_live(self.waves, x)]
             fixless = not any(o.get('routedMrs') or [])
             now = self.task_status(tk) if gone and fixless else ''
+            if tracker.status_is(now, 'closed'):   # a view kept across beats may be older than a re-open by hand
+                now = self.task_status(tk, fresh=True)   # not read: held below
             if self.gone.get(tk):
                 self.say(f'DROPPED {tk}: deleted in the tracker, no longer tracked')
                 return
             if gone and fixless and self.unread(now):
                 self.hold(f'HOLD {tk}: its status was not read, asked again next run')
                 return
-            if tracker.status_is(now, 'closed'):   # a view kept across beats may be older than a re-open by hand
-                now = self.task_status(tk, fresh=True) or now
             shut = tracker.status_is(now, 'closed')
             over = shut and len(gone) == len([x for x in o['routes'] if x])   # nobody waits for that fix: promote keeps the status and ends the record
             if gone and fixless and not shut:
@@ -1370,7 +1370,7 @@ class _Track:
             self.save(o, run=True)
             retire_fix(tk)
             if not quiet:
-                self.say(f"DONE {tk}: all MRs merged; status '{now}' kept (already past promoted)")
+                self.say(f"DONE {tk}: {'all MRs merged' if o['mrs'] else 'no MR of its own'}; status '{now}' kept (already past promoted)")
             return
         if tracker.status_is(now, 'failedTesting') and not has_fix(tk, o) or held_back(tk, o, now):
             self.hold(f'HOLD {tk}: {no_fix(tk, o)}')
