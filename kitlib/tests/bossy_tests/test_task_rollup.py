@@ -540,6 +540,19 @@ def test_a_done_record_takes_no_fix_mark(failed_task, monkeypatch, status):
     assert not o.get('routedMrs') and not track.has_fix('F1', o) and 'NOTE: w!1 was on' not in out, out
 
 
+def test_a_failure_moved_on_by_hand_still_refuses_its_old_mr(failed_task, monkeypatch):
+    """Failed when routed, then set in progress in the tracker: the kit wrote no status, the route remembers the failure."""
+    from bossy.lib import track
+    st, _, sets = failed_task
+    monkeypatch.setattr(track.config.conf(), 'tracker_type', 'clickup', raising=False)
+    monkeypatch.setattr(track, 'route_target_live', lambda w, x: True)
+    track.run_track('route', **{'from': 'F1', 'to': 'F2'})
+    monkeypatch.setattr(track, 'route_target_live', lambda w, x: False)
+    st['F1'] = 'in progress'
+    out = '\n'.join(track.run_track('add', task='F1', mrs=['w!1']))
+    assert 'NOTE: w!1 was on F1 already' in out and not sets, out
+
+
 def test_a_linked_fix_counts_like_a_routed_one(failed_task, monkeypatch):
     from _kit import jsonio
     from bossy.lib import deploy_intest, track
