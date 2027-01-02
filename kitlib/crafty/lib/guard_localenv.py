@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L21-30 helpers · L33-75 deployed-env · L77-175 large-writes · L177-362 secrets · L365-402 private files ·
-  L405-538 path words · L541-2238 private reads · L2241-2276 full-tests"""
+Sections: L21-30 helpers · L33-75 deployed-env · L77-175 large-writes · L177-370 secrets · L373-410 private files ·
+  L413-546 path words · L549-2246 private reads · L2249-2284 full-tests"""
 import functools
 import os
 import re
@@ -229,7 +229,7 @@ _ENV_DUMP = re.compile(r'(?:' + _AT.replace(r'[;&|(`\n{=]', r'[;&|(`\n]|\{(?=\s)
                        + r'(?:(?:docker|podman)(?:\.exe)?\s+(?:compose\s+)?exec\s+(?:-(?:[uwe]|-user|-workdir|-env|-env-file|-index)\s+(?!-)\S+\s+|-\S+\s+)*[^\s;&|-]\S*\s+)?'
                        r'(?:(?:printenv|env|set|export\s+-p|declare\s+-[px]+)(?:\s+-0|\s+--null)?(?=[ \t]*(?:$|[\n;&|)`}]|\d?>|(?<=[ \t])#))(?![ \t]*[1&]?>[ \t]*/dev/null\b)'
                        r'(?![ \t]*\|[ \t]*(?:(?:sort(?:[ \t]+-[fru]+)?[ \t]*\|[ \t]*)?(?:e?grep|findstr)(?!(?:\\\||[^|;&\n>)`#]|(?<![ \t])#)*(?:(?i:token|secret|pass|pwd|key|cred|auth)|[ \t]-[\w-]*[vz]))(?:[ \t]+-[abceg-uw-y]+)*[ \t]+["\']?\^?[A-Za-z_]{2}|wc[ \t]+-l\b|(?:sort[ \t]*\|[ \t]*)?cut[ \t]+-d ?["\']?=["\']?[ \t]+-f ?1(?![\d,-]|[^|;&\n]*--c)))'
-                       r'|printenv(?:\s+-\S+)*\s+(?!(?:OLD)?PWD\b)\w*(?i:token|secret|passw|_pwd|key|cred|auth|cookie|dsn)\w*)|'
+                       r'|printenv(?:\s+-\S+)*\s+(?!(?:OLD)?PWD\b)\w*(?i:token|secret|passw|_pwd|key|cred|auth|cookie|dsn)\w*(?!\w|[ \t]*(?:[1&]?>[ \t]*/dev/null\b|\|[ \t]*wc[ \t]+-[lcw]\b)))|'
                        + _AT + r'(?i:get-childitem|gci|ls|dir)\s+(?i:env):\\?(?=[ \t]*(?:$|[\n;&|)])))')
 # env | <filter> that leaves names, a count, or the variables asked for by name: a quoted list of names (a wildcard only after two letters) with no word of a secret, and nothing after it
 _ENV_FILTER = re.compile(r"""\|[ \t]*(?:sort(?:[ \t]+-[fru]+)?[ \t]*\|[ \t]*)?(?:(?:(?:e?grep|findstr)(?:[ \t]+-[abceg-uw-yEFGP]+)*[ \t]+(["'])(?![^"'\n]*(?i:token|secret|pass|pwd|key|cred|auth))"""
@@ -252,13 +252,21 @@ _QUOTE_OR_COMMENT = re.compile(r'''\\[\\"']|(?:(?<=\s)|^)#[^\n]*|"(?:[^"\\]|\\.)
 
 _EMPTY_TEST = re.compile(r'(?:^|[;&|(\n!\'"]|\b(?:if|elif|while|until|then|do|else)[ \t])[ \t]*(?:\[\[?|test)[ \t]+(?:![ \t]+)?(-[nz][ \t]+)?"$')   # [ -n ", [ ", test -z ": a test where a command starts
 # a whole emptiness test of a command's output: [ -n "$(..)" ], [ "$(..)" != "" ], quoted for a shell string too; not with a > in it
-_TESTED = re.compile(r'''((?:^|[\s;&|(!'"])(?:\[\[?|test)[ \t]+(?:![ \t]+)?(?:-[nz][ \t]+\\?"|\\?"(?=(?:\\?\$\((?:[^()>]|\((?:[^()>]|\([^()>]*\))*\))*\)|\\?`[^`>]*`)\\?"[ \t]*(?:\]|!?==?[ \t]|[;&\n]|$))))(?:\\?\$\((?:[^()>]|\((?:[^()>]|\([^()>]*\))*\))*\)|\\?`[^`>]*`)(?=\\?")''')
+_TESTED = re.compile(r'''((?:^|[;&|(\n!'"]|\b(?:if|elif|while|until|then|do|else)[ \t])[ \t]*(?:\[\[?|test)[ \t]+(?:![ \t]+)?(?:-[nz][ \t]+\\?"|\\?"(?=(?:\\?\$\((?:[^()>]|\((?:[^()>]|\([^()>]*\))*\))*\)|\\?`[^`>]*`)\\?"[ \t]*(?:\]|!?==?[ \t]|[;&\n]|$))))(?:\\?\$\((?:[^()>]|\((?:[^()>]|\([^()>]*\))*\))*\)|\\?`[^`>]*`)(?=\\?")''')
+
+_TESTED_BARE = re.compile(r'''((?:^|[;&|(\n!]|\b(?:if|elif|while|until|then|do|else)[ \t])[ \t]*\[\[[ \t]+(?:![ \t]+)?(?:-[nz][ \t]+)?)\$\((?:[^()>]|\((?:[^()>]|\([^()>]*\))*\))*\)(?=[ \t]+\]\])''')   # [[ -n $(..) ]]: no quotes needed
+# set -x, bash -x: the trace shows what a test tests
+_XTRACE = re.compile(r'\bset[ \t]+(?:-\w+[ \t]+)*(?:-\w*x|-o[ \t]+xtrace\b)|\b(?:ba|z|da)?sh(?:\.exe)?[ \t]+(?:-\S+[ \t]+)*-\w*x')
 
 
-def _untested(typed):
+def _untested(typed, tests=(_TESTED, _TESTED_BARE)):
     """The command without what prints nothing: the commands whose output is only tested for emptiness, and 2>/dev/null."""
     t = re.sub(r'(?<=[ \t])2>[ \t]*/dev/null(?![\w/.])', '', typed)
-    return _TESTED.sub(lambda m: m[0] if re.search(r'\btee\b', m[0]) else m[1] + 'x', t)
+    if _XTRACE.search(t):
+        return t
+    for rx in tests:
+        t = rx.sub(lambda m: m[0] if re.search(r'\btee\b', m[0]) else m[1] + 'x', t)
+    return t
 
 
 _KW_LINES = re.compile(r'(?m)^(?:[ \t]*(?:do|then|else|if|while|until|!)[ \t]*\r?\n)+')
@@ -268,7 +276,7 @@ def _env_print(cmd, raw, lifted=False):
     """The deny text of a command that prints environment values, else ''. lifted: unwrapped text (guard_unwrap): its $( .. ) stand on lines of their own, its quotes are gone."""
     if not re.search(r'(?i)env|set|export|declare|docker|podman', f'{cmd} {raw}'):   # every pattern below needs one; they are slow on a long run of keywords
         return ''
-    cmd, raw = (re.sub(r'(?<=[ \t])2>[ \t]*/dev/null(?![\w/.])', '', t) for t in (cmd, raw))   # errors thrown away change no output
+    cmd, raw = (_untested(t, (_TESTED_BARE,)) for t in (cmd, raw))   # errors thrown away change no output, [[ -n $(..) ]] prints nothing
     bare = re.sub(_g('_HS_RX'), ' ', re.sub(_g('_HD_RX'), lambda h: ' ' + h.group(3) + '\n', raw))   # a here-doc note runs nothing; its opening line does
     cmd, raw, bare = (_KW_LINES.sub('!\n', t) for t in (cmd, raw, bare))   # after the here-docs: an end line may be a keyword
     code = _QUOTE_OR_COMMENT.sub(lambda q: ' ' * len(q.group(0)) if q.group(0)[0] == '#' else q.group(0), bare)

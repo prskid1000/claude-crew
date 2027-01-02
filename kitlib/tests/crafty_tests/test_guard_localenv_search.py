@@ -255,6 +255,13 @@ def test_token_printers_other_db_clients_and_small_false_refusals(tmp_path):   #
               'docker compose config; [ -z "$(docker ps -q)" ] && echo none', 'cd x; docker compose config; [ -z "$(docker ps -q)" ] && echo none',
               'bash <<\'E\'\nif [ -n "$(printenv GH_TOKEN)" ]; then echo "t=$(printenv GH_TOKEN)"; fi\nE', "eval '[ -n \"$(printenv GH_TOKEN)\" ] && printenv GH_TOKEN'"):   # only the unwrapped reading sees these
         assert 'environment values' in guard.judge(c, str(tmp_path))[1], c
+    for c in ('set -euxo pipefail\n[ -n "$(printenv GH_TOKEN)" ] || exit 1', 'set -o xtrace; if [ -z "$(printenv GH_TOKEN)" ]; then echo no; fi', "bash -x <<'E'\n[ -n \"$(printenv GH_TOKEN)\" ] && echo set\nE",
+              'bash -xc \'[ -n "$(printenv GH_TOKEN)" ]\'', "bash <<'E'\necho test \"$(printenv GH_TOKEN)\"\nE", 'printenv GH_TOKEN 2>/dev/null', 'printenv GH_TOKEN | tee /dev/stderr | wc -c',
+              'echo "[[ -n $(printenv GH_TOKEN) ]]"', '[[ -n $(docker exec web env) ]] && docker exec web env'):   # a trace shows what is tested; an argument is no test
+        assert 'environment values' in guard.judge(c, str(tmp_path))[1], c
+    for c in ('set -e; [ -n "$(printenv GH_TOKEN)" ] && echo set', 'docker exec web printenv DB_PASSWORD >/dev/null && echo set', 'docker exec web printenv DB_PASSWORD > /dev/null 2>&1 && echo set',
+              'docker exec web printenv DB_PASSWORD | wc -c', '[[ -n $(docker exec web printenv DB_PASSWORD) ]] && echo set', 'if [[ -z $(docker exec web printenv DB_PASSWORD 2>/dev/null) ]]; then echo no; fi'):
+        assert 'environment values' not in guard.judge(c, str(tmp_path))[1], c
     t0 = time.monotonic()
     gl._env_print('docker exec ' + '-e ' * 40 + ';', '')
     assert time.monotonic() - t0 < 2   # no exponential search
