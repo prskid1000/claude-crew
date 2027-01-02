@@ -3,7 +3,7 @@ devtools.py runs process_gate and process_docs over its own config. steps.policy
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: bossy decide (rec_list, word_block, format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
 Sections: L18-79 steps · L82-175 merge order · L178-422 gate · L425-587 process docs · L590-604 waits · L607-662 api budget ·
-  L665-1182 deploy words
+  L665-1190 deploy words
 """
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
 from urllib.parse import unquote
@@ -1154,9 +1154,17 @@ def deploy_list_covers(d, mr):
     return any(any(s in str(c) for c in r['new'] for s in shas) or sent(r) if r.get('new') else not (at and yes and at > yes) for r in mine)
 
 
+def deploy_listed(d, mrs):
+    """The MRs the yes' deploy list holds (deploy_list_covers), in their order."""
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(8) as pool:   # param-ok: each waits on the host; one by one 18 of a beat's 24 s (01-02)
+        return [m for m, ok in zip(mrs, pool.map(lambda m: deploy_list_covers(d, str(m)), mrs)) if ok]
+
+
 def format_word_pin(d, mrs=()):
     """the WORD line's pin part, and the asked MRs its deploy list does not hold."""
-    off = [str(m) for m in mrs if not deploy_list_covers(d, m)]
+    on = deploy_listed(d, mrs)
+    off = [str(m) for m in mrs if m not in on]
     no = f" | NOT ON ITS LIST {d['list'].get('id')}: {', '.join(off)}: a new deploy list and yes" if off else ''
     pn = deploy_word_pin(d)
     if pn['pinned']:

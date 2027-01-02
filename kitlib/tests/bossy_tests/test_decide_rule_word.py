@@ -601,6 +601,22 @@ def test_target_trigger_key_auto_and_its_holds(kit_env, kit_conf, capsys):
     assert decide('check', gate='deploy', mrs=['g/svc!7']) == 1   # a repo key never covers production (supervise auto_word: same rule)
 
 
+def test_a_deploy_list_asks_the_host_about_its_mrs_side_by_side(kit_env, kit_conf, monkeypatch):
+    """One by one, 8 MRs took 18 of a beat's 24 s: each ask here waits until the other one runs too."""
+    import threading
+    from crafty.lib import process_gates
+    kit_conf({'repos': [{'name': 'svc', 'deploys': [{'target': 'env-a', 'branch': 'b'}]}]})
+    both = threading.Barrier(2, timeout=5)
+
+    def ask(op, a=None, **k):
+        both.wait()
+        return {'merge_commit_sha': f"c{a['n']}", 'merged_at': '2026-01-02T10:00:00Z'}
+    monkeypatch.setattr(process_gates.host, 'invoke', ask)
+    d = {'list': {'id': 'list-1a', 'rows': {'svc>env-a>b': {'heads': ['c1'], 'new': [['c1', 't', '']], 'mrs': ['svc!9']}}}}
+    assert process_gates.deploy_listed(d, ['svc!1', 'svc!2']) == ['svc!1']
+    assert process_gates.format_word_pin(d, ['svc!1', 'svc!2']).endswith('list-1a: svc!2: a new deploy list and yes')
+
+
 def test_deploy_holds_register_a_wait_and_a_hold_word(kit_env, kit_conf, capsys):
     """deploy_holds reads the decision log twice (withdrawn ids, then answers): an owner's wait or hold on an ask target shows as a hold."""
     from bossy.lib.decide import decide

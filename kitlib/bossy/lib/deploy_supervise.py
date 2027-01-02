@@ -392,7 +392,7 @@ def deploy_holds(cache, cache_file='', now=None, fold=False):
             covers = covers or process_gates.deploy_pin_covers
             mrs = _ls(_mem(cache.get('mrsOf'), t))
             late = lambda m: not pin.get('pinned') and not d.get('list') and (track.known_merged(m) or at_of(d)) > at_of(d)   # noqa: E731 (a plain yes: only what was merged then)
-            cov = [m for m in mrs if covers(pin, str(m)) and process_gates.deploy_list_covers(d, str(m)) and not late(str(m))]
+            cov = process_gates.deploy_listed(d, [m for m in mrs if covers(pin, str(m)) and not late(str(m))])
             out_ = [m for m in mrs if str(m) not in cov]
             if mrs and not cov:   # none of them is on its pin or list (merged later): the next ask
                 continue
