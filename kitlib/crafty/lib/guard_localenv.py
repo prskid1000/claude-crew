@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L21-30 helpers · L33-75 deployed-env · L77-175 large-writes · L177-325 secrets · L328-365 private files ·
-  L368-501 path words · L504-2201 private reads · L2204-2239 full-tests"""
+Sections: L21-30 helpers · L33-75 deployed-env · L77-175 large-writes · L177-332 secrets · L335-372 private files ·
+  L375-508 path words · L511-2208 private reads · L2211-2246 full-tests"""
 import functools
 import os
 import re
@@ -230,14 +230,16 @@ _ENV_DUMP = re.compile(r'(?:' + _AT.replace(r'[;&|(`\n{=]', r'[;&|(`\n]|\{(?=\s)
                        r'(?![ \t]*\|[ \t]*(?:(?:e?grep|findstr)(?:[ \t]+-[abce-uw-z]+)*[ \t]+["\']?\^?(?!\w*(?i:token|secret|pass|pwd|key|cred|auth))[A-Za-z_]{2}|wc[ \t]+-l\b|(?:sort[ \t]*\|[ \t]*)?cut[ \t]+-d ?["\']?=["\']?[ \t]+-f ?1(?![\d,-])))'
                        r'|printenv(?:\s+-\S+)*\s+(?!(?:OLD)?PWD\b)\w*(?i:token|secret|passw|_pwd|key|cred|auth|cookie|dsn)\w*)|'
                        + _AT + r'(?i:get-childitem|gci|ls|dir)\s+(?i:env):\\?(?=[ \t]*(?:$|[\n;&|)])))')
-_SHELL_C = re.compile(r'''\b(?:ba|z|da)?sh(?:\.exe)?\s+-\w*c\s+(?:"([^"]*)"|'([^']*)'|(\w+))''')
+_SHELL_C = re.compile(r'''\b(?:ba|z|da)?sh(?:\.exe)?\s+-\w*c\s+(?:"((?:[^"\\]|\\[\s\S])*)"|'([^']*)'|(\w+))''')
 _DOCKER_ENV = re.compile(_AT + r'(?:docker|podman)(?:\.exe)?\s+(?:(compose(?:\s+-[^\s;&|]+(?:\s+[^\s;&|-][^\s;&|]*)?)*?\s+(?:config|convert))|(?:(?:container|service)\s+)?inspect)(?=\s|$)([^;&|\n]*)|'
                          + _AT + r'docker-compose(?:\.exe)?(?:\s+-[^\s;&|]+(?:\s+[^\s;&|-][^\s;&|]*)?)*?\s+(?:config|convert)(?=\s|$)([^;&|\n]*)')
 _NAMES_ONLY = re.compile(r'(?:^|\s)(?:--(?:services|volumes|images|profiles|networks|hash|quiet)\b|-q\b)')
 
 
-# an escaped character, a comment, a quoted text: where a word shell -c is not a command
-_QUOTE_OR_COMMENT = re.compile(r'''\\.|(?:(?<=\s)|^)#[^\n]*|"(?:[^"\\]|\\.)*"|'[^']*\'''', re.S | re.M)
+# $( .. ) or a backtick pair: a command of its own, in a quoted text too
+_SUBST = re.compile(r'(?<!\\)(?:\$\(((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)|`((?:[^`\\]|\\.)*)`)')
+# an escaped quote or backslash (not \bash, C:\bin\bash), a comment, a quoted text: where a word shell -c is not a command
+_QUOTE_OR_COMMENT = re.compile(r'''\\[\\"']|(?:(?<=\s)|^)#[^\n]*|"(?:[^"\\]|\\.)*"|'[^']*\'''', re.S | re.M)
 
 
 _KW_LINES = re.compile(r'(?m)^(?:[ \t]*(?:do|then|else|if|while|until|!)[ \t]*\r?\n)+')
@@ -250,12 +252,17 @@ def _env_print(cmd, raw):
     bare = re.sub(_g('_HS_RX'), ' ', re.sub(_g('_HD_RX'), lambda h: ' ' + h.group(3) + '\n', raw))   # a here-doc note runs nothing; its opening line does
     cmd, raw, bare = (_KW_LINES.sub('!\n', t) for t in (cmd, raw, bare))   # after the here-docs: an end line may be a keyword
     mask = _QUOTE_OR_COMMENT.sub(lambda q: q.group(0)[0] + '_' * (len(q.group(0)) - 1), bare)
-    for m in _SHELL_C.finditer(bare):   # sh -c '..': judged as its own command, not where it is quoted text
-        if mask[m.start()] != '_' and (why := _env_print(x := next(filter(None, m.groups()), ''), x)):
+    for m in filter(None, (_SHELL_C.match(bare, s.start()) for s in re.finditer(r'\b(?:ba|z|da)?sh(?=[.\s])', bare) if mask[s.start()] != '_')):   # sh -c '..': judged as its own command, not where it is quoted text
+        if (why := _env_print(_g('strip_data')(x := re.sub(r'\\(["\\$`])', r'\1', m.group(1)) if m.group(1) else next(filter(None, m.groups()), '')), x)):
+            return why
+    code = _QUOTE_OR_COMMENT.sub(lambda q: ' ' * len(q.group(0)) if q.group(0)[0] == '#' else q.group(0), bare)
+    for m in _SUBST.finditer(_QUOTE_OR_COMMENT.sub(lambda q: ' ' * len(q.group(0)) if q.group(0)[0] == "'" else q.group(0), code)):   # '$(x)' runs nothing; a quoted word inside $( .. ) stays
+        if why := _env_print(_g('strip_data')(x := code[slice(*m.span(m.lastindex or 0))]), x):
             return why
     label = lambda t: re.sub(r'(;;|\bin\b)\s*\(?[\w|*.-]+\)', r'\1; ', t) if re.search(r'\besac\b', t) else t   # a case label runs nothing
-    plain = re.sub(r"""(["'])(\^?\w+=?)\1""", r'\2', label(raw))   # env | grep '^KIT_': a quoted name judged as typed
-    hit = bool(_ENV_DUMP.search(label(cmd))) and (not raw or bool(_ENV_DUMP.search(re.sub(r'''(["'])(?:(?!\1).)*\1''', '""', plain))))
+    typed = lambda t: re.sub(r'''(["'])(?:(?!\1).)*\1''', '""', re.sub(r"""(["'])(\^?\w+=?|=)\1""", r'\2', label(t)))   # env | grep '^KIT_': a quoted name judged as typed
+    hit = bool(_ENV_DUMP.search(label(cmd))) and (not raw or bool(_ENV_DUMP.search(typed(raw))))
+    hit = hit or 'printenv' in bare and any(re.search(r'printenv\s+(?:-\S+\s+)*\w', m.group(0)) for m in _ENV_DUMP.finditer(typed(_QUOTE_OR_COMMENT.sub(lambda q: q.group(0) if re.fullmatch(r'''\\.|(["'])\w+\1''', q.group(0)) else '""', bare))))   # printenv 'NAME': cmd holds no quoted name
     for m in _DOCKER_ENV.finditer(cmd):
         if m.group(2) is not None and not m.group(1):   # inspect: a format naming other fields passes
             f = re.findall(r"""(?:--format|-f)(?:=|\s*)(?:'([^']*)'|"([^"]*)"|(\{\{\S*))""", raw)
