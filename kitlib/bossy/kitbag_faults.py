@@ -6,7 +6,7 @@ behind a console window that pops up.
   python -X utf8 kitlib/bossy/kitbag.py popups [--minutes 30]   # Windows: the program behind each console window that pops up
 
 kitbag.py loads it and shares its own names (out, run, log_file, kit_path).
-Sections: L16-353 faults · L355-478 popups
+Sections: L16-355 faults · L357-480 popups
 Exit codes: 0 ok (faults next: open items too) · 1 shape: no JSON, a --get path missed or past the output cap · 2 usage error.
 """
 import datetime, glob, json, os, re, sys, time
@@ -82,7 +82,9 @@ def fault_kit(text):
     kit, tb = re.compile(r'(?:^|[\\/])kitlib[\\/]'), str(text).rpartition('Traceback (most recent call last)')[2]
     fs = [f for f, fn in FAULT_FRAME.findall(tb) if fn != 'hidden_init' and (kit.search(f) or not re.search(r'(?i)^<frozen|[\\/]lib[\\/]', f))]
     part = re.search(r'[\\/](kitbag|devtools)_\w+\.py$', fs[-1]) if fs and re.search(r'^NameError: ', tb, re.M) else None
-    if fs and not kit.search(fs[0]) and re.search(rf"^ModuleNotFoundError: No module named '(?:{_kit_mods()})(?:'\s*$|(?:\.\w+)+'; '[\w.]+' is not a package)|^KeyError: .kit_path: unknown name", tb, re.M):
+    if fs and not kit.search(fs[0]) and re.search(rf"^ModuleNotFoundError: No module named '(?:{_kit_mods()})(?:'\s*$|(?:\.\w+)+'; '[\w.]+' is not a package)", tb, re.M):
+        return False
+    if fs and not any(kit.search(f) for f in fs[:-1]) and re.search(r'^KeyError: .kit_path: unknown name', tb, re.M):   # a kit function between the caller and kit_path chose the name: a crash
         return False
     if fs and re.search(r'[\\/]work[\\/]agents[\\/]', fs[-1]) and re.search(r'^ModuleNotFoundError: ', tb, re.M):
         return False

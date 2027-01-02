@@ -465,6 +465,7 @@ def test_a_probe_of_a_kit_copy_is_the_callers_own_slip(kitbag):
     assert [ad.fault_class(f'python -X utf8 {f} check', tb(f, '_kit'))[0] for f in (copy, kit)] == ['py-import', 'kit-part']   # the copy run by itself
     assert ad.fault_kit(at(copy, "KeyError: 'a'")) and ad.fault_class('python own.py', at(copy, "KeyError: 'a'"))[0] == 'py-exception'   # any other crash in the copy is the kit's
     guess, paths_f = "KeyError: \"kit_path: unknown name 'stats'", 'D:/k/kitlib/_kit/paths.py'
-    via = lambda first: at(first, '').rstrip() + f'\n  File "{paths_f}", line 57, in kit_path\n    x\n{guess}'
-    assert [ad.fault_kit(via(f)) for f in ('D:/k/r/work/agents/a/own.py', kit)] == [False, True]   # a path name the caller guessed; a kit verb's own wrong name stays a crash
+    via = lambda *fs: at(fs[0], '').rstrip() + ''.join(f'\n  File "{f}", line 57, in g\n    x' for f in (*fs[1:], paths_f)) + f'\n{guess}'
+    own_f = 'D:/k/r/work/agents/a/own.py'
+    assert [ad.fault_kit(via(*fs)) for fs in ((own_f,), (kit,), (own_f, kit), ('<string>', kit))] == [False, True, True, True]   # the caller guessed the name; a name kit code chose stays a crash
     assert [ad.fault_class('python own.py', guess, k)[0] for k in (False, True)] == ['kit-path-name'] * 2   # its own group, a stored record too
