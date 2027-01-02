@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-103 helpers · L106-179 refs · L182-1475 track · L1478-1532 rebuild · L1535-1549 verb"""
+Sections: L16-103 helpers · L106-179 refs · L182-1492 track · L1495-1549 rebuild · L1552-1566 verb"""
 import contextlib, datetime, glob, io, os, re, sys, time
 import os.path as osp
 from typing import Literal, Optional
@@ -383,6 +383,17 @@ class _Track:
             o['routedMrs'] = _uniq([*(o.get('routedMrs') or []), *u['mrs']])
         return True
 
+    def route_fix(self, o, ref):
+        """A tracked MR given again by hand is the fix a routed task waits for: newer than its failure, or the task did not fail."""
+        rts = [x for x in o.get('routes') or [] if x]
+        if not rts or ref in (o.get('routedMrs') or []):
+            return False
+        st, since = self.task_status(o['task']), failed_at(o['task'])
+        if not since and not tracker.status_is(st, 'failedTesting'):
+            return not self.unread(st)
+        since = since or min((at for x in rts if (at := util.parse_at(x.get('at')))), default=None)
+        return bool(since) and _after([ref], since, True, o['task'])
+
     def mr_state(self, ref):
         if ref not in self.memo:
             self.memo[ref] = self._mr_state(ref)
@@ -759,7 +770,7 @@ class _Track:
             o['reverts'] = _uniq([*(o.get('reverts') or []), *und])
         prior = list(o['mrs'])
         o['mrs'] = _uniq(list(o['mrs']) + refs)
-        given = [r for r in self.readd if r and r not in prior and r not in und]   # a re-added MR (the one that failed) is no fix
+        given = [r for r in self.readd if r and r not in und and (r not in prior or self.route_fix(o, r))]   # a re-added MR (the one that failed) is no fix
         if given and any(o.get('routes') or []):
             o['routedMrs'] = _uniq(list(o.get('routedMrs') or []) + given)   # its fix MRs: they promote it, deploy intest moves it
         elif given:
@@ -1199,11 +1210,17 @@ class _Track:
                 self.save(o, run=True)
                 self.set_items(tk)
             gone = [str(x.get('to')) for x in o['routes'] if x and not route_target_live(self.waves, x)]
-            if gone and not any(o.get('routedMrs') or []):
-                self.hold(f"DANGLING {tk}: routed to {', '.join(gone)}, which no run or task holds: re-route (bossy.py track route -From {tk} -To <run | task>) "
-                          f'or attach its fix MRs (bossy.py track add -Task {tk} -Mrs <ref>)')
+            fixless = not any(o.get('routedMrs') or [])
+            now = self.task_status(tk) if gone and fixless else ''
+            if gone and fixless and self.unread(now) and not self.gone.get(tk):
+                self.hold(f'HOLD {tk}: its status was not read, asked again next run')
                 return
-            if not any(o.get('routedMrs') or []):
+            over = len(gone) == len(o['routes']) and tracker.status_is(now, 'closed')   # nobody waits for that fix: promote keeps the status and ends the record
+            if gone and fixless and not over:
+                self.hold(f"DANGLING {tk}: routed to {', '.join(gone)}, which no run or task holds: re-route (bossy.py track route -From {tk} -To <run | task>) "
+                          f'or attach its fix MRs, newer than its failure (bossy.py track add -Task {tk} -Mrs <ref>)')
+                return
+            if fixless and not over:
                 self.hold(f"HOLD {tk}: routed to {', '.join(str(x.get('to')) for x in o['routes'] if x)}, no new fix MR there yet "
                           f'(one merged already: bossy.py track add -Task {tk} -Mrs <it>)')
                 return
