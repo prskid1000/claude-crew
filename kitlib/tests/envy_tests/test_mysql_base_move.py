@@ -263,7 +263,7 @@ def test_lane_ids_bird(envy_conf, capsys):
 
 def test_lane_ids_nn(envy_conf, capsys, tmp_path):
     ec = envy_conf({'localEnv': {'laneIds': 'nn', 'envs': {'shop': {'lanes': {'max': 3}, 'services': [{'name': 'api', 'port': 8443}]},
-                                                           'shop-kestrel': {'env': {'BK': 'yes'}}, 'desk': {'services': [{'name': 'api', 'port': 9443}]}}}})
+                                                           'shop-falcon': {'env': {'BK': 'one'}}, 'shop-kestrel': {'env': {'BK': 'yes'}}, 'desk': {'services': [{'name': 'api', 'port': 9443}]}}}})
     ids = ec.env_names()
     assert ids == ['lane-01', 'lane-02', 'lane-03', 'lane-11']
     assert [ec.get_env_cfg(i)['services'][0]['port'] for i in ids] == [8443, 8543, 8643, 9443]
@@ -272,7 +272,8 @@ def test_lane_ids_nn(envy_conf, capsys, tmp_path):
     capsys.readouterr()
     ec.get_env_cfg('shop2')
     assert len([l for l in capsys.readouterr().err.splitlines() if 'old lane id' in l]) == 1
-    assert any(re.search(r'old lane id envs\.shop-kestrel: rename the key to lane-02', r) for r in rows('lane-01'))
+    got = [r for r in rows('lane-01') if 'old lane id' in r]
+    assert len(got) == 2 and all(any(f'envs.{k}: rename the key to {i} ' in r for r in got) for k, i in (('shop-falcon', 'lane-01'), ('shop-kestrel', 'lane-02'))), got   # the env itself is no old id
     from envy.lib import mysql_base_move as m   # -Rename counts lanes as envy does: own, extends, defaults
     envs = {'shop': {'extends': 'base'}, 'base': {'lanes': {'max': 2}}, 'desk': {}}
     assert m.lane_ids(envs, {'lanes': {'max': 3}}) == ['shop', 'shop2', 'base', 'base2', 'desk', 'desk2', 'desk3']
@@ -381,7 +382,7 @@ def nn(mk, ren):
     os.makedirs(f'{ln}/mysql-shop-kestrel', exist_ok=True)
     for f in (f'{wl}/shop-kestrel.json', f'{wl}/desk-falcon.json', f'{wl}/run/shop-kestrel-api.cmd', f'{lg}/shop-kestrel-api.log', f'{kd}/st/shop-kestrel.env'):
         write(f)
-    return set_json(f'{kd}/rename-nn.json', {'localEnv': {'laneIds': 'bird', 'envs': {'shop': {'lanes': {'max': 2}}, 'shop-kestrel': {'env': {'K': 'v'}},
+    return set_json(f'{kd}/rename-nn.json', {'localEnv': {'laneIds': 'bird', 'envs': {'shop': {'lanes': {'max': 2}}, 'shop-falcon': {'env': {'K': '1'}}, 'shop-kestrel': {'env': {'K': 'v'}},
                                                                                        'desk': {'lanes': {'max': 1}}}}})
 
 
@@ -391,12 +392,12 @@ def test_rename_ids_nn(mk, ren, nn, kit_conf):
     R = ren
     ln, wl, lg, kd = R['ln'], R['wl'], R['lg'], R['kd']
     dry = mbm(mk, '-Rename', '-Ids', 'nn', *R['a'], '-ConfigFile', nn).out
-    assert re.search(r'laneIds nn, envs\.shop-kestrel -> envs\.lane-02', dry) and re.search(r'shop-kestrel\.json -> .*lane-02\.json', dry), dry
+    assert re.search(r'laneIds nn, envs\.shop-falcon -> envs\.lane-01, envs\.shop-kestrel -> envs\.lane-02', dry) and re.search(r'shop-kestrel\.json -> .*lane-02\.json', dry), dry
     mbm(mk, '-Rename', '-Ids', 'nn', '-Apply', *R['a'], '-ConfigFile', nn)
     for p in (f'{wl}/lane-02.json', f'{wl}/lane-11.json', f'{wl}/run/lane-02-api.cmd', f'{lg}/lane-02-api.log', f'{kd}/st/lane-02.env', f'{ln}/mysql-shop-kestrel'):
         assert osp.exists(p), p
     cfg = get_json(nn)
-    assert cfg['localEnv']['laneIds'] == 'nn' and cfg['localEnv']['envs']['lane-02']['env']['K'] == 'v'
+    assert cfg['localEnv']['laneIds'] == 'nn' and cfg['localEnv']['envs']['lane-02']['env']['K'] == 'v' and cfg['localEnv']['envs']['lane-01']['env']['K'] == '1' and 'shop' in cfg['localEnv']['envs']
     kit_conf(cfg)
     assert verbs.wt_pool.lane_names() == ['lane-01', 'lane-02', 'lane-11']
     mbm(mk, '-Rename', '-Rollback', *R['a'], '-ConfigFile', nn)

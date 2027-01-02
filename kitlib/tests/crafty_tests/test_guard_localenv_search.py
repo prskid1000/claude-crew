@@ -207,7 +207,7 @@ def test_token_printers_other_db_clients_and_small_false_refusals(tmp_path):   #
               "\\bash -c 'env'", "C:\\Git\\bin\\bash.exe -c 'env'", '& C:\\Git\\bin\\bash -c env', 'echo "$(env)"', 'x="$(env)"', 'echo "`env`"', 'echo "a $(echo $(env))"', "printenv 'GITHUB_TOKEN'", 'printenv "GITHUB_TOKEN"', 'bash -c "echo \\"a\\"; env"',
               "echo it\\'s; bash -c 'env'", "# don't\nbash -c 'env'", "cat <<E && bash -c 'env'\nx\nE", "cat <<if\nit's\nif\nbash -c 'env'", 'bash -c "ls \\\n -la; env"', 'sh -c "\\\nenv"', "echo 'a\nb'\nprintenv 'GITHUB_TOKEN'", "echo 'bash -c \"a\\\"'; bash -c 'env'; echo \"x\"",
               "x=$(docker inspect -f '{{.Config.Env}}' web)", 'echo "$(echo "it\'s"; printenv \'GH_TOKEN\')"',
-              'docker inspect web', 'docker container inspect web', "docker inspect -f '{{json .Config}}' web", "docker inspect --format '{{.}}' web", 'docker compose config', 'docker compose -f a.yml config', 'docker-compose config'):
+              'docker inspect web', 'docker inspect web 2>/dev/null', 'docker container inspect web', "docker inspect -f '{{json .Config}}' web", "docker inspect --format '{{.}}' web", 'docker compose config', 'docker compose -f a.yml config', 'docker-compose config'):
         assert 'environment values' in sec(c), c
     for c in ('printenv PATH', 'printenv PWD', 'env A=1 python x.py', 'env | grep KIT_', 'env | cut -d= -f1', 'set -e', 'set -o pipefail', "docker inspect -f '{{.State.Status}}' web",
               "docker inspect --format='{{.Config.Image}}' web", 'docker compose config --services', 'docker compose ps', 'docker compose up config', 'git commit -m x', 'echo env',
@@ -219,8 +219,16 @@ def test_token_printers_other_db_clients_and_small_false_refusals(tmp_path):   #
     from crafty.lib.guard import strip_data
     for c in ("env | grep '^KIT_'", 'env | grep "^KIT_"', 'grep -rn "bash -c env" src', 'git commit -m "$(cat <<\'EOF\'\nfix: env and set\nenv\nEOF\n)"', "echo 'note:\nprintenv GITHUB_TOKEN prints it'", 'git commit -m "say \\"x; printenv GH_TOKEN\\" is refused"',
               'n=$(grep -cE "docker logs web|docker inspect web" a.md)', 'out=$(sqlite3 x.db "update t\nset\n  a = 1")', "x=$(docker inspect -f '{{.State.Status}}' web)", "x=`docker inspect -f '{{.State.Status}}' web`", "n=$(env | grep -c '^KIT_')",
+              'docker exec web sh -c "env | grep -i \'spring\\|server\'"', 'docker exec web sh -c \'env | grep "^SPRING_.*="\'', 'docker exec web sh -c "env | egrep \'SPRING|SERVER\'"', 'bash -c "env | grep -o \'^KIT_[A-Z]*\'"',
+              "env | grep 'KIT_\\|NODE_ENV'", 'env | grep -E "^(KIT|NODE)_" | sort', 'echo "$(env | sed \'s/=.*//\' | sort)"', 'echo "$(env | awk -F= \'{print $1}\')"', 'x="$(env | grep -c TOKEN)"', 'echo "$(env | cut -f1 -d=)"', 'echo "$(env | sort | wc -l)"',
+              'docker exec web env FOO=1 ls', "docker exec -u root web env | grep '^SPRING_'", 'git log --grep "bash" -c env', 'echo "$(docker inspect web >/dev/null 2>&1 && echo exists)"', 'echo "$(docker compose config >/dev/null && echo valid)"',
+              'echo "$(echo "$(grep -rn "bash -c env" src)")"', 'echo $(echo $(case $1 in env) echo x;; set) echo y;; esac))',
               'docker exec web sh -c "env | cut -d\'=\' -f1"', 'bash -c \'env | cut -d"=" -f1\'', 'echo "$(env | cut -d\'=\' -f1)"'):   # the real guard hands cmd with its quotes emptied
         assert not gl._env_print(strip_data(c), c), c
+    for c in ("env | grep 'TO.EN'", "env | grep 'X\\|GH_TOKEN'", "env | grep 'KIT\\|GH_TOKEN'", "env | grep -e 'KIT' -e 'TOKEN'", 'env | grep -e KIT_ -e TOKEN', 'env | grep KIT\\|TOKEN', 'env | grep KIT_ -v', "env | grep -z 'KIT\\|NODE'", 'env | cut -d= -f1 --complement', "env | grep 'KIT' ; env", "env | grep -v 'KIT'", 'env | grep -ec', "env | sed 's/a/b/'",
+              'docker exec web sh -c "env | grep \'KIT\\|TOKEN\'"', 'echo "$(env | sed \'s/a/b/\')"', 'env # all', 'docker exec web env', 'docker exec -u root web env', 'docker compose exec api env', 'docker exec web printenv DB_PASSWORD',
+              'bash -l -c "env"', '"C:/Program Files/Git/bin/bash.exe" -c env', 'x=$(docker exec web sh -c "case x in a) env;; esac")', 'bash -c "bash -c \\"env\\""'):
+        assert gl._env_print(strip_data(c), c), c
     assert all(pf.by_name(f) == 'holder' for f in ('/h/.config/gh/hosts.yml', 'C:/u/AppData/Roaming/GitHub CLI/hosts.yml', '/h/.config/glab-cli/config.yml', '/h/.m2/settings.xml', '/h/.m2/settings-security.xml'))
     assert not any(pf.by_name(f) for f in ('repo/config.yml', 'repo/settings.xml', 'repo/gh/notes.md', '/h/.m2/repository/a/b.pom'))
     watched = lambda **h: gl.check_secrets({'raw': 'grep -rn x .', 'cmd': 'grep -rn x .', 'hook': {'tool_name': 'Bash', 'agent_id': 'a', 'agent_type': 'devy', 'cwd': str(tmp_path), **h}})

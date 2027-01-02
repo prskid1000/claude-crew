@@ -86,8 +86,8 @@ def get_lane_standard_rows(e):
                 row(f'old lane id envs.{k}: rename the key to <product>-<bird> (localEnv.laneIds bird)')
     lm = kitlib.lane_map()
     if lm and e == first:   # laneIds "nn": override keys under their lane-<nn> id; an env's lanes stay inside its block of 10
-        for r in [r for r in lm if r['k'] > 1]:
-            for k in [x for x in (r['old'], r['bird']) if x in raw]:
+        for r in lm:   # lane 1's old id is the env itself
+            for k in [x for x in (r['old'], r['bird'])[r['k'] == 1:] if x in raw]:
                 row(f"old lane id envs.{k}: rename the key to {r['id']} (localEnv.laneIds nn; lib/mysql_base_move.py -Config -Ids nn)")
         groups = {}
         for r in lm:
