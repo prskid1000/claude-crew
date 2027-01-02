@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-242 helpers · L245-322 shell parse · L325-551 ps parse · L554-1227 guard state · L1230-1253 entry"""
+Sections: L31-242 helpers · L245-322 shell parse · L325-551 ps parse · L554-1233 guard state · L1236-1259 entry"""
 import copy, inspect, json, os, re, sys, time
 import os.path as osp
 
@@ -1204,8 +1204,14 @@ class _Guard(_FileRules, _CommandRules):
         self.check_hooks()
         if why := gl._sql_cli(a):
             self.deny(why)
-        shown = gl._HOISTED_TEST.sub('', re.sub(r'(?<=[ \t])2>[ \t]*/dev/null(?![\w/.])', '', flat))   # [ -n "$(..)" ] prints nothing; the typed text is judged too
-        if (gl._TOKEN_PRINT.search(self.cmd) or gl._env_print(strip_data(shown), shown, lifted=True)) and (why := gl.check_secrets(dict(a, raw=''))):   # bash -c "gh auth token"
+        shown = gl._untested(sent := self.typed or flat)
+        if shown == sent:
+            shown = flat
+        else:   # unwrapped once more: its lines lose a repeated command, their order and the 2 of 2>
+            from crafty.lib import guard_unwrap
+            shown = '\n'.join(filter(None, (guard_unwrap.unwrap(shown, self.tn != 'Bash', self.here, more=m) for m in (False, True)))) or shown
+        bare = strip_data(shown)
+        if (gl._TOKEN_PRINT.search(self.cmd) or gl._env_print(bare, shown, lifted=True)) and (why := gl.check_secrets(dict(a, cmd=self.cmd + '\n' + bare if gl._TOKEN_PRINT.search(self.cmd) else bare, raw=''))):   # bash -c "gh auth token"
             self.deny(why)
         kills = '\n'.join(re.findall(r'(?im)^(?:p?kill|killall|taskkill|stop-process)(?:\.exe)?\s[^$%\n]*$', flat))   # arch-ok: matches agents' commands; $P, %1: the typed text shows whose it is
         if kills and gb.base_mode('kill') == 'on' and (why := gb.kill_why(kills, self.tn != 'Bash', self.here)):

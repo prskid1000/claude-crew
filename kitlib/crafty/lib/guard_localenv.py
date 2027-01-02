@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L21-30 helpers · L33-75 deployed-env · L77-175 large-writes · L177-356 secrets · L359-396 private files ·
-  L399-532 path words · L535-2232 private reads · L2235-2270 full-tests"""
+Sections: L21-30 helpers · L33-75 deployed-env · L77-175 large-writes · L177-362 secrets · L365-402 private files ·
+  L405-538 path words · L541-2238 private reads · L2241-2276 full-tests"""
 import functools
 import os
 import re
@@ -239,8 +239,8 @@ _ENV_FILTER = re.compile(r"""\|[ \t]*(?:sort(?:[ \t]+-[fru]+)?[ \t]*\|[ \t]*)?(?
 _ENV_STAGE = re.compile(r"""\|[ \t]*(?:e?grep|findstr)(?!(?:"[^"\n]*"|'[^'\n]*'|[^|\n"'])*[ \t]-(?:\w*[ozP]|-(?:only|null|perl)))(?=[ \t])(?:[^|;&\n<>()`$"'#\\]|"(?:[^"\n$`\\]|\\[^"\n$`\\])*"|'[^'\n]*')*(?:\|[ \t]*sort(?:[ \t]+-[fru]+)?[ \t]*)?(?=\|[ \t]*(?:wc[ \t]+-[lcw]|cut[ \t]+(?:-d ?(["']?)=\1[ \t]+-f ?1|-f ?1[ \t]+-d ?(["']?)=\2)|sed[ \t]+(["'])s/=\.\*\$?/[^/&\\"'$`\n]*/g?\3|awk[ \t]+-F[ \t]*(["']?)=\4[ \t]+(["'])\{[ \t]*print[ \t]+\\?\$1[ \t]*\}\5)[ \t]*(?:$|[\n;&|)`}])|(?<=[ \t])[1&]?>[ \t]*/dev/null\b)""")   # env | grep TOKEN | cut -d= -f1: names or a count
 _SHELL_C = re.compile(r'''\b(?:ba|z|da)?sh(?:\.exe)?["']?\s+(?:-\S+\s+)*?-\w*c\s+(?:"((?:[^"\\]|\\[\s\S])*)"|'([^']*)'|(\w+))''')
 _SHELL_QUOTED = re.compile(r'''\w+(?:\.exe)?["']\s+-''')   # "C:/../bash.exe" -c: the path ends its quotes
-_DOCKER_ENV = re.compile(_AT + r'(?:docker|podman)(?:\.exe)?\s+(?:(compose(?:\s+-[^\s;&|]+(?:\s+[^\s;&|-][^\s;&|]*)?)*?\s+(?:config|convert))|(?:(?:container|service)\s+)?inspect)(?=\s|$)([^;&|\n]*)|'
-                         + _AT + r'docker-compose(?:\.exe)?(?:\s+-[^\s;&|]+(?:\s+[^\s;&|-][^\s;&|]*)?)*?\s+(?:config|convert)(?=\s|$)([^;&|\n]*)')
+_DOCKER_ENV = re.compile(_AT + r'(?:docker|podman)(?:\.exe)?\s+(?:(compose(?:\s+-[^\s;&|]+(?:\s+[^\s;&|-][^\s;&|]*)?)*?\s+(?:config|convert))|(?:(?:container|service)\s+)?inspect)(?=[\s;&|)`]|$)([^;&|\n]*)|'
+                         + _AT + r'docker-compose(?:\.exe)?(?:\s+-[^\s;&|]+(?:\s+[^\s;&|-][^\s;&|]*)?)*?\s+(?:config|convert)(?=[\s;&|)`]|$)([^;&|\n]*)')
 _NAMES_ONLY = re.compile(r'(?:^|\s)(?:--(?:services|volumes|images|profiles|networks|hash|quiet)\b|-q\b)')
 
 
@@ -251,8 +251,14 @@ _QUOTE_OR_COMMENT = re.compile(r'''\\[\\"']|(?:(?<=\s)|^)#[^\n]*|"(?:[^"\\]|\\.)
 
 
 _EMPTY_TEST = re.compile(r'(?:^|[;&|(\n!\'"]|\b(?:if|elif|while|until|then|do|else)[ \t])[ \t]*(?:\[\[?|test)[ \t]+(?:![ \t]+)?(-[nz][ \t]+)?"$')   # [ -n ", [ ", test -z ": a test where a command starts
-# the unwrapped form: the inner command on a line of its own, then the test of "$_"
-_HOISTED_TEST = re.compile(r'(?m)^(?![^\n]*(?:>|\btee\b))[^\n]*\n(?=[ \t]*(?:(?:if|elif|while|until)[ \t]+)?(?:\[\[?|test)[ \t]+(?:![ \t]+)?(?:-[nz][ \t]+"\$_"|"\$_"[ \t]*(?:\]|!?==?[ \t]|$)))')
+# a whole emptiness test of a command's output: [ -n "$(..)" ], [ "$(..)" != "" ], quoted for a shell string too; not with a > in it
+_TESTED = re.compile(r'''((?:^|[\s;&|(!'"])(?:\[\[?|test)[ \t]+(?:![ \t]+)?(?:-[nz][ \t]+\\?"|\\?"(?=(?:\\?\$\((?:[^()>]|\((?:[^()>]|\([^()>]*\))*\))*\)|\\?`[^`>]*`)\\?"[ \t]*(?:\]|!?==?[ \t]|[;&\n]|$))))(?:\\?\$\((?:[^()>]|\((?:[^()>]|\([^()>]*\))*\))*\)|\\?`[^`>]*`)(?=\\?")''')
+
+
+def _untested(typed):
+    """The command without what prints nothing: the commands whose output is only tested for emptiness, and 2>/dev/null."""
+    t = re.sub(r'(?<=[ \t])2>[ \t]*/dev/null(?![\w/.])', '', typed)
+    return _TESTED.sub(lambda m: m[0] if re.search(r'\btee\b', m[0]) else m[1] + 'x', t)
 
 
 _KW_LINES = re.compile(r'(?m)^(?:[ \t]*(?:do|then|else|if|while|until|!)[ \t]*\r?\n)+')

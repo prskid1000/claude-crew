@@ -248,6 +248,13 @@ def test_token_printers_other_db_clients_and_small_false_refusals(tmp_path):   #
         assert 'environment values' not in guard.judge(c, str(tmp_path))[1], c
     for c in ('[ -n "$(docker exec web env | tee /dev/stderr)" ]', '[ "$(docker exec web env)" -gt 0 ]', '[ -n "$(docker exec web env)" ]; docker exec web env', '[ -n "x" ] && docker exec web printenv DB_PASSWORD'):
         assert guard.judge(c, str(tmp_path))[0] == 'deny', c
+    for c in ('[ -n "$(docker exec web printenv DB_PASSWORD 2>/dev/null)" ] && echo set', '[[ -n "$(docker exec web printenv DB_PASSWORD)" ]] && echo set',
+              '[ -n "$(docker exec web printenv DB_PASSWORD)" ] && [ -n "$(docker exec web printenv JWT_SECRET)" ] && echo both'):   # the other spellings of is it set
+        assert 'environment values' not in guard.judge(c, str(tmp_path))[1], c
+    for c in ('docker ps -q | xargs -r docker inspect 2>/dev/null', 'docker ps -q | xargs -n1 docker inspect 2>/dev/null | grep -i token', "eval 'docker compose config 2>/dev/null'",
+              'docker compose config; [ -z "$(docker ps -q)" ] && echo none', 'cd x; docker compose config; [ -z "$(docker ps -q)" ] && echo none',
+              'bash <<\'E\'\nif [ -n "$(printenv GH_TOKEN)" ]; then echo "t=$(printenv GH_TOKEN)"; fi\nE', "eval '[ -n \"$(printenv GH_TOKEN)\" ] && printenv GH_TOKEN'"):   # only the unwrapped reading sees these
+        assert 'environment values' in guard.judge(c, str(tmp_path))[1], c
     t0 = time.monotonic()
     gl._env_print('docker exec ' + '-e ' * 40 + ';', '')
     assert time.monotonic() - t0 < 2   # no exponential search
