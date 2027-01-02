@@ -616,6 +616,31 @@ def test_deploy_holds_register_a_wait_and_a_hold_word(kit_env, kit_conf, capsys)
     assert deploy_holds({'ask': ['env-a: svc!1']})['env-a']['state'] == 'go'   # a yes after a wait ends it
 
 
+def test_a_yes_to_a_deploy_list_covers_only_its_mrs(kit_env, kit_conf, monkeypatch, capsys):
+    """An MR merged after a yes to a deploy list belongs to the next ask; a row whose commits name no MR proves nothing."""
+    from bossy.lib.decide import decide
+    from bossy.lib.deploy_supervise import deploy_holds
+    from bossy.lib import track, util
+    from crafty.lib import process_gates
+    from _kit import jsonio, paths
+    kit_conf({'repos': [{'name': n, 'deploys': [{'target': 'env-a', 'branch': 'b'}]} for n in ('svc', 'web', 'py')]})
+    rows = {'svc>env-a>b': {'heads': ['c1', 'c0'], 'new': [['c1', 't', '']], 'mrs': ['svc!1']}, 'web>env-a>b': {'heads': ['?'], 'new': [], 'mrs': []}}
+    jsonio.write_atomic(osp.join(paths.kit_path('deploys', create=True), 'list-ab12.json'), json.dumps({'id': 'list-ab12', 'env': 'env-a', 'rows': rows}))
+    assert decide('record', gate='deploy', item='env-a', answer='yes', source='chat', by='owner', list_='list-ab12', no_publish=True) == 0
+    go = lambda *m: deploy_holds({'ask': [f"env-a: {len(m)} MR(s) ({', '.join(m)})"], 'mrsOf': {'env-a': list(m)}}).get('env-a') or {}
+    assert go('svc!2') == {} == go('py!1')   # merged later, or a repo the list does not hold: asked again
+    assert [go('svc!1', 'svc!2')[k] for k in ('state', 'cov', 'out')] == ['go', ['svc!1'], ['svc!2']]
+    assert go('svc!1')['out'] == go('web!5')['out'] == []
+    capsys.readouterr()
+    assert [decide('check', gate='deploy', item='env-a', mrs=[m]) for m in ('svc!1', 'svc!2')] == [0, 0]
+    said = capsys.readouterr().out.splitlines()
+    assert 'NOT ON ITS LIST' not in said[0] and 'NOT ON ITS LIST list-ab12: svc!2' in said[-1]
+    assert process_gates.deploy_list_covers({'list': 'list-1a'}, 'svc!2')   # an old record: the list's name only
+    decide('record', gate='deploy', item='env-a', question='Deploy env-a?', answer='yes', source='chat', by='owner', no_publish=True)   # given to no list
+    monkeypatch.setattr(track, 'known_merged', lambda m: {'svc!1': util.parse_at('2026-01-02T10:00:00Z'), 'svc!2': util.parse_at('2099-01-02T10:00:00Z')}.get(m))
+    assert go('svc!2') == {} and (go('svc!1', 'svc!2', 'svc!3')['cov'], go('svc!1')['out']) == (['svc!1', 'svc!3'], [])   # merged when: not known, as before
+
+
 def test_deploy_word_on_a_target_stem_is_refused(kit_env, kit_conf, capsys):
     """decide record -Gate deploy -Item svc (repo / stem): refused naming svc-staging and svc-prod (production marked); an env outside
     repos[].deploys passes (env-option words)."""

@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-103 helpers · L106-179 refs · L182-1452 track · L1455-1509 rebuild · L1512-1526 verb"""
+Sections: L16-103 helpers · L106-179 refs · L182-1473 track · L1476-1530 rebuild · L1533-1547 verb"""
 import contextlib, datetime, glob, io, os, re, sys, time
 import os.path as osp
 from typing import Literal, Optional
@@ -207,9 +207,24 @@ def failed_at(task, up=True):
                 and (at := util.parse_at(r.get('tested') or r.get('at')))), default=None)
 
 
+_MERGED = {}   # store file -> {<repo>!<iid>: merged_at} of the probes' merged MRs, read once per process
+
+
+def known_merged(ref):
+    """When an MR the deployed probes know as merged was merged (never changes, so no host call); None: not known."""
+    from bossy.lib.deploys import canon_mr
+    from pokey.lib.deployed import cached_rows
+    f = osp.join(paths.kit_path('cache'), 'deployed-rows.json')
+    if f not in _MERGED:
+        _MERGED[f] = {k[3:]: (v.get('mr') or {}).get('merged_at') for k, v in cached_rows(f).items() if k.startswith('mr|') and isinstance(v, dict)}
+    return util.parse_at(_MERGED[f].get(canon_mr(util.mr_ref(ref))))
+
+
 def _after(refs, since, opened=False, task=''):
     """One of these MRs merged after since (opened: or is open); an unread one proves nothing, a revert of this task is no fix."""
     for m in reversed(refs):
+        if (known := known_merged(m)) and known <= since:
+            continue
         repo, _, n = str(m).rpartition('!')
         try:
             r = host.invoke('mr.get', {'repo': proj_path(repo), 'n': n}) or {}
@@ -247,6 +262,12 @@ def fix_mrs(task, o):
     fx = [m for m in (o or {}).get('routedMrs') or [] if m]
     since = failed_at(task)
     return fx if not since or fx and _after(fx, since, True, task) else [m for m in _linked(o) if _after([m], since, True, task)]
+
+
+def has_fix(task, o):
+    """bool(fix_mrs): the newest MR is asked first and the first that counts ends it."""
+    since = failed_at(task)
+    return _after(_linked(o), since, True, task) if since else any((o or {}).get('routedMrs') or [])
 
 
 def unfixed(task, o, failed=True):
@@ -560,7 +581,7 @@ class _Track:
             lv = str((tracker.get_task(o['task'], fresh=fresh) or {}).get('status') or '')
         except Exception:
             lv = ''
-        if not lv or tracker.status_is(lv, ['inProgress', 'open', 'review']) or (tracker.status_is(lv, 'failedTesting') and (any(o.get('routedMrs') or []) or fix_mrs(o['task'], o))):
+        if not lv or tracker.status_is(lv, ['inProgress', 'open', 'review']) or (tracker.status_is(lv, 'failedTesting') and (any(o.get('routedMrs') or []) or has_fix(o['task'], o))):
             return True
         o.pop('lagLine', None)
         self.save(o, run=True)
@@ -1331,7 +1352,7 @@ class _Track:
             if not quiet:
                 self.say(f"DONE {tk}: all MRs merged; status '{now}' kept (already past promoted)")
             return
-        if tracker.status_is(now, 'failedTesting') and not fix_mrs(tk, o) or held_back(tk, o, now):
+        if tracker.status_is(now, 'failedTesting') and not has_fix(tk, o) or held_back(tk, o, now):
             self.hold(f'HOLD {tk}: {no_fix(tk, o)}')
             return
         todo = list(o.get('onMerged') or [])

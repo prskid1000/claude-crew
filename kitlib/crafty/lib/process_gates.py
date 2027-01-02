@@ -3,7 +3,7 @@ devtools.py runs process_gate and process_docs over its own config. steps.policy
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: bossy decide (rec_list, word_block, format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
 Sections: L18-79 steps · L82-175 merge order · L178-422 gate · L425-587 process docs · L590-604 waits · L607-662 api budget ·
-  L665-1158 deploy words
+  L665-1170 deploy words
 """
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
 from urllib.parse import unquote
@@ -1132,8 +1132,20 @@ def word_block(d, want_mrs, commit, since, agent, items=None, repo=''):
     return ''
 
 
-def format_word_pin(d):
-    """the WORD line's pin part."""
+def deploy_list_covers(d, mr):
+    """False: the yes was given to a deploy list (decide record -List) that does not hold this MR, merged later or already on the deploy branch.
+    A row whose commits name no MR (no checkout, the host did not answer) proves nothing: True. What ships is checked by commit (deploy_merge.unlisted)."""
+    rows = d['list'].get('rows') if isinstance(d.get('list'), dict) else None
+    if not isinstance(rows, dict):
+        return True
+    mine = [r for k, r in rows.items() if isinstance(r, dict) and left_repo(mr) in ('', left_repo(f"{str(k).split('>')[0]}!0"))]
+    return any(deploy_pin_covers({'mrs': r['mrs']}, mr) if r.get('mrs') else bool(r.get('new')) or r.get('heads') == ['?'] for r in mine)
+
+
+def format_word_pin(d, mrs=()):
+    """the WORD line's pin part, and the asked MRs its deploy list does not hold."""
+    if off := [str(m) for m in mrs if not deploy_list_covers(d, m)]:
+        return f" | NOT ON ITS LIST {d['list'].get('id')}: {', '.join(off)}: a new deploy list and yes"
     pn = deploy_word_pin(d)
     if pn['pinned']:
         nt = f"; not {', '.join(pn['not'])}" if pn['not'] else ''

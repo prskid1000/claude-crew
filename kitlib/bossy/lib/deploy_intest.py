@@ -24,10 +24,10 @@ def track_blocker(task_id, trk=None, status='', opn=()):
     subs = ', '.join(f"{s.get('id')} '{s.get('status')}'" for s in opn)
     why = (f"promotion held: {o['holdPromotion']}" if o.get('holdPromotion') else f'it follows its {len(opn)} open subtask(s): {subs}' if opn
            else 'no MRs tracked (fix MRs: track add)' if not mrs
-           else tr.no_fix(task_id, o) if tracker.status_is(status, 'failedTesting') and not tr.fix_mrs(task_id, o) or tr.held_back(task_id, o, status)
+           else tr.no_fix(task_id, o) if tracker.status_is(status, 'failedTesting') and not tr.has_fix(task_id, o) or tr.held_back(task_id, o, status)
            else str(o.get('lagLine') or '') or ('all MRs merged, promotion pending' if o.get('mergedSeenAt') else f"open MR(s): {', '.join(mrs)}"))
     rts = [str(x.get('to')) for x in _ls(o.get('routes')) if isinstance(x, dict) and x.get('to')]
-    route = f"; routed to {', '.join(rts)}, no fix MR yet" if rts and not any(_ls(o.get('routedMrs'))) and not tr.fix_mrs(task_id, o) else ''
+    route = f"; routed to {', '.join(rts)}, no fix MR yet" if rts and not any(_ls(o.get('routedMrs'))) and not tr.has_fix(task_id, o) else ''
     return f' ({why}{route}; bossy.py track show {task_id})'
 
 
@@ -134,12 +134,12 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
                 own = [mm.group('id')]
         out(f"MAP   {c} -> {', '.join(own) if own else 'no task (untracked, no tag in its title)'}")
         mapped += own
-    from bossy.lib.track import fix_mrs
+    from bossy.lib.track import has_fix
     cand = {}
     for id_ in ([k for k in track] if (not scoped or task) else []):
         o = track[id_] or {}
         done_at = util.parse_at(o.get('doneAt'))
-        if task or (o.get('done') and done_at and (util.now() - done_at).days <= days) or (not o.get('done') and (any(_ls(o.get('routedMrs'))) or fix_mrs(id_, o))):   # a failed task's fix MRs, routed or only linked
+        if task or (o.get('done') and done_at and (util.now() - done_at).days <= days) or (not o.get('done') and (any(_ls(o.get('routedMrs'))) or has_fix(id_, o))):   # a failed task's fix MRs, routed or only linked
             cand[id_] = {'mrs': _ls(o.get('mrs')), 'name': ''}
     n_kit, n_list = len(cand), 0
     src_role = next((r for r in ('promoted', 'review', 'inProgress') if not tracker.status_off(r)), 'promoted')

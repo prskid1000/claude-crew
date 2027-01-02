@@ -861,7 +861,7 @@ def sec_failed_testing(sw):
     def unlinked(i):   # a route whose target brought no fix MR in 24 h is no link either; merged after it: fixed
         o = trk.get(i)
         routes = [r for r in (o or {}).get('routes') or [] if r]
-        cond = not o or o.get('done') or (routes and not track.fix_mrs(i, o) and (sw.now - epoch(routes[-1].get('at'))) / 3600 >= 24)
+        cond = not o or o.get('done') or (routes and (sw.now - epoch(routes[-1].get('at'))) / 3600 >= 24 and not track.has_fix(i, o))
         return cond and not (o and o.get('doneAt') and epoch(o['doneAt']) > ft_at[i])
     ids = [i for i in ft if unlinked(i)]
     ttl = max(15.0, 2 * leases.sweep_minutes())

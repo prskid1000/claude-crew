@@ -3,7 +3,7 @@ supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (du
 Deploy words: auto_word, proceed_word, deploy_word_kind, deploy_condition (decide, deploy run and deploy merge read them; deploys.py re-exports these names).
 Usage: import from a lib module (no CLI). Exit codes: none (library).
 
-Sections: L16-689 supervise"""
+Sections: L16-691 supervise"""
 import contextlib, datetime, functools, json, re, subprocess
 import os.path as osp
 
@@ -317,6 +317,7 @@ def deploy_holds(cache, cache_file='', now=None, fold=False):
     dl = log.read_log(['decisions-log'], now - datetime.timedelta(days=wd))   # two passes below
     gone = {d.get('id') for d in dl if d.get('event') == 'withdrawn'}   # decide withdraw: the word is no word any more
     rows = [{**d, 'answer': rec_answer(d)} for d in dl if d.get('event') == 'answered' and d.get('gate') == 'deploy' and d.get('kind') != 'envfix' and str(d.get('answer') or '').strip() and d.get('id') not in gone]
+    from bossy.lib import track
     from crafty.lib import process_gates
     for d in sorted(rows, key=at_of):
         its = config.split_list([str(d.get('item') or '')])
@@ -390,9 +391,10 @@ def deploy_holds(cache, cache_file='', now=None, fold=False):
             pin = process_gates.deploy_word_pin(d) or {}
             covers = covers or process_gates.deploy_pin_covers
             mrs = _ls(_mem(cache.get('mrsOf'), t))
-            cov = [m for m in mrs if covers(pin, str(m))]
+            late = lambda m: not pin.get('pinned') and not d.get('list') and (track.known_merged(m) or at_of(d)) > at_of(d)   # noqa: E731 (a plain yes: only what was merged then)
+            cov = [m for m in mrs if covers(pin, str(m)) and process_gates.deploy_list_covers(d, str(m)) and not late(str(m))]
             out_ = [m for m in mrs if str(m) not in cov]
-            if pin.get('pinned') and mrs and not cov:
+            if mrs and not cov:   # none of them is on its pin or list (merged later): the next ask
                 continue
             hold[t] = {'target': t, 'state': 'go', 'sid': sid, 'by': d.get('by'), 'pin': pin, 'cov': cov, 'out': out_, 'text': f'{t} approved: {sid}'}
         elif kind in ('no', 'noAll'):
@@ -649,12 +651,12 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
                 pn = h.get('pin') or {}
                 if pn.get('commit') and not _ls(pn.get('mrs')):
                     pt = f" pinned at {pn['commit']}: only MRs at or before it{f', never ' + ', '.join(h['out']) if h.get('out') else ''}, later ones need a new yes;"
-                elif pn.get('pinned'):
-                    pt = f" pinned{f' at ' + pn['commit'] if pn.get('commit') else ''}: covers {len(h.get('cov') or [])} MR(s) ({', '.join(h.get('cov') or [])}){'; not covered, a new yes: ' + ', '.join(h['out']) if h.get('out') else ''}"
+                elif pn.get('pinned') or h.get('out'):
+                    pt = f"{' pinned' if pn.get('pinned') else ' for what it was given to'}{f' at ' + pn['commit'] if pn.get('commit') else ''}: covers {len(h.get('cov') or [])} MR(s) ({', '.join(h.get('cov') or [])}){'; not covered, a new yes: ' + ', '.join(h['out']) if h.get('out') else ''}"
                 else:
                     pt = f", {str(a).split(':', 1)[1].strip() if ':' in str(a) else ''}"
                 flag('ACT', f"DEPLOY GO {h['target']}: approved ({h['sid']}, {h.get('by')}){pt} not deployed",
-                     f"Deploy {h['target']} now with that decision (opsy, bossy E5){f', deploy merge -Commit ' + pn['commit'] if pn.get('commit') else ''}{', only the MRs it covers' if pn.get('pinned') else ''}; no ask.")
+                     f"Deploy {h['target']} now with that decision (opsy, bossy E5){f', deploy merge -Commit ' + pn['commit'] if pn.get('commit') else ''}{', only the MRs it covers' if pn.get('pinned') or h.get('out') else ''}; no ask.")
                 continue
             flag('ACT', f"DEPLOY ASK {a} merged, not deployed, window open{f' (new since hold ' + h['sid'] + ': ' + ', '.join(h['new']) + ')' if stt == 'ask' else ''}{ask_stale}",
                  'python -X utf8 bossy.py deploy list -Env <env>: show it, ask the owner ONCE for this env; their yes to it: decide record -Gate deploy -Item <env> -Source askuser -Answer yes -List <id>, its id to opsy; after the deploy: deploy record -Env <target> -Mrs <refs>, then deploy intest -Apply.')

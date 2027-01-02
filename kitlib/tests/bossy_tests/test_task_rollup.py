@@ -4,6 +4,20 @@ import pytest
 from _kit import cli, jsonio, paths
 
 
+def test_has_fix_never_asks_an_mr_known_merged_before_the_failing_result(failed_task, monkeypatch):
+    """The sweep asks for the fix of every failed task: an MR the probes know as merged before the failing result is not asked; the newest one is asked first."""
+    import json, os
+    from bossy.lib import track
+    jsonio.update_task_index('F1', lambda x: x.update(envRuns=[{'fail': 2, 'at': '2026-01-03T10:00:00Z'}]))
+    at = {'1': '2026-01-02T10:00:00Z', '9': '2026-01-04T10:00:00Z'}
+    jsonio.write_atomic(os.path.join(paths.kit_path('cache', create=True), 'deployed-rows.json'), json.dumps({f'mr|w!{n}': {'mr': {'state': 'merged', 'merged_at': v}} for n, v in at.items()}))
+    asked = []
+    monkeypatch.setattr(track, 'proj_path', lambda r: r)
+    monkeypatch.setattr(track.host, 'invoke', lambda op, a=None, **k: asked.append(str(a['n'])) or {'state': 'merged' if str(a['n']) in at else 'opened', 'merged_at': at.get(str(a['n']))})
+    assert [track.has_fix('F1', {'mrs': m}) for m in (['w!1'], ['w!1', 'w!9'], ['w!1', 'w!30'], [])] == [False, True, True, False]
+    assert asked == ['9', '30']
+
+
 def test_rollup_parent_discovery_and_from(kit_env, monkeypatch, tmp_path):
     """find_parents: a QA [Bug] child's parent gets no delivery rollup (the hook), only the status sweep names it; a stored
     parent tagged parentQa wins, an untagged one is read again; cap and open_only bound the hook. -From missing: refused."""
@@ -227,7 +241,7 @@ def test_a_parent_is_read_once_and_a_finished_one_daily(kit_env, monkeypatch):
     def get(i, **k):
         if i not in memo:
             calls.append(i)
-            memo[i] = {'id': i, 'name': i, 'status': 'closed', 'description': '', 'subtasks': [{'id': 'A', 'name': 'A', 'url': 'u', 'status': st['A']}] if i == 'P' else []}
+            memo[i] = {'id': i, 'name': i, 'status': 'closed', 'description': '', 'subtasks': [{'id': 'A', 'name': 'A', 'url': 'u', 'status': st['A']}] if i == 'P' and st else []}
         return memo[i]
     monkeypatch.setattr(tr.tracker, 'get_task', get)
     monkeypatch.setattr(tr.tracker, 'clear_memo', lambda i='': memo.pop(i, None))
@@ -247,6 +261,11 @@ def test_a_parent_is_read_once_and_a_finished_one_daily(kit_env, monkeypatch):
     tr.jsonio.update_task_index('A', lambda x: x.update(track={'task': 'A', 'mrs': ['web!9']}))   # a subtask changes: at once
     st['A'] = 'open'
     assert look(1) == 1 and look(1) == 1   # one is open again: each time
+    st.clear()
+    tr.jsonio.update_task_index('P', lambda x: x.update(rollup={}))
+    tr.jsonio.update_tracking(lambda t: t['tasks'].update(P={'task': 'P', 'mrs': [], 'done': True}))
+    tr.update_parent_rollup('P')
+    assert look(1) == 0 and look(3) == 1   # finished with no subtasks: every 4th time
 
 
 def test_live_work_is_not_called_undeployed(kit_env, monkeypatch):

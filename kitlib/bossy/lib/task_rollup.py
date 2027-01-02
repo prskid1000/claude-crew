@@ -11,8 +11,8 @@ the parent description between <!-- kit:delivery --> / <!-- kit:triage --> marke
 checklist (crafty task_items), one comment per milestone. No read while nothing local changed and track.rollupMinutes has not passed.
 Usage: imported by bossy.py track (area bossy calls task_rollup / status_sweep / forget_items / track_drop / task_mr_links /
 task_markers) and the track_rollup hook. Exit codes: 0 ok · 1 -From not found or no item table in it · 2 usage (cli.stop).
-Sections: L28-57 helpers · L60-116 triage · L119-239 render · L242-511 rollup · L514-637 items · L640-731 mrlinks ·
-  L734-773 markers · L776-969 close
+Sections: L28-57 helpers · L60-116 triage · L119-239 render · L242-513 rollup · L516-639 items · L642-733 mrlinks ·
+  L736-775 markers · L778-971 close
 """
 import datetime, json, os, re
 import os.path as osp
@@ -299,6 +299,8 @@ def update_parent_rollup(parent, force=False, trk=None):
     mins = util.fparam('track.rollupMinutes', 30)
     if ro.get('parentClosed') and ro.get('allClosed'):   # closed with every subtask closed: once a day; a change here (localSig) reads at once
         mins = max(mins, 1440)
+    elif not known and (trk.get(parent) or {}).get('done'):   # finished, no subtasks: only a hand edit could change it
+        mins *= 4
     fresh = ro.get('readAt') and (util.minutes_since(ro['readAt']) or 1e9) < mins
     if not force and fresh and ro.get('localSig') == sig0:
         return None   # open or closed: the tracker read once per rollupMinutes
