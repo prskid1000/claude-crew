@@ -622,11 +622,13 @@ def test_a_yes_to_a_deploy_list_covers_only_its_mrs(kit_env, kit_conf, monkeypat
     from bossy.lib.deploy_supervise import deploy_holds
     from bossy.lib import track, util
     from crafty.lib import process_gates
+    from pokey.lib import deployed
     from _kit import jsonio, paths
     kit_conf({'repos': [{'name': n, 'deploys': [{'target': 'env-a', 'branch': 'b'}]} for n in ('svc', 'web', 'py', 'lib')]})
+    monkeypatch.setattr(deployed, 'local_ancestor', lambda co, s, at: (s, at) == ('c5', 'c0'))
     rows = {'svc>env-a>b': {'heads': ['c1', 'c0'], 'new': [['c1', 't', ''], ['c7', 'an older MR, no ref', '']], 'mrs': ['svc!1']},
             'web>env-a>b': {'heads': ['?'], 'new': [], 'mrs': []}, 'lib>env-a>b': {'heads': ['c9'], 'new': [], 'mrs': []}}   # lib: no commit to ship was listed
-    mrs = {'7': ('c7', '2026-01-02T10:00:00Z'), '2': ('c2', '2099-01-02T10:00:00Z')}
+    mrs = {'7': ('c7', '2026-01-02T10:00:00Z'), '5': ('c5', '2026-01-02T10:00:00Z'), '2': ('c2', '2099-01-02T10:00:00Z')}
     monkeypatch.setattr(process_gates.host, 'invoke', lambda op, a=None, **k: {'merge_commit_sha': mrs[a['n']][0], 'merged_at': mrs[a['n']][1]} if op == 'mr.get' and a['n'] in mrs else None)
     jsonio.write_atomic(osp.join(paths.kit_path('deploys', create=True), 'list-ab12.json'), json.dumps({'id': 'list-ab12', 'env': 'env-a', 'rows': rows}))
     assert decide('record', gate='deploy', item='env-a', answer='yes', source='chat', by='owner', list_='list-ab12', no_publish=True) == 0
@@ -634,11 +636,15 @@ def test_a_yes_to_a_deploy_list_covers_only_its_mrs(kit_env, kit_conf, monkeypat
     assert go('svc!2') == {} == go('py!1')   # merged later, or a repo the list does not hold: asked again
     assert [go('svc!1', 'svc!2')[k] for k in ('state', 'cov', 'out')] == ['go', ['svc!1'], ['svc!2']]
     assert go('svc!1')['out'] == go('web!5')['out'] == go('svc!7')['out'] == go('lib!7')['out'] == [] and go('lib!2') == {}   # lib!2: merged after the yes
+    assert go('svc!5').get('out') == []   # on the deploy branch when the list was made, its deploy failed: it goes out with this one
+    assert go('svc!9') == {} and go('lib!9').get('out') == []   # the host did not answer: only a row that names its MRs proves one is missing
     capsys.readouterr()
     assert [decide('check', gate='deploy', item='env-a', mrs=[m]) for m in ('svc!1', 'svc!2')] == [0, 0]
     said = capsys.readouterr().out.splitlines()
     assert 'NOT ON ITS LIST' not in said[0] and 'NOT ON ITS LIST list-ab12: svc!2' in said[-1]
-    assert process_gates.format_word_pin({'list': {'id': 'list-ab12', 'rows': rows}, 'mode': 'full', 'answer': 'yes, full'}, ['svc!2']).startswith(' | NOT ON ITS LIST list-ab12: svc!2')
+    w = lambda **k: process_gates.format_word_pin({'list': {'id': 'list-ab12', 'rows': rows}, **k}, ['svc!2'])
+    assert w(mode='full', answer='yes, full') == ' | NOT ON ITS LIST list-ab12: svc!2: a new deploy list and yes | mode: full'
+    assert w(answer='yes, not svc!3').endswith('not svc!3 only') and 'NOT ON ITS LIST' in w(answer='yes, not svc!3')
     assert process_gates.deploy_list_covers({'list': 'list-1a'}, 'svc!2')   # an old record: the list's name only
     decide('record', gate='deploy', item='env-a', question='Deploy env-a?', answer='yes', source='chat', by='owner', no_publish=True)   # given to no list
     monkeypatch.setattr(track, 'known_merged', lambda m: {'svc!1': util.parse_at('2026-01-02T10:00:00Z'), 'svc!2': util.parse_at('2099-01-02T10:00:00Z')}.get(m))

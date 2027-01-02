@@ -3,7 +3,7 @@ devtools.py runs process_gate and process_docs over its own config. steps.policy
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: bossy decide (rec_list, word_block, format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
 Sections: L18-79 steps · L82-175 merge order · L178-422 gate · L425-587 process docs · L590-604 waits · L607-662 api budget ·
-  L665-1179 deploy words
+  L665-1182 deploy words
 """
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
 from urllib.parse import unquote
@@ -1134,7 +1134,7 @@ def word_block(d, want_mrs, commit, since, agent, items=None, repo=''):
 
 def deploy_list_covers(d, mr):
     """False: the yes was given to a deploy list (decide record -List) that does not hold this MR. A row may name no MR for a commit (older than the
-    host's newest 100): the MR's own commits decide; a row without commits: merged before the yes. What ships is checked by commit (deploy_merge.unlisted)."""
+    host's newest 100): the MR's own commits decide; an MR on the deploy branch by then goes out with it; a row without commits: merged before the yes. What ships is checked by commit (deploy_merge.unlisted)."""
     rows = d['list'].get('rows') if isinstance(d.get('list'), dict) else None
     if not isinstance(rows, dict):
         return True
@@ -1148,7 +1148,10 @@ def deploy_list_covers(d, mr):
         return not all(r.get('mrs') for r in mine)
     shas = {str(g[k]) for k in ('merge_commit_sha', 'squash_commit_sha', 'sha') if g.get(k)}   # the decisions log keeps a commit row as text
     at, yes = clock.parse(g.get('merged_at'), naive=True), clock.parse(d.get('answeredAt') or d.get('at'), naive=True)
-    return any(any(s in str(c) for c in r['new'] for s in shas) if r.get('new') else not (at and yes and at > yes) for r in mine)
+    from pokey.lib.deployed import local_ancestor
+    co = (config.repo_row(left_repo(mr)) or {}).get('checkout')
+    sent = lambda r: len(r.get('heads') or []) > 1 and any(local_ancestor(co, s, r['heads'][1]) for s in shas)   # noqa: E731 (on the deploy branch when the list was made, not live yet: it goes out with it)
+    return any(any(s in str(c) for c in r['new'] for s in shas) or sent(r) if r.get('new') else not (at and yes and at > yes) for r in mine)
 
 
 def format_word_pin(d, mrs=()):
