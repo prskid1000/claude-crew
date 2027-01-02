@@ -20,8 +20,8 @@
       skipData, passwordHash, salt, keepValues, keepDomains, scanEmails); routines, triggers, events kept (bodies unmasked); DEFINER clauses dropped
 Common: --host --port --user (password: MYSQL_PWD) [--mysql <exe>] [--mysqlbinlog <exe>] [--mysqldump <exe>]. Out: JSON.
 Exit codes: 0 ok · 1 refused or failed · 2 usage.
-Sections: L42-364 binlog · L367-503 row events · L506-844 flashback · L847-934 touched · L937-1050 slices · L1053-1191 structure ·
-  L1194-1244 objects · L1247-1315 guard · L1318-1374 moved
+Sections: L42-364 binlog · L367-503 row events · L506-844 flashback · L847-934 touched · L937-1050 slices · L1053-1193 structure ·
+  L1196-1246 objects · L1249-1317 guard · L1320-1376 moved
 """
 import argparse, base64, gzip, hashlib, html, importlib, json, os, re, struct, subprocess, sys, tempfile, zlib
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'bossy'))
@@ -1176,10 +1176,12 @@ def structure_cmd(a, db):
         for x in items:
             if x['rows'] and os.path.exists(os.path.join(d, x['rows'][:-3])): os.remove(os.path.join(d, x['rows'][:-3]))
     if r.returncode:   # names the table whose statement failed and the ones changed before it
-        err = r.stderr.decode(errors='replace').strip()[-300:]; at = re.search(r'at line (\d+):', err)
-        hit = re.findall(r'^(?:(?:ALTER|CREATE|DROP|TRUNCATE) TABLE|UPDATE) (`.+?`\.`.+?`)[ ;]', '\n'.join('\n'.join(sql + fk_last).split('\n')[:int(at[1])]), re.M) if at else []
-        past = ', '.join(sorted(set(hit) - {hit[-1]})) if hit else ''
-        fits = re.search(r'ERROR (1138|1265|1406) ', err)   # a value of now in a column of the mark
+        full = r.stderr.decode(errors='replace').strip(); err = full[-300:]; ls = '\n'.join(sql + fk_last).split('\n')
+        at = re.search(r"at line (\d+)(?: in file: '(.+?)')?:", full)   # in a row file the line counts there: its SOURCE line is the place
+        n = 0 if not at else int(at[1]) if not at[2] else ls.index(f'SOURCE {at[2]}') + 1 if f'SOURCE {at[2]}' in ls else 0
+        hit = re.findall(r'^(?:(?:ALTER|CREATE|DROP|TRUNCATE) TABLE|UPDATE) (`.+?`\.`.+?`)[ ;]', '\n'.join(ls[:n]), re.M)
+        past = ', '.join(sorted({x + (' (partly)' if x == hit[-1] else '') for x in hit[:-1] + hit[-1:] * bool(at and at[2])})) if hit else ''
+        fits = re.search(r'ERROR (1138|1264|1265|1366|1406) ', err)   # a value of now in a column of the mark
         return {'refused': [], 'fallback': fbl, 'done': done, 'error': (f'{hit[-1]}: ' if hit else '') + err + (f'; already changed: {past}' if past else '')
                 + ('; next: give that column a value that fits in each such row, or delete the rows newer than the mark, then the same restore again' if fits else '')}
     made = {(x['schema'], x['table']) for x in items if x['kind'] == 'table' and x['rows'] and f"{x['schema']}.{x['table']}" not in fb}

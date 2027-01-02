@@ -37,6 +37,40 @@ def test_restart_of_the_previous_artifact(monkeypatch, tmp_path):
     assert st['services']['a'] == {'release': 1, 'artifact': str(old)} and log == ['start', 'sync b0']
 
 
+def test_release_notes_what_a_restore_left(monkeypatch):
+    """The train's restore notes the plan's warnings and the scopes gone; a kept release mark that lost a schema is named before its migrations."""
+    from envy.lib import daemon, db, procs, shared_builds, state
+    st = _mem_state(monkeypatch, state, {'marks': [{'name': 'release-3', 'ran': 1, 'lost': ['kt_a']}]})
+    c = types.SimpleNamespace(e='shop', new_n=3, notes=[], st2=st, repo_out={}, mig_repos=[], rel_mark='release-3', flag={}, block=[], affected=[])
+    monkeypatch.setattr(db, 'new_mark', lambda *a, **k: 'release-3')
+    daemon._train_release_mark(c)
+    assert 'no longer holds kt_a' in c.notes[0]
+    monkeypatch.setattr(db, 'get_mark_scopes', lambda e, m: ['adm'])
+    monkeypatch.setattr(db, 'SCOPE_WARN', ['scope(s) ten_b gone'])
+    monkeypatch.setattr(db, 'restore_db', lambda *a: None)
+    monkeypatch.setattr(shared_builds, 'get_restore_plan', lambda *a: {'warnings': ['VIEW:adm.v left as it is now']})
+    daemon._train_restore_mark(c, [])
+    assert c.notes[-2:] == ['scope(s) ten_b gone', 'VIEW:adm.v left as it is now'] and not st.get('halfRestored')
+
+
+def test_restore_after_runs_the_tenant_orphans(monkeypatch):
+    """restore.after with tenants.links: the orphan rows are deleted and each line is a note; purge False only lists them."""
+    from envy.lib import code, config, tenant_schema as ts
+    cfg = {'tenants': {'model': 'schema', 'schema': 'adm', 'links': [{'table': 'site', 'tenant': 'tenant', 'column': 'site_id', 'target': 'website.id'}]}}
+    ran = []
+
+    def sql(e, q, *a):
+        ran.append(q)
+        return [['t1']] if 'SCHEMATA' in q or 'DISTINCT' in q else [['2']] if 'COUNT(*)' in q else []
+    monkeypatch.setattr(config, 'get_env_cfg', lambda e: cfg)
+    monkeypatch.setattr(config, 'event', lambda *a, **k: None)
+    monkeypatch.setattr(ts, 'tenant_cfg', lambda e: cfg['tenants'])
+    monkeypatch.setattr(ts, '_sql', sql)
+    assert code.restore_after('shop', 'm1', purge=False)[-1].endswith('(dry run)') and not [q for q in ran if q.startswith('DELETE')]
+    out = code.restore_after('shop', 'm1')
+    assert out[-1] == '[shop] tenant orphans deleted: 2 row(s)' and ran[-1].startswith('DELETE FROM `adm`.`site`'), out
+
+
 def test_healths_asks_every_service_side_by_side(monkeypatch):
     """The services of several envs are asked together, each answer under its own (env, service)."""
     import threading
