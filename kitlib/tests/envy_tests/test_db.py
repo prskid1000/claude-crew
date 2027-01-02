@@ -537,7 +537,7 @@ def test_a_stopped_structure_step_names_its_table(monkeypatch, tmp_path):
     monkeypatch.setattr(fb, 'triggers_off', lambda *a: [])
     monkeypatch.setattr(fb, 'triggers_on', lambda *a: None)
     for err, table, past, fix in (('1264 (22003) at line 2', 'a', '', True), ('1366 (HY000) at line 2: ' + 'x' * 300, 'a', '', True), ('1062 (23000) at line 2', 'a', '', False),
-                                  (f"1062 (23000) at line 1 in file: '{tmp_path / 't'}'", 't', '`s`.`a`, `s`.`t` (partly)', False)):
+                                  (f"1366 (HY000) at line 1 in file: '{tmp_path / 't'}'", 't', '`s`.`a`, `s`.`t` (partly)', False)):
         db = types.SimpleNamespace(create=lambda s, t, tz='': made[t].replace('int', 'int,\n  `z` int') if t == 'a' else made[t],
                                    run_file=lambda p: types.SimpleNamespace(returncode=1, stderr=f'ERROR {err}: no'.encode()))
         got = fb.structure_cmd(types.SimpleNamespace(dir=str(tmp_path), tables='s.a,s.t', emptied='s.t', apply=True, out=''), db)['error']
