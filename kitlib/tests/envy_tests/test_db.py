@@ -496,7 +496,10 @@ MOVED = {   # case: (SQL before the slice [| once marked], the migration, SQL be
     'trigger-with-windows-lines': ("CREATE TRIGGER tr BEFORE INSERT ON t FOR EACH ROW\r\nSET NEW.v =\r\nNEW.v", 'ALTER TABLE t DROP COLUMN v', ''),
     'null-now': ("ALTER TABLE t MODIFY v text NOT NULL, ADD n enum('a','b') NOT NULL", 'ALTER TABLE t DROP n, MODIFY v varchar(90), ADD n int, ADD KEY k (v); ALTER TABLE t MODIFY id int NOT NULL, DROP PRIMARY KEY; INSERT INTO t (id) VALUES (9)', ''),
     'lost: unique-null-now': ('ALTER TABLE t MODIFY v varchar(9) NOT NULL, ADD UNIQUE u (v)', 'ALTER TABLE t DROP v, ADD v text', ''),
-    'lost: null-now-bare': ('ALTER TABLE t ADD n text NOT NULL', 'ALTER TABLE t CHANGE id nid int; RENAME TABLE t TO t3; ALTER TABLE t3 DROP COLUMN n; ALTER TABLE t3 ADD COLUMN n int', ''),
+    'lost: null-now-bare': ('ALTER TABLE t ADD n text NOT NULL', "ALTER TABLE t ADD c int; SET @q = CONCAT('ALTER TA', 'BLE t MODIFY n text'); PREPARE s FROM @q; EXECUTE s; INSERT INTO t (v) VALUES ('n')", ''),
+    'stops: unique-cut': ('ALTER TABLE t MODIFY v varchar(3) NOT NULL, ADD UNIQUE u (v)', "ALTER TABLE t DROP INDEX u, MODIFY v varchar(90) NOT NULL; INSERT INTO t (v) VALUES ('longer'), ('lonely')", ''),
+    'stops: cut-without-a-slice': ('ALTER TABLE t ADD n varchar(3)', "ALTER TABLE t COMMENT 'c'; SET @q = CONCAT('ALTER TA', 'BLE t MODIFY n text'); PREPARE s FROM @q; EXECUTE s; UPDATE t SET n = 'longer'", ''),
+    'stops: decimal-key-rounded': ('ALTER TABLE t MODIFY id decimal(9,2), MODIFY v varchar(9) NOT NULL; UPDATE t SET id = 1.4 WHERE id = 1', 'ALTER TABLE t MODIFY id decimal(9,0) NOT NULL; ALTER TABLE t MODIFY id decimal(9,2) NOT NULL, DROP COLUMN v; ALTER TABLE t ADD COLUMN v varchar(9)', "UPDATE t SET v = 'q' WHERE id = 1.4; DELETE FROM t WHERE id = 3"),
     'column-with-dollar': ("ALTER TABLE t ADD COLUMN a$b varchar(9) DEFAULT 'k'", 'ALTER TABLE t DROP COLUMN a$b; ALTER TABLE t ADD COLUMN a$b varchar(9)', '')}
 
 
@@ -520,9 +523,13 @@ def test_restore_of_rows_that_moved(kit_env, monkeypatch, mysqld, tmp_path):
             mark('m1')['slices'] = code.save_slices('shop', 'm1', {'r': {'items': touched_cmd(types.SimpleNamespace(files=str(tmp_path / 'm.sql')))['items']}})
             sql(f'USE kt_m; {mid}')
             sql(f'USE kt_m; {mig}')
+            now = sql('SELECT * FROM kt_m.t') if case.startswith('stops: ') else None
             err, left = back('m1', ['kt_m']), [f['table'] for f in db.RESTORE_FALLBACK if f['table'] != 'kt_m.*']
             got = 'not read' if case.startswith('lost: ') else sql('SELECT * FROM kt_m.t ORDER BY id') if sql("SHOW TABLES IN kt_m LIKE 't'") else 'no table'
-            if err or (left != ['kt_m.t'] if case.startswith('lost: ') else left or got != was):
+            if now:   # the table is named, its rows are whole
+                if '`kt_m`.`t`' not in str(err) or sql('SELECT * FROM kt_m.t') != now:
+                    bad[case] = (err, left, got)
+            elif err or (left != ['kt_m.t'] if case.startswith('lost: ') else left or got != was):
                 bad[case] = (err, left, got)
     finally:
         sql('DROP DATABASE IF EXISTS kt_m')
@@ -535,20 +542,21 @@ def test_restore_over_two_marks_names_lost_keys(kit_env, monkeypatch, mysqld, tm
     from envy.adapters.db_flashback import touched_cmd
     from envy.lib import code, db
     st, mark, back = _live_db(monkeypatch, mysqld, ['kt_m'])
-    sql, tabs = mysqld.sql, ('swap', 'made', 'again', 'mirror', 'whole')
+    sql, tabs = mysqld.sql, ('swap', 'made', 'again', 'mirror', 'whole', 'stuck')
     second = {'swap': 'RENAME COLUMN a TO b, RENAME COLUMN b TO a', 'made': 'DROP PRIMARY KEY, CHANGE a old_a int NOT NULL, ADD COLUMN a int NOT NULL AUTO_INCREMENT PRIMARY KEY',
-              'again': 'DROP PRIMARY KEY, DROP COLUMN a, ADD COLUMN a int NOT NULL DEFAULT 7, ADD PRIMARY KEY (a, b)', 'mirror': 'RENAME COLUMN a TO b, RENAME COLUMN b TO a', 'whole': 'MODIFY a bigint NOT NULL'}
+              'again': 'DROP PRIMARY KEY, DROP COLUMN a, ADD COLUMN a int NOT NULL DEFAULT 7, ADD PRIMARY KEY (a, b)', 'mirror': 'RENAME COLUMN a TO b, RENAME COLUMN b TO a', 'whole': 'MODIFY a bigint NOT NULL', 'stuck': 'MODIFY v varchar(9); UPDATE stuck SET v = NULL WHERE a = 11'}
     try:
         sql('DROP DATABASE IF EXISTS kt_m; CREATE DATABASE kt_m; USE kt_m; ' + ' '.join(
             f"CREATE TABLE {t} (a int NOT NULL, b int NOT NULL, v varchar(9), PRIMARY KEY (a, b)); INSERT INTO {t} VALUES {"(1, 2, 'x'), (2, 1, 'y')" if t == 'mirror' else "(11, 5, 'x'), (12, 6, 'y')"};" for t in tabs))
         was = sql('SELECT * FROM kt_m.whole ORDER BY a')
-        for n, mig in (('m1', ' '.join(f'ALTER TABLE {t} ADD COLUMN w int;' for t in tabs)), ('m2', ' '.join(f'ALTER TABLE {t} {x};' for t, x in second.items()))):
+        for n, mig in (('m1', ' '.join(f'ALTER TABLE {t} ADD COLUMN w int;' for t in tabs) + 'ALTER TABLE stuck MODIFY v varchar(9) NOT NULL, ADD UNIQUE u (v)'), ('m2', ' '.join(f'ALTER TABLE {t} {x};' for t, x in second.items()))):
             db.new_mark('shop', n, 'release')
             (tmp_path / 'm.sql').write_text(mig)
             mark(n)['slices'] = code.save_slices('shop', n, {'r': {'items': touched_cmd(types.SimpleNamespace(files=str(tmp_path / 'm.sql')))['items']}})
             sql(f"USE kt_m; UPDATE whole SET v = 'q' WHERE a = 11; {mig}")
-        assert not back('m1', ['kt_m'])
-        assert sorted(f['table'] for f in db.RESTORE_FALLBACK) == ['kt_m.again', 'kt_m.made', 'kt_m.mirror', 'kt_m.swap'] and sql('SELECT * FROM kt_m.whole ORDER BY a') == was
+        now = sql('SHOW CREATE TABLE kt_m.stuck; SELECT * FROM kt_m.stuck')
+        assert not back('m1', ['kt_m']) and sql('SHOW CREATE TABLE kt_m.stuck; SELECT * FROM kt_m.stuck') == now
+        assert sorted({f['table'] for f in db.RESTORE_FALLBACK}) == ['kt_m.again', 'kt_m.made', 'kt_m.mirror', 'kt_m.stuck', 'kt_m.swap'] and sql('SELECT * FROM kt_m.whole ORDER BY a') == was
     finally:
         sql('DROP DATABASE IF EXISTS kt_m')
 
@@ -562,39 +570,6 @@ def test_restore_keeps_a_schema_its_registry_lost(monkeypatch):
     monkeypatch.setattr(db_presets, 'db_sql', lambda e, q, *a: [['adm'], ['ten_a']])
     assert db.get_mark_scopes('shop', {'name': 'm1', 'schemas': ['adm', 'ten_a']}) == ['adm', 'ten_a'] and db.SCOPE_WARN == []
     assert db.get_mark_scopes('shop', {'name': 'm1', 'schemas': ['adm', 'ten_b']}) == ['adm'] and 'ten_b' in db.SCOPE_WARN[0]
-
-
-def test_release_notes_what_a_restore_left(monkeypatch):
-    """The train's restore notes the plan's warnings and the scopes gone; a kept release mark that lost a schema is named before its migrations."""
-    from envy.lib import daemon, db, procs, shared_builds, state
-    st = _mem_state(monkeypatch, state, {'marks': [{'name': 'release-3', 'ran': 1, 'lost': ['kt_a']}]})
-    c = types.SimpleNamespace(e='shop', new_n=3, notes=[], st2=st, repo_out={}, mig_repos=[], rel_mark='release-3', flag={}, block=[], affected=[])
-    monkeypatch.setattr(db, 'new_mark', lambda *a, **k: 'release-3')
-    daemon._train_release_mark(c)
-    assert 'no longer holds kt_a' in c.notes[0]
-    monkeypatch.setattr(db, 'get_mark_scopes', lambda e, m: ['adm'])
-    monkeypatch.setattr(db, 'SCOPE_WARN', ['scope(s) ten_b gone'])
-    monkeypatch.setattr(db, 'restore_db', lambda *a: None)
-    monkeypatch.setattr(shared_builds, 'get_restore_plan', lambda *a: {'warnings': ['VIEW:adm.v left as it is now']})
-    daemon._train_restore_mark(c, [])
-    assert c.notes[-2:] == ['scope(s) ten_b gone', 'VIEW:adm.v left as it is now'] and not st.get('halfRestored')
-
-
-def test_restart_of_the_previous_artifact(monkeypatch, tmp_path):
-    """A rolled-back service whose old copy exists: its state row names that copy and release, though the start fails; its worktree goes back too."""
-    from envy.lib import daemon
-    log, old, st = [], tmp_path / 'old', {'services': {'a': {'release': 2, 'artifact': 'new'}}}
-    old.write_text('')
-    monkeypatch.setattr(daemon, 'code', types.SimpleNamespace(sync_repo=lambda e, r, ls, **k: log.append('sync ' + ','.join(ls))))
-    monkeypatch.setattr(daemon, 'state', types.SimpleNamespace(update_state=lambda e, f: f(st)))
-
-    def start(*a):
-        log.append('start')
-        raise RuntimeError('busy')
-    monkeypatch.setattr(daemon, 'procs', types.SimpleNamespace(start_svc=start))
-    c = types.SimpleNamespace(e='x', notes=[], prev_svc={'a': {'release': 1, 'artifact': str(old)}}, env_repos={'a': {}}, cur={'a': ['b0']}, st={})
-    daemon._train_restart_previous(c, 'a', [{'name': 'a', 'artifact': True}])
-    assert st['services']['a'] == {'release': 1, 'artifact': str(old)} and log == ['start', 'sync b0']
 
 
 def test_restore_after_runs_the_tenant_orphans(monkeypatch):

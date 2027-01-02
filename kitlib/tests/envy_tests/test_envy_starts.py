@@ -552,3 +552,36 @@ def test_a_new_virtual_device_keeps_an_umlaut_in_its_paths(kit_env, tmp_path):
     (sdk / 'system-images' / 'android-34' / 'google_apis' / 'x86_64').mkdir(parents=True)
     avd._new_avd({'avd': {'tag': 'google_apis', 'abi': 'x86_64', 'api': 'android-34', 'device': 'pixel_7'}, 'lanes': []}, str(sdk), str(home), 'lane1')
     assert str(home) in (home / 'lane1.ini').read_text(encoding='utf-8') and 'Bj\u00f6rn' in (home / 'lane1.avd' / 'config.ini').read_text(encoding='utf-8')   # skin.path
+
+
+def test_restart_of_the_previous_artifact(monkeypatch, tmp_path):
+    """A rolled-back service whose old copy exists: its state row names that copy and release, though the start fails; its worktree goes back too."""
+    from envy.lib import daemon
+    log, old, st = [], tmp_path / 'old', {'services': {'a': {'release': 2, 'artifact': 'new'}}}
+    old.write_text('')
+    monkeypatch.setattr(daemon, 'code', types.SimpleNamespace(sync_repo=lambda e, r, ls, **k: log.append('sync ' + ','.join(ls))))
+    monkeypatch.setattr(daemon, 'state', types.SimpleNamespace(update_state=lambda e, f: f(st)))
+
+    def start(*a):
+        log.append('start')
+        raise RuntimeError('busy')
+    monkeypatch.setattr(daemon, 'procs', types.SimpleNamespace(start_svc=start))
+    c = types.SimpleNamespace(e='x', notes=[], prev_svc={'a': {'release': 1, 'artifact': str(old)}}, env_repos={'a': {}}, cur={'a': ['b0']}, st={})
+    daemon._train_restart_previous(c, 'a', [{'name': 'a', 'artifact': True}])
+    assert st['services']['a'] == {'release': 1, 'artifact': str(old)} and log == ['start', 'sync b0']
+
+
+def test_release_notes_what_a_restore_left(monkeypatch):
+    """The train's restore notes the plan's warnings and the scopes gone; a kept release mark that lost a schema is named before its migrations."""
+    from envy.lib import daemon, db, procs, shared_builds, state
+    st = _mem_state(monkeypatch, state, {'marks': [{'name': 'release-3', 'ran': 1, 'lost': ['kt_a']}]})
+    c = types.SimpleNamespace(e='shop', new_n=3, notes=[], st2=st, repo_out={}, mig_repos=[], rel_mark='release-3', flag={}, block=[], affected=[])
+    monkeypatch.setattr(db, 'new_mark', lambda *a, **k: 'release-3')
+    daemon._train_release_mark(c)
+    assert 'no longer holds kt_a' in c.notes[0]
+    monkeypatch.setattr(db, 'get_mark_scopes', lambda e, m: ['adm'])
+    monkeypatch.setattr(db, 'SCOPE_WARN', ['scope(s) ten_b gone'])
+    monkeypatch.setattr(db, 'restore_db', lambda *a: None)
+    monkeypatch.setattr(shared_builds, 'get_restore_plan', lambda *a: {'warnings': ['VIEW:adm.v left as it is now']})
+    daemon._train_restore_mark(c, [])
+    assert c.notes[-2:] == ['scope(s) ten_b gone', 'VIEW:adm.v left as it is now'] and not st.get('halfRestored')

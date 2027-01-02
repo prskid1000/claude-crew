@@ -20,8 +20,8 @@
       skipData, passwordHash, salt, keepValues, keepDomains, scanEmails); routines, triggers, events kept (bodies unmasked); DEFINER clauses dropped
 Common: --host --port --user (password: MYSQL_PWD) [--mysql <exe>] [--mysqlbinlog <exe>] [--mysqldump <exe>]. Out: JSON.
 Exit codes: 0 ok · 1 refused or failed · 2 usage.
-Sections: L42-364 binlog · L367-503 row events · L506-844 flashback · L847-934 touched · L937-1050 slices · L1053-1204 structure ·
-  L1207-1257 objects · L1260-1328 guard · L1331-1387 moved
+Sections: L42-364 binlog · L367-503 row events · L506-844 flashback · L847-934 touched · L937-1050 slices · L1053-1206 structure ·
+  L1209-1259 objects · L1262-1330 guard · L1333-1389 moved
 """
 import argparse, base64, gzip, hashlib, html, importlib, json, os, re, struct, subprocess, sys, tempfile, zlib
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'bossy'))
@@ -1108,14 +1108,16 @@ def inverse_alter(sch, t, cur, old):
 
 def unfit(cur, x):
     """Of the columns that go back in place: ([those a NULL of now would break for good: a key column, or no slice refills it], True when the ALTERs may run
-    without strict mode: each column whose values they convert is refilled from its slice and finds no row)."""
+    without strict mode: each column whose values they convert is refilled from its slice, is no key and in no CHECK, and the key's type lets not_back see a
+    row that got no refill, not only count)."""
     (cc, _, _), (oc, ok, _) = parts(cur), parts(x['create'])
     ours, both = {c.lower() for c in x['columns'] or {}}, [c for c in cc if c in oc and cc[c] != oc[c]]
     tight = lambda d: ' NOT NULL' in d.split(" COMMENT '")[0]
     kind = lambda d: re.match(r"\w+(\(('([^']|'')*'|[^')])*\))?( unsigned)?( zerofill)?( CHARACTER SET \w+)?( COLLATE \w+)?", d)[0]
     held = lambda c, *ks: any(f'`{c.lower()}`' in v[v.index('('):].lower() for v in ok.values() if v.startswith(ks))
     return ([c for c in both if tight(oc[c]) and not tight(cc[c]) and (c.lower() not in ours or held(c, 'PRIMARY ', 'UNIQUE '))],
-            all(kind(cc[c]) == kind(oc[c]) or c.lower() in ours and not held(c, 'PRIMARY ') for c in both))
+            all(re.match(r'\w*(int|char)\b(?!.* zerofill)', oc.get(p, '')) for p in x['pk'])
+            and all(kind(cc[c]) == kind(oc[c]) or c.lower() in ours and not held(c, 'PRIMARY ', 'UNIQUE ', 'CONSTRAINT ') for c in both))
 
 
 def structure_cmd(a, db):
@@ -1153,7 +1155,7 @@ def structure_cmd(a, db):
             stuck, loose = ([], False) if f'{sch}.{t}' in emptied else unfit(cur, x)
             stuck = [c for c in stuck if db.rows(f'SELECT 1 FROM {tn} WHERE {q(c)} IS NULL LIMIT 1')]
             if stuck: fb[f'{sch}.{t}'] = f"column {', '.join(stuck)} was NOT NULL, holds NULL now and is a key or has no slice: the table stays as it is now"; continue
-            if loose: alters = ["SET @kit_mode = @@SESSION.sql_mode, SESSION sql_mode = REPLACE(REPLACE(@@SESSION.sql_mode, 'STRICT_TRANS_TABLES', ''), 'STRICT_ALL_TABLES', '');", *alters, 'SET SESSION sql_mode = @kit_mode;']   # a NULL or a value too long now passes as an empty or cut one; the refill and the row flashback then set or remove its row
+            if loose: alters = ["SET @kit_mode = @@SESSION.sql_mode, SESSION sql_mode = REPLACE(REPLACE(REPLACE(@@SESSION.sql_mode, 'TRADITIONAL', ''), 'STRICT_TRANS_TABLES', ''), 'STRICT_ALL_TABLES', '');", *alters, 'SET SESSION sql_mode = @kit_mode;']   # a NULL or a value too long now passes as an empty or cut one; the refill and the row flashback then set or remove its row
             sql += alters; fk_last += fadd
             done.append(f'{sch}.{t}: {len(alters) - 2 * loose + len(fadd)} inverse ALTER(s)')
             back = [w for _, w in ren] + list(parts(cur)[0]) + list(x['columns'] or {})
