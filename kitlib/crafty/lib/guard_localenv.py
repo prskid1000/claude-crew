@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L21-30 helpers · L33-75 deployed-env · L77-175 large-writes · L177-325 secrets · L328-365 private files ·
-  L368-501 path words · L504-2201 private reads · L2204-2239 full-tests"""
+Sections: L21-30 helpers · L33-75 deployed-env · L77-175 large-writes · L177-348 secrets · L351-388 private files ·
+  L391-524 path words · L527-2224 private reads · L2227-2262 full-tests"""
 import functools
 import os
 import re
@@ -230,6 +230,10 @@ _ENV_DUMP = re.compile(r'(?:' + _AT.replace(r'[;&|(`\n{=]', r'[;&|(`\n]|\{(?=\s)
                        r'(?![ \t]*\|[ \t]*(?:(?:e?grep|findstr)(?:[ \t]+-[abce-uw-z]+)*[ \t]+["\']?\^?(?!\w*(?i:token|secret|pass|pwd|key|cred|auth))[A-Za-z_]{2}|wc[ \t]+-l\b|(?:sort[ \t]*\|[ \t]*)?cut[ \t]+-d ?["\']?=["\']?[ \t]+-f ?1(?![\d,-])))'
                        r'|printenv(?:\s+-\S+)*\s+(?!(?:OLD)?PWD\b)\w*(?i:token|secret|passw|_pwd|key|cred|auth|cookie|dsn)\w*)|'
                        + _AT + r'(?i:get-childitem|gci|ls|dir)\s+(?i:env):\\?(?=[ \t]*(?:$|[\n;&|)])))')
+# env | grep WORD prints each variable whose name holds the word: judged by the secret-named ones set here (names only, no value is read)
+_SECRET_NAME = re.compile(r'(?i)^(?!(?:OLD)?PWD$).*(?:token|secret|pass|pwd|key|cred|auth(?!ors?(?:_|$)))')
+_ENV_WORD = re.compile(r'(?:' + _AT.replace(r'[;&|(`\n{=]', r'[;&|(`\n]|\{(?=\s)') + r'(?:printenv|env|set|export\s+-p|declare\s+-[px]+)(?:\s+-0|\s+--null)?)[ \t]*\|[ \t]*(?:e?grep|findstr)'
+                       r'((?:[ \t]+-[abce-uw-z]+)*)[ \t]+((?:\\.|[^\s;&|)`}"\'\\])+)([ \t]*\|[ \t]*cut[ \t]+-d ?=[ \t]+-f ?1(?![\d,-]))?')
 _SHELL_C = re.compile(r'''\b(?:ba|z|da)?sh(?:\.exe)?\s+-\w*c\s+(?:"([^"]*)"|'([^']*)'|(\w+))''')
 _DOCKER_ENV = re.compile(_AT + r'(?:docker|podman)(?:\.exe)?\s+(?:(compose(?:\s+-[^\s;&|]+(?:\s+[^\s;&|-][^\s;&|]*)?)*?\s+(?:config|convert))|(?:(?:container|service)\s+)?inspect)(?=\s|$)([^;&|\n]*)|'
                          + _AT + r'docker-compose(?:\.exe)?(?:\s+-[^\s;&|]+(?:\s+[^\s;&|-][^\s;&|]*)?)*?\s+(?:config|convert)(?=\s|$)([^;&|\n]*)')
@@ -241,6 +245,21 @@ _QUOTE_OR_COMMENT = re.compile(r'''\\.|(?:(?<=\s)|^)#[^\n]*|"(?:[^"\\]|\\.)*"|'[
 
 
 _KW_LINES = re.compile(r'(?m)^(?:[ \t]*(?:do|then|else|if|while|until|!)[ \t]*\r?\n)+')
+
+
+def _env_word(text):
+    """The secret-named variables set here that an env | grep WORD in text would print (a count, a test and names only print none)."""
+    for m in _ENV_WORD.finditer(text):
+        if m.group(3) or set(m.group(1)) & set('cql'):
+            continue
+        w = m.group(2).replace('\\|', '|')
+        try:
+            rx = re.compile(rf'(?<!\w)(?:{w})(?!\w)' if 'w' in m.group(1) else w, re.I)   # Windows gives Python its names in capitals
+        except re.error:
+            rx = re.compile(re.match(r'\^?\w*', w).group(0), re.I)
+        if hit := sorted(n for n in os.environ if _SECRET_NAME.search(n) and rx.search(n + '=')):
+            return hit
+    return []
 
 
 def _env_print(cmd, raw):
@@ -256,6 +275,10 @@ def _env_print(cmd, raw):
     label = lambda t: re.sub(r'(;;|\bin\b)\s*\(?[\w|*.-]+\)', r'\1; ', t) if re.search(r'\besac\b', t) else t   # a case label runs nothing
     plain = re.sub(r"""(["'])(\^?\w+=?)\1""", r'\2', label(raw))   # env | grep '^KIT_': a quoted name judged as typed
     hit = bool(_ENV_DUMP.search(label(cmd))) and (not raw or bool(_ENV_DUMP.search(re.sub(r'''(["'])(?:(?!\1).)*\1''', '""', plain))))
+    unquote = lambda q: q.group(0) if q.group(0)[0] == '\\' else (re.fullmatch(r"""(["'])(\^?\w+=?|=)\1""", q.group(0)) or ('', '', '""'))[2]   # one quoted word stays, other quoted text goes
+    if not hit and re.search(r'grep|findstr', cmd) and (names := _env_word(label(_QUOTE_OR_COMMENT.sub(unquote, bare or cmd)))):
+        return (f"kit guard: this prints environment values, a secret one among them: the word also finds {', '.join(names[:3])} (rule private-file). One variable: env | grep '^NAME=' or printenv NAME; "
+                'names only: env | cut -d= -f1 | grep WORD')
     for m in _DOCKER_ENV.finditer(cmd):
         if m.group(2) is not None and not m.group(1):   # inspect: a format naming other fields passes
             f = re.findall(r"""(?:--format|-f)(?:=|\s*)(?:'([^']*)'|"([^"]*)"|(\{\{\S*))""", raw)

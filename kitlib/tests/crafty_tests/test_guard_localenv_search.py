@@ -195,6 +195,28 @@ def test_a_search_leaves_the_private_files_out_and_a_direct_read_stays_refused(t
         assert not run(c, 'kitty'), c
 
 
+def test_an_env_word_search_that_meets_a_secret_name_is_refused(monkeypatch):
+    """N675: env | grep GITHUB also prints GITHUB_TOKEN. Judged by the names set here, never a value."""
+    from crafty.lib import guard, guard_localenv as gl
+    for n in [n for n in gl.os.environ if gl._SECRET_NAME.search(n)]:
+        monkeypatch.delenv(n)
+    for n in ('GITHUB_TOKEN', 'GITHUB_REPO', 'ACME_API_KEY', 'GIT_AUTHOR_NAME', 'OLDPWD'):
+        monkeypatch.setenv(n, 'zz-value')
+    no = ('env | grep GITHUB', 'env | grep ^GITHUB', "env | grep '^GITHUB'", 'env | grep "GITHUB_"', 'env | grep -i github', 'env|grep -n API', 'printenv | egrep GITHUB', 'set | grep ACME', 'export -p | grep GITHUB',
+          'env | findstr GITHUB', 'ls; env | grep GITHUB | head', 'x=$(env | grep GITHUB)', 'sh -c "env | grep GITHUB"', "bash -c 'env | grep ^ACME'", 'env | grep KIT\\|GITHUB', 'env | grep GIT.*B', 'env | grep GITHUB | cut -d: -f1',
+          'env | grep GITHUB | cut -d= -f1,2', 'env | grep -e GITHUB', 'python -c "import a\nprint(1)"; env | grep -i "^GITHUB" | cut -c1-90; grep -n "x y" a.md', 'env | grep -w GITHUB_TOKEN')
+    ok = ('env | grep KIT_', 'env | grep ^GITHUB_REPO=', "env | grep '^GITHUB_REPO='", 'env | grep GITHUB_REPO', 'env | grep -w GITHUB', 'env | grep -c GITHUB', 'env | grep -q GITHUB', 'env | grep GITHUB | cut -d= -f1',
+          "env | grep GITHUB | cut -d'=' -f1", 'env | cut -d= -f1 | grep GITHUB', 'env | grep GIT_A', 'env | grep OLD', 'echo "env | grep GITHUB"', "git commit -m 'env | grep GITHUB'", "cat > n.md <<'E'\nenv | grep GITHUB\nE", 'grep GITHUB a.md')
+    for c in no:
+        why = guard.judge(c, 'D:/x')[1] or ''
+        assert 'environment values' in why and 'zz-value' not in why, c
+    for c in ok:
+        assert 'environment values' not in (guard.judge(c, 'D:/x')[1] or ''), c
+    assert '^NAME=' in guard.judge('env | grep GITHUB', 'D:/x')[1] and 'GITHUB_TOKEN' in guard.judge('env | grep GITHUB', 'D:/x')[1]
+    monkeypatch.delenv('GITHUB_TOKEN')
+    assert 'environment values' not in (guard.judge('env | grep GITHUB', 'D:/x')[1] or '')   # only names set here count
+
+
 def test_token_printers_other_db_clients_and_small_false_refusals(tmp_path):   # each refused form beside the nearest allowed one
     from crafty.guard_client import private_why
     from crafty.lib import guard_localenv as gl
