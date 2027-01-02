@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-103 helpers · L106-179 refs · L182-1473 track · L1476-1530 rebuild · L1533-1547 verb"""
+Sections: L16-103 helpers · L106-179 refs · L182-1475 track · L1478-1532 rebuild · L1535-1549 verb"""
 import contextlib, datetime, glob, io, os, re, sys, time
 import os.path as osp
 from typing import Literal, Optional
@@ -207,7 +207,7 @@ def failed_at(task, up=True):
                 and (at := util.parse_at(r.get('tested') or r.get('at')))), default=None)
 
 
-_MERGED = {}   # store file -> {<repo>!<iid>: merged_at} of the probes' merged MRs, read once per process
+_MERGED = {}   # (store file, its time) -> {<repo>!<iid>: merged_at} of the probes' merged MRs; the beat's own deploy plan adds to it
 
 
 def known_merged(ref):
@@ -215,9 +215,11 @@ def known_merged(ref):
     from bossy.lib.deploys import canon_mr
     from pokey.lib.deployed import cached_rows
     f = osp.join(paths.kit_path('cache'), 'deployed-rows.json')
-    if f not in _MERGED:
-        _MERGED[f] = {k[3:]: (v.get('mr') or {}).get('merged_at') for k, v in cached_rows(f).items() if k.startswith('mr|') and isinstance(v, dict)}
-    return util.parse_at(_MERGED[f].get(canon_mr(util.mr_ref(ref))))
+    key = (f, osp.getmtime(f) if osp.exists(f) else 0)
+    if key not in _MERGED:
+        _MERGED.clear()
+        _MERGED[key] = {k[3:]: (v.get('mr') or {}).get('merged_at') for k, v in cached_rows(f).items() if k.startswith('mr|') and isinstance(v, dict)}
+    return util.parse_at(_MERGED[key].get(canon_mr(util.mr_ref(ref))))
 
 
 def _after(refs, since, opened=False, task=''):

@@ -1259,7 +1259,7 @@ coordinator: every tool; crew: _manifest.agents.&lt;role&gt;.tools + roles.&lt;r
 | `track.parentLookups` | 10 | number | Most tracker lookups per track run that find open parents to roll up; higher = more parents found, more calls |
 | `track.planHours` | 72 | number h | How far back run launches count as plans holding task's promotion until their areas deliver; higher = older plans hold |
 | `track.rebuildDays` | 14 | number d | How far back MRs with tracker tag are read when task tracking is rebuilt; higher = more old tasks found |
-| `track.rollupMinutes` | 30 | number min | Least time between tracker reads of task's items when nothing changed locally; higher = fewer calls |
+| `track.rollupMinutes` | 30 | number min | Least time between tracker reads of task's items when nothing changed locally (a finished task without subtasks: 4 times as long); higher = fewer calls |
 
 ## Tracker
 | Key | Default | Type | Description |

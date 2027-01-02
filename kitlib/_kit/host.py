@@ -729,7 +729,7 @@ def invoke(verb, a=None, no_memo=False):
 
 _SWEPT = ('mr.list', 'mr.changes', 'ci.runs', 'ci.jobs')   # asked by many callers in a row
 _LOCAL = ('mr.url', 'mr.parseRef', 'ci.parseUrl')   # they read text (ci.parseUrl on some hosts asks for an id too): a refused one reads as 'names none', so never refused
-BEAT_SHARED = ('mr.list', 'ci.runs')   # a supervise beat asks the same from several sections and children (17 mr.list, 12-21; the plan's runs twice, 12-28)
+BEAT_SHARED = ('mr.list', 'ci.runs', 'ci.jobs')   # a supervise beat asks the same from several sections and children (17 mr.list, 12-21; the plan's runs twice, 12-28; its jobs again in pokey deployed, 01-02)
 _FINAL = ('mr.get', 'mr.changes')   # a merged MR's answer never changes: kept across beats (12-22: flags mr.changes 60 a beat)
 
 

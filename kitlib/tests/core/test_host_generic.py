@@ -120,6 +120,11 @@ def test_mr_list_once_per_beat(kit_conf, monkeypatch, tmp_path):   # a supervise
     host.MEMO.clear(), os.utime(bf, (time.time() - 91, time.time() - 91))   # older than the MEMO's 90 s: asked again
     host.invoke('mr.list', q)
     assert seen[-1] == 'mr.list' and len(seen) == 5
+    monkeypatch.setattr(adapters, 'invoke', lambda k, n, v, a=None: seen.append(v) or [{'name': 'deploy', 'status': 'success'}])
+    kit_conf({'gitHostType': 'gitlab', 'repos': [{'name': 'shop'}]})
+    jobs = [(host.MEMO.clear(), host.invoke('ci.jobs', {'repo': 'shop', 'id': 5}))[1] for _ in 'ab']   # the deploy plan, then the deployed probe
+    assert jobs[0] == jobs[1] and jobs[0] and seen.pop() == 'jobs' and len(seen) == 5
+    kit_conf({'gitHostType': 'gitea', 'repos': [{'name': 'shop'}]}), host.MEMO.clear()
     (tmp_path / 'ledger').write_text('')
     monkeypatch.setenv('KIT_API_LEDGER', str(tmp_path / 'ledger'))   # supervise: a merged MR outlives its beat (supervise.apiCacheMinutes), a closed one and a write do not
     monkeypatch.setattr(adapters, 'invoke', lambda k, n, v, a=None: seen.append(f"{v} {a.get('n')}") or {'state': 'merged' if a.get('n') == 1 else 'closed'})
