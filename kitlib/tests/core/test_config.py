@@ -468,4 +468,5 @@ def test_a_probe_of_a_kit_copy_is_the_callers_own_slip(kitbag):
     via = lambda *fs: at(fs[0], '').rstrip() + ''.join(f'\n  File "{f}", line 57, in g\n    x' for f in (*fs[1:], paths_f)) + f'\n{guess}'
     own_f = 'D:/k/r/work/agents/a/own.py'
     assert [ad.fault_kit(via(*fs)) for fs in ((own_f,), (kit,), (own_f, kit), ('<string>', kit))] == [False, True, True, True]   # the caller guessed the name; a name kit code chose stays a crash
+    assert ad.fault_kit(f'  File "{paths_f}", line 57, in kit_path\n    x\n{guess}')   # cut by tail: no caller frame, no proof of a guess
     assert [ad.fault_class('python own.py', guess, k)[0] for k in (False, True)] == ['kit-path-name'] * 2   # its own group, a stored record too

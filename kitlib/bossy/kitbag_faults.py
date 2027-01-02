@@ -84,7 +84,7 @@ def fault_kit(text):
     part = re.search(r'[\\/](kitbag|devtools)_\w+\.py$', fs[-1]) if fs and re.search(r'^NameError: ', tb, re.M) else None
     if fs and not kit.search(fs[0]) and re.search(rf"^ModuleNotFoundError: No module named '(?:{_kit_mods()})(?:'\s*$|(?:\.\w+)+'; '[\w.]+' is not a package)", tb, re.M):
         return False
-    if fs and not any(kit.search(f) for f in fs[:-1]) and re.search(r'^KeyError: .kit_path: unknown name', tb, re.M):   # a kit function between the caller and kit_path chose the name: a crash
+    if fs and not any(kit.search(f) for f in fs[:-1] or fs) and re.search(r'^KeyError: .kit_path: unknown name', tb, re.M):   # a kit function between the caller and kit_path chose the name: a crash
         return False
     if fs and re.search(r'[\\/]work[\\/]agents[\\/]', fs[-1]) and re.search(r'^ModuleNotFoundError: ', tb, re.M):
         return False

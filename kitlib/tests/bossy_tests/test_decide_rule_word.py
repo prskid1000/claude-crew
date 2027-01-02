@@ -665,6 +665,8 @@ def test_a_yes_to_a_deploy_list_covers_only_its_mrs(kit_env, kit_conf, monkeypat
     decide('record', gate='deploy', item='env-a', question='Deploy env-a?', answer='yes', source='chat', by='owner', no_publish=True)   # given to no list
     monkeypatch.setattr(track, 'known_merged', lambda m: {'svc!1': util.parse_at('2026-01-02T10:00:00Z'), 'svc!2': util.parse_at('2099-01-02T10:00:00Z')}.get(m))
     assert go('svc!2') == {} and (go('svc!1', 'svc!2', 'svc!3')['cov'], go('svc!1')['out']) == (['svc!1', 'svc!3'], [])   # merged when: not known, as before
+    decide('record', gate='deploy', item='env-a', question='Deploy env-a?', answer='yes', mrs=['svc!1'], source='chat', by='owner', no_publish=True)
+    assert [go('svc!1', 'svc!3')[k] for k in ('cov', 'out')] == [['svc!1'], ['svc!3']]   # a yes pinned to one MR
 
 
 def test_deploy_word_on_a_target_stem_is_refused(kit_env, kit_conf, capsys):

@@ -2,7 +2,7 @@
 Vendors: kitlib/_kit/vendors/host_<name>.py (git-host + ci + their tracker), ci_<type>.py, secret_store.py; vendor(kind, name)
 imports the one config selects. MR = dict {iid, title, state, source_branch, target_branch, sha, web_url, head_pipeline, ...};
 ref forms: repo!iid, URL, 'repo iid'. Each def names its old function.
-Sections: L33-72 basics · L75-248 kinds · L251-573 helpers · L576-831 verbs · L834-932 refs · L935-1246 repos
+Sections: L33-72 basics · L75-248 kinds · L251-573 helpers · L576-832 verbs · L835-933 refs · L936-1247 repos
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import fnmatch, importlib, json, os, re, sys, threading, time
 import os.path as osp
@@ -692,7 +692,8 @@ def invoke(verb, a=None, no_memo=False):
         if v is None and verb in _SWEPT and not no_memo and _downs() != down:
             FAILED[mk] = (time.time(), LAST_ERROR)
         if v is None and not beat.startswith('plan-') and _downs() != down and time.time() - t0 >= net_timeout():
-            FAILED[name] = (time.time(), LAST_ERROR, mk if hung() in (None, mk) else '')
+            if not (hung() and t0 < FAILED.get(name, (0,))[0]):   # begun before the first hang was known: the same outage, no second one
+                FAILED[name] = (time.time(), LAST_ERROR, mk if hung() in (None, mk) else '')
         elif v is not None and fails() == n and verb not in _LOCAL:
             FAILED.pop(name, None)   # it answers
     if verb == 'mr.get' and isinstance(v, dict) and v.get('state') == 'opened' and (t != 'gitlab' or ci != 'gitlab'):

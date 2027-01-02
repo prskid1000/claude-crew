@@ -552,6 +552,31 @@ def test_a_beat_stops_asking_a_host_that_hangs(hst, wire, monkeypatch, tmp_path)
     assert (asked(5), asked(6), asked(7)) == (1, 1, 1)   # outside a beat somebody waits for this one answer
     monkeypatch.setenv('KIT_API_BEAT', 'plan-1-2')   # a deploy plan a person runs
     assert (asked(5), asked(6), asked(7)) == (1, 1, 1)
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    monkeypatch.setenv('KIT_API_BEAT', 'b1')
+    hst.FAILED.clear()
+    meet, end = threading.Barrier(2, timeout=5), clock[0] + 42
+
+    def both(p):
+        meet.wait()
+        clock[0] = end
+        return 502, ''
+    wire.say(both)
+    with ThreadPoolExecutor(2) as pool:
+        list(pool.map(lambda n: hst.invoke('mr.get', {'repo': 'g/r', 'n': n}), (21, 22)))
+    assert hst.FAILED['gitlab'][2]   # side by side: one outage, the host is asked again
+
+
+def test_reads_side_by_side_all_reach_the_call_log(monkeypatch, tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from _kit import adapters
+    ld = tmp_path / 'ledger'
+    ld.write_text('')
+    monkeypatch.setenv('KIT_API_LEDGER', str(ld))
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda n: adapters.add_api_call('git-host', 'mr.get', {'repo': 'g/r', 'n': n}), range(1, 801)))
+    assert len(ld.read_text().splitlines()) == 800
 
 
 def test_a_beat_shares_the_run_list_until_a_play(hst, wire, monkeypatch, tmp_path):

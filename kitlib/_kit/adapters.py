@@ -3,8 +3,8 @@ A vendor module (kitlib/_kit/vendors/<kind>_<name>.py) calls register() at impor
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
 Sections: L14-15 Unsupported · L18-19 register · L27-43 load · L52-54 is_read · L57-61 _unit · L64-92 invoke ·
-  L95-107 add_api_call · L110-118 ttl_get · L121-141 ttl_put · L147-150 _ttl_file · L153-155 _ttl_min · L158-168 has_cap"""
-import contextlib, importlib, json, os, re, time
+  L98-110 add_api_call · L113-121 ttl_get · L124-144 ttl_put · L150-153 _ttl_file · L156-158 _ttl_min · L161-171 has_cap"""
+import contextlib, importlib, json, os, re, threading, time
 
 from .config import setting
 
@@ -92,6 +92,9 @@ def invoke(kind, name, verb, a=None):
     return v
 
 
+_LEDGER = threading.Lock()   # a Windows append is a seek, then a write: threads overwrite each other
+
+
 def add_api_call(kind, verb, a=None):
     """One line in a supervise beat's ledger (KIT_API_LEDGER: process_gates.api_beat_flag counts it); never fails the call."""
     ld = os.environ.get('KIT_API_LEDGER')
@@ -103,7 +106,7 @@ def add_api_call(kind, verb, a=None):
         k = next((k for k in ('n', 'ref', 'id', 'source_branch', 'target_branch', 'sha') if a.get(k)), '')
         what = f'!{a[k]}' if k == 'n' else f' {k}={a[k]}' if k else ''
         more = f"\t{a.get('repo') or ''}{what}\t{CALL.get('script')} {CALL.get('verb')}"
-    with contextlib.suppress(OSError), open(ld, 'a', encoding='utf-8') as h:
+    with _LEDGER, contextlib.suppress(OSError), open(ld, 'a', encoding='utf-8') as h:
         h.write(f"{kind} {verb} {os.environ.get('KIT_API_WHO') or 'script'}{more}\n")
 
 
