@@ -3,7 +3,7 @@ supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (du
 Deploy words: auto_word, proceed_word, deploy_word_kind, deploy_condition (decide, deploy run and deploy merge read them; deploys.py re-exports these names).
 Usage: import from a lib module (no CLI). Exit codes: none (library).
 
-Sections: L16-691 supervise"""
+Sections: L16-702 supervise"""
 import contextlib, datetime, functools, json, re, subprocess
 import os.path as osp
 
@@ -160,6 +160,17 @@ def bare_go(rec):
     a = a if b != a and re.search(rf'(?i){REF}|\b(?:only|just|mrs?|this|these|them|both)\b', b) else b   # 'lift the hold on !6 only', '.. and deploy this MR': the others stay out
     return bool(is_go(a, 'deploy', str(rec.get('item') or '')) and re.match(rf"{ASK_PRE}(?:{ASK_Q['deploy']})\b", q) and not re.search(
         r"(?i)\b(no|not|never|don['’]?t|hold\w*|held|skip\w*|without|exclud\w*|except|but|leav\w*|keep\w*|drop\w*|minus|instead|apart from|other than)\b", q))
+
+
+def named_list(rec):
+    """True for an answer that only lists what goes ('Web + java, all named: web!1; java!2, !3') to a deploy question of only the target, a time and repos:
+    no go, but it leaves no MR out (deploy_left_out). Any other word in either may be an exception."""
+    def only(s, ok):   # every word is a repo's name or one of ok
+        return all(x in ok or config.repo_row(x) for x in re.split(r'[\s,;+&]+|\band/or\b', s.lower()) if x)
+    m = re.fullmatch(r'(?is)(.*?)[,\s]+all named:(.*?)\.?', answer_text(rec_answer(rec)))
+    q = str(rec.get('question') or '').strip().rstrip('?').replace(': ', ' ')
+    return bool(m and re.search(REF, m[2]) and only(m[1], {'and', 'both'}) and not re.sub(rf'(?i){REF}|\band\b|[\s,;+&]', '', m[2]) and re.search(r'(?i)\bdeploy\b', q)
+                and only(re.sub(r'(?i)\bat \d{1,2}:\d\d(?: (?:ist|utc))?(?!\S)', ' ', q), {'deploy', 'now', 'today', 'and', 'or', *str(rec.get('item') or '').lower().split(',')}))
 
 
 def is_go(answer, gate='deploy', item=''):

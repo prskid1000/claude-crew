@@ -322,6 +322,22 @@ def test_a_no_on_one_mr_is_seen_on_every_route(words, capsys):
     w.drop()
     w.put('dec-n', 'T-1', 'no', mrs=['svc!5'])   # recorded on the task
     assert w.no('', 'svc!5')
+    w.drop()
+    ask, pick = 'svc-prod deploy at 19:12 IST: web and/or svc?', 'owner 2026-12-10: Web + svc, all named: web!7196; svc!5, !6'   # what goes, read as left out
+    w.put('dec-y', 'svc-prod', 'yes', 2)
+    w.put('dec-n', 'svc-prod', pick, 3, question=ask)
+    assert left('dec-y', 'svc-prod') == left('dec-y', 'web-test') == [] and w.check('dec-n') != 0   # still no go
+    for q, a in ((ask, pick + ' but not svc!8'), (ask, pick + '; svc!8 later'), (ask, 'Web, not all named: svc!5'), (ask, 'svc!5'), ('svc-prod deploy without: web?', pick), ('Hold svc-prod: web?', pick)):
+        w.put('dec-n', 'svc-prod', a, 3, question=q)
+        assert 'svc!5' in left('dec-y', 'svc-prod'), (q, a)
+    w.put('dec-n', 'svc-prod', pick, 3, question=ask)
+    w.put('dec-o', 'svc!5', 'no', 4)
+    w.put('dec-p', 'svc!6', 'no', 1)
+    assert left('dec-y', 'svc-prod') == ['svc!5', 'svc!6']   # a no before or after the list stays
+    w.drop('dec-o', 'dec-p')
+    for a, out in (('no: web!1; svc!5, !6 and !7', ['svc!5', 'svc!6', 'svc!7']), ('yes but not !2', ['!2']), ('no: web!1, !6; svc!5, !6', ['!6', 'svc!5']), ('no: web!1, svc!5; !6', ['!6', 'svc!5'])):   # !6: the repo before it in its list
+        w.put('dec-n', 'svc-prod', a, 1)
+        assert sorted(left('dec-y', 'svc-prod')) == out, a
 
 
 def test_a_bare_yes_to_a_hold_question_is_asked_again(kit_env, kit_conf):
@@ -667,26 +683,6 @@ def test_a_yes_to_a_deploy_list_covers_only_its_mrs(kit_env, kit_conf, monkeypat
     assert go('svc!2') == {} and (go('svc!1', 'svc!2', 'svc!3')['cov'], go('svc!1')['out']) == (['svc!1', 'svc!3'], [])   # merged when: not known, as before
     decide('record', gate='deploy', item='env-a', question='Deploy env-a?', answer='yes', mrs=['svc!1'], source='chat', by='owner', no_publish=True)
     assert [go('svc!1', 'svc!3')[k] for k in ('cov', 'out')] == [['svc!1'], ['svc!3']]   # a yes pinned to one MR
-
-
-def test_deploy_word_on_a_target_stem_is_refused(kit_env, kit_conf, capsys):
-    """decide record -Gate deploy -Item svc (repo / stem): refused naming svc-staging and svc-prod (production marked); an env outside
-    repos[].deploys passes (env-option words)."""
-    from bossy.lib.decide import decide
-    kit_conf({'repos': [{'name': 'svc', 'deploys': [{'target': 'svc-staging'}, {'target': 'svc-prod', 'production': True}]}]})
-    rec = lambda item: decide('record', gate='deploy', item=item, question='Deploy?', answer='yes', source='chat', by='owner', no_publish=True)
-    assert rec('svc') == 1
-    out = capsys.readouterr().out
-    assert 'svc-staging' in out and 'svc-prod (production: its own named word)' in out
-    assert rec('svc-staging') == 0 and rec('eb-env-a') == 0
-    capsys.readouterr()
-    assert decide('record', gate='test', item='t-1', answer='yes', source='chat', no_publish=True) == 2   # faults 2026-12-14: an unknown gate, no -Question
-    out = capsys.readouterr().out
-    assert out.startswith('usage: decide record') and '-Gate test (one of deploy|' in out and '-Question' in out.splitlines()[1]
-    assert decide('record', gate='other', task='t-1', question='Close t-1?', answer='yes', source='chat', no_publish=True) == 0   # -Task alone names the item
-    capsys.readouterr()
-    assert decide('record', gate='deploy', task='t-1', question='Deploy?', answer='yes', source='chat', no_publish=True) == 2   # a deploy word names its target, never a task
-    assert '-Item' in capsys.readouterr().out.splitlines()[1]
 
 
 def test_env_option_change_records_against_its_word(kit_env, kit_conf, capsys):

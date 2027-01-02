@@ -295,3 +295,23 @@ def test_an_approved_rule_counts_only_as_approved(kit_env, capsys, monkeypatch):
     outcomes.set_standing_rule_answer('d-9', 'B', 'owner')   # asked again, rejected
     edit(status='approved')
     assert not live()
+
+
+def test_deploy_word_on_a_target_stem_is_refused(kit_env, kit_conf, capsys):
+    """decide record -Gate deploy -Item svc (repo / stem): refused naming svc-staging and svc-prod (production marked); an env outside
+    repos[].deploys passes (env-option words)."""
+    from bossy.lib.decide import decide
+    kit_conf({'repos': [{'name': 'svc', 'deploys': [{'target': 'svc-staging'}, {'target': 'svc-prod', 'production': True}]}]})
+    rec = lambda item: decide('record', gate='deploy', item=item, question='Deploy?', answer='yes', source='chat', by='owner', no_publish=True)
+    assert rec('svc') == 1
+    out = capsys.readouterr().out
+    assert 'svc-staging' in out and 'svc-prod (production: its own named word)' in out
+    assert rec('svc-staging') == 0 and rec('eb-env-a') == 0
+    capsys.readouterr()
+    assert decide('record', gate='test', item='t-1', answer='yes', source='chat', no_publish=True) == 2   # faults 2026-12-14: an unknown gate, no -Question
+    out = capsys.readouterr().out
+    assert out.startswith('usage: decide record') and '-Gate test (one of deploy|' in out and '-Question' in out.splitlines()[1]
+    assert decide('record', gate='other', task='t-1', question='Close t-1?', answer='yes', source='chat', no_publish=True) == 0   # -Task alone names the item
+    capsys.readouterr()
+    assert decide('record', gate='deploy', task='t-1', question='Deploy?', answer='yes', source='chat', no_publish=True) == 2   # a deploy word names its target, never a task
+    assert '-Item' in capsys.readouterr().out.splitlines()[1]
