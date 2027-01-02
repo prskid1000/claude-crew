@@ -263,7 +263,7 @@ def _env_print(cmd, raw):
         else:
             hit = hit or not _NAMES_ONLY.search((m.group(2) if m.group(1) else m.group(3)) or '')
     return ('kit guard: this prints environment values, login tokens among them: only the coordinator and kitty see them (rule private-file). One plain variable: printenv NAME; '
-            'names: env | cut -d= -f1; some: env | grep KIT_; a container: docker inspect -f "{{.State.Status}}" <name>; compose: config --services') if hit else ''
+            'names: env | cut -d= -f1; some: env | grep KIT_ (one word per call, no A|B list); a container: docker inspect -f "{{.State.Status}}" <name>; compose: config --services') if hit else ''
 
 
 _SQL_CLI = ([a + b for a in ('^', r'[;&|(`\n]\s*') for b in (r'&\s*', '')],   # run_matches: a command's start, its launch words, the client and its arguments
