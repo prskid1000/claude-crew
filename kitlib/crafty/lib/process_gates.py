@@ -3,7 +3,7 @@ devtools.py runs process_gate and process_docs over its own config. steps.policy
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: bossy decide (rec_list, word_block, format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
 Sections: L18-79 steps · L82-175 merge order · L178-422 gate · L425-587 process docs · L590-604 waits · L607-662 api budget ·
-  L665-1194 deploy words
+  L665-1195 deploy words
 """
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
 from urllib.parse import unquote
@@ -993,7 +993,7 @@ def deploy_left_out(decision, envs):
     def named(r):
         pin = deploy_word_pin(r)   # its text and -Mrs
         text, own = str(r.get('answer') or ''), {}
-        for m in re.finditer(r'([\w./-]+)!\d+((?:\s*(?:,|&|\+|\band\b)\s*!\d+\b)+)', text):   # 'java!1, !2; web!3': !2 is java's
+        for m in re.finditer(r'([\w./-]+)!\d+((?:\s*(?:,|&|\+|\band\b)\s*!\d+\b)+)(?=\s*(?:[;.]|,(?!\s*!\d)|$))', text):   # 'java!1, !2; web!3': !2 is java's; a word after the list ('!2 of web') may name another repo
             for b in re.findall(r'!\d+', m[2]) if config.repo_row(left_repo(m[1] + '!0')) else []:
                 own[b] = f'{m[1]}{b}' if len(re.findall(rf'(?<![\w./-]){b}\b', text)) == 1 else b
         refs = [own.get(x, x) for x in [*rec_list(r)['refs'], *pin['mrs'], *pin['not']]]
@@ -1013,8 +1013,9 @@ def deploy_left_out(decision, envs):
                 continue
             if k == 'yes':
                 cur = [c for c in cur if not (refs and deploy_pin_covers({'mrs': refs}, c[1]) or str(c[0].get('id')) in held and not all(deploy_pin_covers({'not': [c[1]]}, x) for x in listed))]
-            elif k != 'unclear' or not (bare_go(r) or named_list(r)):
-                cur += [(r, x) for x in refs if not left_repo(x) or deploy_covers(left_repo(x), e)]   # another product's MR is no news here
+            elif k != 'unclear' or not bare_go(r):
+                said = named({**r, 'item': '', 'mrs': []}) if k == 'unclear' and named_list(r) else []   # only what the answer itself lists goes
+                cur += [(r, x) for x in refs if not (said and deploy_pin_covers({'mrs': said}, x)) and (not left_repo(x) or deploy_covers(left_repo(x), e))]   # another product's MR is no news here
         out += [c for c in cur if c not in out]
     return out
 

@@ -323,19 +323,22 @@ def test_a_no_on_one_mr_is_seen_on_every_route(words, capsys):
     w.put('dec-n', 'T-1', 'no', mrs=['svc!5'])   # recorded on the task
     assert w.no('', 'svc!5')
     w.drop()
+    from bossy.lib.deploy_supervise import named_list
     ask, pick = 'svc-prod deploy at 19:12 IST: web and/or svc?', 'owner 2026-12-10: Web + svc, all named: web!7196; svc!5, !6'   # what goes, read as left out
     w.put('dec-y', 'svc-prod', 'yes', 2)
     w.put('dec-n', 'svc-prod', pick, 3, question=ask)
-    assert left('dec-y', 'svc-prod') == left('dec-y', 'web-test') == [] and w.check('dec-n') != 0   # still no go
-    for q, a in ((ask, pick + ' but not svc!8'), (ask, pick + '; svc!8 later'), (ask, 'Web, not all named: svc!5'), (ask, 'svc!5'), ('svc-prod deploy without: web?', pick), ('Hold svc-prod: web?', pick)):
+    assert left('dec-y', 'svc-prod') == left('dec-y', 'web-test') == [] and w.check('dec-n') != 0 and not named_list({'answer': pick + ' ' * 4000, 'question': ask})   # still no go; too long to look at
+    for q, a in ((ask, pick + ' but not svc!8'), (ask, pick + '; svc!8 later'), (ask, 'Web, not all named: svc!5'), (ask, 'svc!5'), (ask, pick + ', no/!7'), (ask, pick + ', not-svc!7'), (ask, pick + ', -svc!7'), ('svc-prod deploy without: web?', pick), ('Hold svc-prod: web?', pick)):
         w.put('dec-n', 'svc-prod', a, 3, question=q)
         assert 'svc!5' in left('dec-y', 'svc-prod'), (q, a)
+    w.put('dec-n', 'svc-prod', pick, 3, question=ask, mrs=['svc!5', 'svc!8'])
+    assert left('dec-y', 'svc-prod') == ['svc!8']   # an MR the answer does not list
     w.put('dec-n', 'svc-prod', pick, 3, question=ask)
     w.put('dec-o', 'svc!5', 'no', 4)
     w.put('dec-p', 'svc!6', 'no', 1)
     assert left('dec-y', 'svc-prod') == ['svc!5', 'svc!6']   # a no before or after the list stays
     w.drop('dec-o', 'dec-p')
-    for a, out in (('no: web!1; svc!5, !6 and !7', ['svc!5', 'svc!6', 'svc!7']), ('yes but not !2', ['!2']), ('no: web!1, !6; svc!5, !6', ['!6', 'svc!5']), ('no: web!1, svc!5; !6', ['!6', 'svc!5'])):   # !6: the repo before it in its list
+    for a, out in (('no: web!1; svc!5, !6 and !7', ['svc!5', 'svc!6', 'svc!7']), ('yes but not !2', ['!2']), ('no: web!1, !6; svc!5, !6', ['!6', 'svc!5']), ('no: web!1, svc!5; !6', ['!6', 'svc!5']), ('no: svc!5, !6 (web), web!1', ['!6', 'svc!5']), ('no to web!1, !2 and !3 of svc; svc!9', ['!2', '!3', 'svc!9'])):   # !6: the repo before it in its list
         w.put('dec-n', 'svc-prod', a, 1)
         assert sorted(left('dec-y', 'svc-prod')) == out, a
 

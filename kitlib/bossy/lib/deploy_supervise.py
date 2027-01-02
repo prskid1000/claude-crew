@@ -3,7 +3,7 @@ supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (du
 Deploy words: auto_word, proceed_word, deploy_word_kind, deploy_condition (decide, deploy run and deploy merge read them; deploys.py re-exports these names).
 Usage: import from a lib module (no CLI). Exit codes: none (library).
 
-Sections: L16-702 supervise"""
+Sections: L16-705 supervise"""
 import contextlib, datetime, functools, json, re, subprocess
 import os.path as osp
 
@@ -165,11 +165,14 @@ def bare_go(rec):
 def named_list(rec):
     """True for an answer that only lists what goes ('Web + java, all named: web!1; java!2, !3') to a deploy question of only the target, a time and repos:
     no go, but it leaves no MR out (deploy_left_out). Any other word in either may be an exception."""
+    if max(len(str(rec.get(k) or '')) for k in ('answer', 'question')) > 4000:   # as asks_now
+        return False
+
     def only(s, ok):   # every word is a repo's name or one of ok
         return all(x in ok or config.repo_row(x) for x in re.split(r'[\s,;+&]+|\band/or\b', s.lower()) if x)
     m = re.fullmatch(r'(?is)(.*?)[,\s]+all named:(.*?)\.?', answer_text(rec_answer(rec)))
     q = str(rec.get('question') or '').strip().rstrip('?').replace(': ', ' ')
-    return bool(m and re.search(REF, m[2]) and only(m[1], {'and', 'both'}) and not re.sub(rf'(?i){REF}|\band\b|[\s,;+&]', '', m[2]) and re.search(r'(?i)\bdeploy\b', q)
+    return bool(m and re.search(REF, m[2]) and only(m[1], {'and', 'both'}) and all(x == 'and' or (y := re.fullmatch(r'([\w.-]*)!\d+', x)) and (not y[1] or config.repo_row(y[1])) for x in re.split(r'[\s,;+&]+', m[2].lower()) if x) and re.search(r'(?i)\bdeploy\b', q)
                 and only(re.sub(r'(?i)\bat \d{1,2}:\d\d(?: (?:ist|utc))?(?!\S)', ' ', q), {'deploy', 'now', 'today', 'and', 'or', *str(rec.get('item') or '').lower().split(',')}))
 
 
