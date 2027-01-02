@@ -601,6 +601,10 @@ def test_fault_classes_name_the_guards(tmp_path, monkeypatch, capsys):
     assert [adm.fault_kit(at(e, *fs)) for e, fs in ((name, (me, part_f)), (name, (me, ('D:/k/kitlib/bossy/kitbag.py', 'main'), part_f)), ("KeyError: 'a'", (me, part_f)))] == [False, True, True]   # a part loaded without its entry: the caller's slip
     lost, half = (lambda m: f"ModuleNotFoundError: No module named '{m}" + "'" * (not m.endswith('package'))), ('D:/k/kitlib/envy/lib/config.py', '<module>')   # the caller put a part of kitlib on sys.path: its slip; a kit verb's own start, or a module kitlib lacks: a crash
     assert [adm.fault_kit(at(lost(m), *fs)) for m, fs in (('_kit', (me, half)), ("_kit.log'; '_kit' is not a package", (me, half)), ('_kit', (half,)), ('_kit_gone', (me, half)), ('_kit.gone', (me, half)))] == [False, False, True, True, True]
+    guess = "KeyError: \"kit_path: unknown name 'stats' (see kitlib/crafty/kit.example.json _paths)\""
+    paths_f, verb_f = ('D:/k/kitlib/_kit/paths.py', 'kit_path'), ('D:/k/kitlib/bossy/bossy.py', '<module>')
+    assert [adm.fault_kit(at(e, *fs)) for e, fs in ((guess, (me, paths_f)), (guess, (verb_f, paths_f)), ("KeyError: 'other'", (me, paths_f)))] == [False, True, True]   # a path name the caller guessed; a kit verb's own wrong name stays a crash
+    assert [fc(beside, guess, k)[0] for k in (False, True)] == ['kit-path-name'] * 2   # its own group, a stored record too: never counted with other KeyErrors
     assert fc(beside, "KeyError: 'at'", True)[0] == 'py-exception'   # a stored record keeps only the error line: its kit flag
     assert fc('python -c "import pokey.lib;print(1)"', "ModuleNotFoundError: No module named 'pokey.lib'")[0] == 'py-import'   # a kit module: the guard's
     import datetime as dt, json as js
