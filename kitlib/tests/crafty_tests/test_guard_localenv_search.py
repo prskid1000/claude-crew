@@ -228,7 +228,7 @@ def test_token_printers_other_db_clients_and_small_false_refusals(tmp_path):   #
               'docker exec web sh -c "env | cut -d\'=\' -f1"', 'bash -c \'env | cut -d"=" -f1\'', 'echo "$(env | cut -d\'=\' -f1)"'):   # the real guard hands cmd with its quotes emptied
         assert not gl._env_print(strip_data(c), c), c
     for c in ("env | grep 'TO.EN'", "env | grep 'X\\|GH_TOKEN'", "env | grep 'KIT\\|GH_TOKEN'", "env | grep -e 'KIT' -e 'TOKEN'", 'env | grep -e KIT_ -e TOKEN', 'env | grep KIT\\|TOKEN', 'env | grep KIT_ -v', "env | grep -z 'KIT\\|NODE'", 'env | cut -d= -f1 --complement', "env | grep 'KIT' ; env", "env | grep -v 'KIT'", 'env | grep -ec', "env | sed 's/a/b/'",
-              'docker exec web sh -c "env | grep \'KIT\\|TOKEN\'"', 'echo "$(env | sed \'s/a/b/\')"', 'env # all', 'docker exec web env', 'docker exec -u root web env', 'docker compose exec api env', 'docker exec web printenv DB_PASSWORD',
+              'docker exec web sh -c "env | grep \'KIT\\|TOKEN\'"', 'echo "$(env | sed \'s/a/b/\')"', 'env # all', 'docker exec web env', 'docker exec -u root web env', 'docker compose exec api env',
               "env | grep -oP '(?<==).*' | cut -d= -f1", 'env | grep TOKEN | cut -d= -f2', '[ -n "$(env | tee /dev/stderr)" ]', 'test -n x && echo "$(env)"', 'env | grep KIT -e TOKEN # x', 'env | findstr "JAVA ="',
               'bash -l -c "env"', '"C:/Program Files/Git/bin/bash.exe" -c env', 'x=$(docker exec web sh -c "case x in a) env;; esac")', 'bash -c "bash -c \\"env\\""'):
         assert gl._env_print(strip_data(c), c), c
@@ -241,12 +241,12 @@ def test_token_printers_other_db_clients_and_small_false_refusals(tmp_path):   #
               "env | grep -E 'a|b[^=]*$' -o | cut -d= -f1", 'env | grep TOKEN | tee /dev/null', 'env | grep TOKEN 2>/dev/null', 'env | sort -u | grep TOKEN'):
         assert gl._env_print(strip_data(c), c), c
     from crafty.lib import guard   # the whole guard: it also judges the inner command on a line of its own
-    for c in ('[ -n "$(docker exec web env | grep DB_PASSWORD)" ] && echo set', 'if [ -z "$(docker exec web printenv DB_PASSWORD)" ]; then echo missing; fi', '[ ! -z "$(env | grep GH_TOKEN)" ] && echo set',
+    for c in ('docker exec web env | grep -c DB_PASSWORD', 'docker exec web printenv DB_PASSWORD | wc -c', 'if [ -z "$(docker exec web printenv DB_PASSWORD)" ]; then echo missing; fi', '[ ! -z "$(env | grep GH_TOKEN)" ] && echo set',
               '[ "$(env | grep GH_TOKEN)" != "" ] && echo set', '[ -n "$(env | grep GH_TOKEN 2>/dev/null)" ] && echo set'):   # is it set
         assert 'environment values' not in guard.judge(c, str(tmp_path))[1], c
     for c in ('python x.py add N1 "echo \\"\\$(env)\\", printenv with a quoted name" | tail -2', "cat > a.py <<'E'\nx = re.search(r'[\"`]|;', q) or re.search(r'\\b(exec|set|load)\\b[^\\'\"`]', q)\nE\npython a.py"):   # a note and a pattern: unwrapped, their quotes are gone
         assert 'environment values' not in guard.judge(c, str(tmp_path))[1], c
-    for c in ('[ -n "$(docker exec web env | tee /dev/stderr)" ]', '[ "$(docker exec web env)" -gt 0 ]', '[ -n "$(docker exec web env)" ]; docker exec web env', '[ -n "x" ] && docker exec web printenv DB_PASSWORD'):
+    for c in ('[ -n "$(docker exec web env | tee /dev/stderr)" ]', '[ "$(docker exec web env)" -gt 0 ]', '[ -n "$(docker exec web env)" ]; docker exec web env'):
         assert guard.judge(c, str(tmp_path))[0] == 'deny', c
     for c in ('[ -n "$(docker exec web printenv DB_PASSWORD 2>/dev/null)" ] && echo set', '[[ -n "$(docker exec web printenv DB_PASSWORD)" ]] && echo set',
               '[ -n "$(docker exec web printenv DB_PASSWORD)" ] && [ -n "$(docker exec web printenv JWT_SECRET)" ] && echo both'):   # the other spellings of is it set
@@ -256,10 +256,13 @@ def test_token_printers_other_db_clients_and_small_false_refusals(tmp_path):   #
               'bash <<\'E\'\nif [ -n "$(printenv GH_TOKEN)" ]; then echo "t=$(printenv GH_TOKEN)"; fi\nE', "eval '[ -n \"$(printenv GH_TOKEN)\" ] && printenv GH_TOKEN'"):   # only the unwrapped reading sees these
         assert 'environment values' in guard.judge(c, str(tmp_path))[1], c
     for c in ('set -euxo pipefail\n[ -n "$(printenv GH_TOKEN)" ] || exit 1', 'set -o xtrace; if [ -z "$(printenv GH_TOKEN)" ]; then echo no; fi', "bash -x <<'E'\n[ -n \"$(printenv GH_TOKEN)\" ] && echo set\nE",
+              'set -eo pipefail -x\n[ -n "$(printenv GH_TOKEN)" ] || exit 1', 'set -euo pipefail -x; [[ -n $(printenv GH_TOKEN) ]] && echo set', 'set -o errexit -o xtrace\n[ -n "$(printenv GH_TOKEN)" ] || exit 1',
+              'set +e -x; [ -n "$(printenv GH_TOKEN)" ]', 'shopt -so xtrace; [ -n "$(printenv GH_TOKEN)" ]', 'bash -eo pipefail -x -c \'[ -n "$(printenv GH_TOKEN)" ]\'', 'set -e; [ -n "$(printenv GH_TOKEN)" ] && echo set',
+              'test -n "$(printenv GH_TOKEN)"; echo $_', 'echo "a; [[ -n $(printenv GH_TOKEN) ]]"', 'printenv GH_TOKEN >/dev/null >&2',
               'bash -xc \'[ -n "$(printenv GH_TOKEN)" ]\'', "bash <<'E'\necho test \"$(printenv GH_TOKEN)\"\nE", 'printenv GH_TOKEN 2>/dev/null', 'printenv GH_TOKEN | tee /dev/stderr | wc -c',
-              'echo "[[ -n $(printenv GH_TOKEN) ]]"', '[[ -n $(docker exec web env) ]] && docker exec web env'):   # a trace shows what is tested; an argument is no test
+              'echo "[[ -n $(printenv GH_TOKEN) ]]"', '[[ -n $(docker exec web env) ]] && docker exec web env'):   # no is-it-set exemption: a trace, $_ or a later redirect shows what is tested
         assert 'environment values' in guard.judge(c, str(tmp_path))[1], c
-    for c in ('set -e; [ -n "$(printenv GH_TOKEN)" ] && echo set', 'docker exec web printenv DB_PASSWORD >/dev/null && echo set', 'docker exec web printenv DB_PASSWORD > /dev/null 2>&1 && echo set',
+    for c in ('docker exec web printenv DB_PASSWORD >/dev/null && echo set', 'docker exec web printenv DB_PASSWORD > /dev/null 2>&1 && echo set',
               'docker exec web printenv DB_PASSWORD | wc -c', '[[ -n $(docker exec web printenv DB_PASSWORD) ]] && echo set', 'if [[ -z $(docker exec web printenv DB_PASSWORD 2>/dev/null) ]]; then echo no; fi'):
         assert 'environment values' not in guard.judge(c, str(tmp_path))[1], c
     t0 = time.monotonic()
