@@ -221,28 +221,20 @@ def test_token_printers_other_db_clients_and_small_false_refusals(tmp_path):   #
     for c in ("env | grep '^KIT_'", 'env | grep "^KIT_"', 'grep -rn "bash -c env" src', 'git commit -m "$(cat <<\'EOF\'\nfix: env and set\nenv\nEOF\n)"', "echo 'note:\nprintenv GITHUB_TOKEN prints it'", 'git commit -m "say \\"x; printenv GH_TOKEN\\" is refused"',
               'n=$(grep -cE "docker logs web|docker inspect web" a.md)', 'out=$(sqlite3 x.db "update t\nset\n  a = 1")', "x=$(docker inspect -f '{{.State.Status}}' web)", "x=`docker inspect -f '{{.State.Status}}' web`", "n=$(env | grep -c '^KIT_')",
               'docker exec web sh -c "env | grep -i \'spring\\|server\'"', 'docker exec web sh -c \'env | grep "^SPRING_.*="\'', 'docker exec web sh -c "env | egrep \'SPRING|SERVER\'"', 'bash -c "env | grep -o \'^KIT_[A-Z]*\'"',
-              "env | grep 'KIT_\\|NODE_ENV'", 'env | grep -E "^(KIT|NODE)_" | sort', 'echo "$(env | sed \'s/=.*//\' | sort)"', 'echo "$(env | awk -F= \'{print $1}\')"', 'x="$(env | grep -c TOKEN)"', 'echo "$(env | cut -f1 -d=)"', 'echo "$(env | sort | wc -l)"',
-              'docker exec web env | sort | grep SPRING', 'docker exec web env | grep TOKEN | cut -d= -f1', 'docker exec web env | grep -i pass | wc -l', 'n="$(env | grep -i token | wc -l)"', '[ -n "$(env | grep GH_TOKEN)" ] && echo set', 'env | grep PATH # no key shown', 'docker exec web env >/dev/null 2>&1 && echo up',
-              'docker exec web env FOO=1 ls', "docker exec -u root web env | grep '^SPRING_'", 'git log --grep "bash" -c env', 'echo "$(docker inspect web >/dev/null 2>&1 && echo exists)"', 'echo "$(docker compose config >/dev/null && echo valid)"',
-              'echo "$(echo "$(grep -rn "bash -c env" src)")"', 'echo $(echo $(case $1 in env) echo x;; set) echo y;; esac))',
-              'docker exec web sh -c "env | cut -d\'=\' -f1"', 'bash -c \'env | cut -d"=" -f1\'', 'echo "$(env | cut -d\'=\' -f1)"'):   # the real guard hands cmd with its quotes emptied
+              "env | grep 'KIT_\\|NODE_ENV'", 'env | grep -E "^(KIT|NODE)_" | sort', 'env | grep PATH # no key shown',
+              'docker exec web env FOO=1 ls', "docker exec -u root web env | grep '^SPRING_'", 'git log --grep "bash" -c env',
+              'echo "$(echo "$(grep -rn "bash -c env" src)")"', 'echo $(echo $(case $1 in env) echo x;; set) echo y;; esac))'):   # the real guard hands cmd with its quotes emptied
         assert not gl._env_print(strip_data(c), c), c
     for c in ("env | grep 'TO.EN'", "env | grep 'X\\|GH_TOKEN'", "env | grep 'KIT\\|GH_TOKEN'", "env | grep -e 'KIT' -e 'TOKEN'", 'env | grep -e KIT_ -e TOKEN', 'env | grep KIT\\|TOKEN', 'env | grep KIT_ -v', "env | grep -z 'KIT\\|NODE'", 'env | cut -d= -f1 --complement', "env | grep 'KIT' ; env", "env | grep -v 'KIT'", 'env | grep -ec', "env | sed 's/a/b/'",
               'docker exec web sh -c "env | grep \'KIT\\|TOKEN\'"', 'echo "$(env | sed \'s/a/b/\')"', 'env # all', 'docker exec web env', 'docker exec -u root web env', 'docker compose exec api env',
               "env | grep -oP '(?<==).*' | cut -d= -f1", 'env | grep TOKEN | cut -d= -f2', '[ -n "$(env | tee /dev/stderr)" ]', 'test -n x && echo "$(env)"', 'env | grep KIT -e TOKEN # x', 'env | findstr "JAVA ="',
               'bash -l -c "env"', '"C:/Program Files/Git/bin/bash.exe" -c env', 'x=$(docker exec web sh -c "case x in a) env;; esac")', 'bash -c "bash -c \\"env\\""'):
         assert gl._env_print(strip_data(c), c), c
-    for c in ("docker exec web env | grep TOKEN | cut -d'=' -f1", 'docker exec web env | grep TOKEN | cut -d "=" -f 1', 'docker exec web env | grep -i "token\\|pass" | cut -d= -f1',
-              "docker exec web env | grep TOKEN | sed 's/=.*//'", "docker exec web env | sed 's/=.*/=***/'", "docker exec web env | grep TOKEN | awk -F= '{print $1}'", 'docker exec web env | grep TOKEN >/dev/null && echo set',
-              'docker exec web env | sort -u | grep SPRING', 'echo "$(env | grep -i token | sort | cut -d= -f1)"', 'docker exec web env 2>/dev/null | grep SPRING', 'docker exec web env 2>/dev/null | wc -l',
-              'docker compose exec -T api env 2>/dev/null | grep -i node | head', 'docker exec web env &>/dev/null && echo up'):   # names, a mask, a count or nothing of a container
-        assert not gl._env_print(strip_data(c), c), c
     for c in ("env | grep TOKEN | cut -d'=' -f2", 'env | grep TOKEN | cut -f1,2 -d=', "env | grep TOKEN | sed 's/=.*/&/'", 'docker exec web env 2>/dev/null', 'docker exec web env 2>/dev/null | grep TOKEN',
               "env | grep -E 'a|b[^=]*$' -o | cut -d= -f1", 'env | grep TOKEN | tee /dev/null', 'env | grep TOKEN 2>/dev/null', 'env | sort -u | grep TOKEN'):
         assert gl._env_print(strip_data(c), c), c
     from crafty.lib import guard   # the whole guard: it also judges the inner command on a line of its own
-    for c in ('docker exec web env | grep -c DB_PASSWORD', 'docker exec web printenv DB_PASSWORD | wc -c', 'if [ -z "$(docker exec web printenv DB_PASSWORD)" ]; then echo missing; fi', '[ ! -z "$(env | grep GH_TOKEN)" ] && echo set',
-              '[ "$(env | grep GH_TOKEN)" != "" ] && echo set', '[ -n "$(env | grep GH_TOKEN 2>/dev/null)" ] && echo set'):   # is it set
+    for c in ('docker exec web printenv DB_PASSWORD | wc -c', 'if [ -z "$(docker exec web printenv DB_PASSWORD)" ]; then echo missing; fi'):   # is it set
         assert 'environment values' not in guard.judge(c, str(tmp_path))[1], c
     for c in ('python x.py add N1 "echo \\"\\$(env)\\", printenv with a quoted name" | tail -2', "cat > a.py <<'E'\nx = re.search(r'[\"`]|;', q) or re.search(r'\\b(exec|set|load)\\b[^\\'\"`]', q)\nE\npython a.py"):   # a note and a pattern: unwrapped, their quotes are gone
         assert 'environment values' not in guard.judge(c, str(tmp_path))[1], c
@@ -265,6 +257,17 @@ def test_token_printers_other_db_clients_and_small_false_refusals(tmp_path):   #
     for c in ('docker exec web printenv DB_PASSWORD >/dev/null && echo set', 'docker exec web printenv DB_PASSWORD > /dev/null 2>&1 && echo set',
               'docker exec web printenv DB_PASSWORD | wc -c', '[[ -n $(docker exec web printenv DB_PASSWORD) ]] && echo set', 'if [[ -z $(docker exec web printenv DB_PASSWORD 2>/dev/null) ]]; then echo no; fi'):
         assert 'environment values' not in guard.judge(c, str(tmp_path))[1], c
+    for c in ('env >/dev/null >&2', 'env | grep GH_TOKEN >/dev/null >&2', 'env | grep GH_TOKEN > /dev/null > out.txt; cat out.txt', 'docker inspect web >/dev/null >&2', 'docker compose config > /dev/null 1> out.yml',
+              '[ -n "$(docker exec web env | grep DB_PASSWORD)" ] && echo set', 'echo "$(env | sed \'s/=.*//\' | sort)"', 'echo "$(env | awk -F= \'{print $1}\')"', 'x="$(env | grep -c TOKEN)"', 'echo "$(env | cut -f1 -d=)"',
+              'echo "$(env | sort | wc -l)"', 'docker exec web env | sort | grep SPRING', 'docker exec web env | grep TOKEN | cut -d= -f1', 'docker exec web env | grep -i pass | wc -l', 'n="$(env | grep -i token | wc -l)"',
+              '[ -n "$(env | grep GH_TOKEN)" ] && echo set', 'docker exec web env >/dev/null 2>&1 && echo up', 'echo "$(docker inspect web >/dev/null 2>&1 && echo exists)"',
+              'echo "$(docker compose config >/dev/null && echo valid)"', 'docker exec web sh -c "env | cut -d\'=\' -f1"', 'bash -c \'env | cut -d"=" -f1\'', 'echo "$(env | cut -d\'=\' -f1)"',
+              "docker exec web env | grep TOKEN | cut -d'=' -f1", 'docker exec web env | grep TOKEN | cut -d "=" -f 1', 'docker exec web env | grep -i "token\\|pass" | cut -d= -f1',
+              "docker exec web env | grep TOKEN | sed 's/=.*//'", "docker exec web env | sed 's/=.*/=***/'", "docker exec web env | grep TOKEN | awk -F= '{print $1}'", 'docker exec web env | grep TOKEN >/dev/null && echo set',
+              'docker exec web env | sort -u | grep SPRING', 'echo "$(env | grep -i token | sort | cut -d= -f1)"', 'docker exec web env 2>/dev/null | grep SPRING', 'docker exec web env 2>/dev/null | wc -l',
+              'docker compose exec -T api env 2>/dev/null | grep -i node | head', 'docker exec web env &>/dev/null && echo up', 'docker exec web env | grep -c DB_PASSWORD', '[ ! -z "$(env | grep GH_TOKEN)" ] && echo set',
+              '[ "$(env | grep GH_TOKEN)" != "" ] && echo set', '[ -n "$(env | grep GH_TOKEN 2>/dev/null)" ] && echo set'):   # the search for plain names is the only pass added: an output thrown away, names only, a count or an is-it-set test is none
+        assert 'environment values' in guard.judge(c, str(tmp_path))[1], c
     t0 = time.monotonic()
     gl._env_print('docker exec ' + '-e ' * 40 + ';', '')
     assert time.monotonic() - t0 < 2   # no exponential search
