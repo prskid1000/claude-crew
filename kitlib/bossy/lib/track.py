@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-103 helpers · L106-179 refs · L182-1496 track · L1499-1553 rebuild · L1556-1570 verb"""
+Sections: L16-103 helpers · L106-179 refs · L182-1498 track · L1501-1555 rebuild · L1558-1572 verb"""
 import contextlib, datetime, glob, io, os, re, sys, time
 import os.path as osp
 from typing import Literal, Optional
@@ -915,6 +915,8 @@ class _Track:
             o.pop(k, None)
         o['reopenedAt'] = at
         self.save(o)
+        if tracker.status_is(self.task_status(frm), 'failedTesting'):   # a person may move it on in the tracker: it failed still (route_fix)
+            jsonio.update_task_index(frm, lambda x: x.update(failedQa=True))
         qa = [i for i in rt['items'] if re.fullmatch(r'QA\d+', str(i))]
         if qa:   # its QA findings Items are fixed there: supervise stops asking (same field as bugbrief)
             jsonio.update_task_index(frm, lambda x: x.update(qaBriefed=list(dict.fromkeys(list(x.get('qaBriefed') or []) + qa))))
