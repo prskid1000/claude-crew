@@ -527,6 +527,31 @@ def test_restore_of_rows_that_moved(kit_env, monkeypatch, mysqld, tmp_path):
 
 
 @pytest.mark.real
+def test_a_restore_that_stops_says_what_to_do(kit_env, monkeypatch, mysqld, tmp_path):
+    """The error names the table, the one changed before it and a next step that works."""
+    from envy.adapters.db_flashback import touched_cmd
+    from envy.lib import code, db
+    _, mark, back = _live_db(monkeypatch, mysqld, ['kt_m'])
+    sql, mig = mysqld.sql, 'ALTER TABLE a ADD c int; ALTER TABLE t MODIFY v varchar(90)'
+    look = lambda: sql('SHOW COLUMNS FROM kt_m.a; SHOW COLUMNS FROM kt_m.t; SELECT * FROM kt_m.t')
+    try:
+        sql("DROP DATABASE IF EXISTS kt_m; CREATE DATABASE kt_m; USE kt_m; CREATE TABLE a (id int PRIMARY KEY); CREATE TABLE t (id int PRIMARY KEY, v varchar(3) NOT NULL); INSERT INTO t VALUES (1, 'x'), (2, 'y')")
+        was = look()
+        db.new_mark('shop', 'm1', 'release')
+        (tmp_path / 'm.sql').write_text(mig)
+        mark('m1')['slices'] = code.save_slices('shop', 'm1', {'r': {'items': touched_cmd(types.SimpleNamespace(files=str(tmp_path / 'm.sql')))['items']}})
+        sql(f"USE kt_m; {mig}; UPDATE t SET v = NULL WHERE id = 1; INSERT INTO t VALUES (3, 'longer')")
+        for fix in ("UPDATE kt_m.t SET v = '' WHERE id = 1", 'DELETE FROM kt_m.t WHERE id = 3'):
+            err = back('m1', ['kt_m'])
+            assert 'failed: `kt_m`.`t`: ERROR ' in err and 'then the same restore again' in err
+            assert ('already changed: `kt_m`.`a`' in err) == fix.startswith('UPDATE')
+            sql(fix)
+        assert back('m1', ['kt_m']) is None and look() == was
+    finally:
+        sql('DROP DATABASE IF EXISTS kt_m')
+
+
+@pytest.mark.real
 def test_restore_over_two_marks_names_lost_keys(kit_env, monkeypatch, mysqld, tmp_path):
     """The first mark's migration adds a column, the second one's takes the keys: the tables that lost rows are named, the others are whole."""
     from envy.adapters.db_flashback import touched_cmd
@@ -575,23 +600,6 @@ def test_release_notes_what_a_restore_left(monkeypatch):
     monkeypatch.setattr(shared_builds, 'get_restore_plan', lambda *a: {'warnings': ['VIEW:adm.v left as it is now']})
     daemon._train_restore_mark(c, [])
     assert c.notes[-2:] == ['scope(s) ten_b gone', 'VIEW:adm.v left as it is now'] and not st.get('halfRestored')
-
-
-def test_restart_of_the_previous_artifact(monkeypatch, tmp_path):
-    """A rolled-back service whose old copy exists: its state row names that copy and release, though the start fails; its worktree goes back too."""
-    from envy.lib import daemon
-    log, old, st = [], tmp_path / 'old', {'services': {'a': {'release': 2, 'artifact': 'new'}}}
-    old.write_text('')
-    monkeypatch.setattr(daemon, 'code', types.SimpleNamespace(sync_repo=lambda e, r, ls, **k: log.append('sync ' + ','.join(ls))))
-    monkeypatch.setattr(daemon, 'state', types.SimpleNamespace(update_state=lambda e, f: f(st)))
-
-    def start(*a):
-        log.append('start')
-        raise RuntimeError('busy')
-    monkeypatch.setattr(daemon, 'procs', types.SimpleNamespace(start_svc=start))
-    c = types.SimpleNamespace(e='x', notes=[], prev_svc={'a': {'release': 1, 'artifact': str(old)}}, env_repos={'a': {}}, cur={'a': ['b0']}, st={})
-    daemon._train_restart_previous(c, 'a', [{'name': 'a', 'artifact': True}])
-    assert st['services']['a'] == {'release': 1, 'artifact': str(old)} and log == ['start', 'sync b0']
 
 
 def test_restore_after_runs_the_tenant_orphans(monkeypatch):

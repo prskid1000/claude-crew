@@ -20,6 +20,23 @@ def test_a_silent_service_is_smoke_tested(monkeypatch):
         assert bool(db.test_smoke('shop')) == bad, row
 
 
+def test_restart_of_the_previous_artifact(monkeypatch, tmp_path):
+    """A rolled-back service whose old copy exists: its state row names that copy and release, though the start fails; its worktree goes back too."""
+    from envy.lib import daemon
+    log, old, st = [], tmp_path / 'old', {'services': {'a': {'release': 2, 'artifact': 'new'}}}
+    old.write_text('')
+    monkeypatch.setattr(daemon, 'code', types.SimpleNamespace(sync_repo=lambda e, r, ls, **k: log.append('sync ' + ','.join(ls))))
+    monkeypatch.setattr(daemon, 'state', types.SimpleNamespace(update_state=lambda e, f: f(st)))
+
+    def start(*a):
+        log.append('start')
+        raise RuntimeError('busy')
+    monkeypatch.setattr(daemon, 'procs', types.SimpleNamespace(start_svc=start))
+    c = types.SimpleNamespace(e='x', notes=[], prev_svc={'a': {'release': 1, 'artifact': str(old)}}, env_repos={'a': {}}, cur={'a': ['b0']}, st={})
+    daemon._train_restart_previous(c, 'a', [{'name': 'a', 'artifact': True}])
+    assert st['services']['a'] == {'release': 1, 'artifact': str(old)} and log == ['start', 'sync b0']
+
+
 def test_healths_asks_every_service_side_by_side(monkeypatch):
     """The services of several envs are asked together, each answer under its own (env, service)."""
     import threading
