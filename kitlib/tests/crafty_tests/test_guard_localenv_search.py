@@ -3,6 +3,9 @@ in the call refuses none. Usage: python -X utf8 kitlib/tests/kit_tests.py --area
 import json
 import os
 import runpy
+import subprocess
+import sys
+import time
 
 import pytest
 
@@ -202,22 +205,26 @@ def test_an_env_word_search_that_meets_a_secret_name_is_refused(monkeypatch):
     from crafty.lib import guard, guard_localenv as gl
     for n in [n for n in gl.os.environ if gl._SECRET_NAME.search(n)]:
         monkeypatch.delenv(n)
-    for n in ('GITHUB_TOKEN', 'GITHUB_REPO', 'ACME_API_KEY', 'SENTRY_DSN', 'GIT_AUTHOR_NAME', 'OLDPWD'):
+    for n in ('GITHUB_TOKEN', 'GITHUB_REPO', 'ACME_API_KEY', 'SENTRY_DSN', 'GIT_AUTHOR_NAME', 'OLDPWD', 'GIT_CONFIG_KEY_0', 'A' * 54 + '_TOKEN'):
         monkeypatch.setenv(n, 'zz-value')
     no = ('env | grep GITHUB', 'env | grep ^GITHUB', "env | grep '^GITHUB'", 'env | grep "GITHUB_"', 'env | grep -i github', 'env|grep -n API', 'printenv | egrep GITHUB', 'set | grep ACME', 'export -p | grep GITHUB',
           'env | findstr GITHUB', 'ls; env | grep GITHUB | head', 'x=$(env | grep GITHUB)', 'sh -c "env | grep GITHUB"', "bash -c 'env | grep ^ACME'", 'env | grep KIT\\|GITHUB', 'env | grep GIT.*B', 'env | grep GITHUB | cut -d: -f1',
           'env | grep GITHUB | cut -d= -f1,2', 'env | grep -e GITHUB', 'env | grep -e KIT -e GITHUB', "env | grep -e KIT -e 'GITHUB'", 'env | grep KIT_ -i -e GITHUB', 'env | grep -we KIT -we GITHUB_TOKEN', 'env | grep -e KIT -eGITHUB',
           'env | grep -e KIT --regexp=GITHUB', 'env | grep SENTRY', 'env | grep GITHUB>&2', 'env | grep GITHUB 2>/dev/null', 'env | grep GIT[[:alpha:]]', 'env | findstr -l GITHUB', 'env | grep GITHUB' + '.*' * 14 + 'ZZ',
-          'python -c "import a\nprint(1)"; env | grep -i "^GITHUB" | cut -c1-90; grep -n "x y" a.md', 'env | grep -w GITHUB_TOKEN')
+          'python -c "import a\nprint(1)"; env | grep -i "^GITHUB" | cut -c1-90; grep -n "x y" a.md', 'env | grep -w GITHUB_TOKEN',
+          'env | grep KIT_ -v', 'env | grep KIT_ --invert-match', 'env | grep -e KIT_ -Ee GITHUB', 'env | grep GITHUB | cut -d= -f1 --complement', 'env | grep GITHUB >/dev/null.txt')
     ok = ('env | grep KIT_', 'env | grep ^GITHUB_REPO=', "env | grep '^GITHUB_REPO='", 'env | grep GITHUB_REPO', 'env | grep -w GITHUB', 'env | grep -c GITHUB', 'env | grep -q GITHUB', 'env | grep GITHUB | cut -d= -f1',
           "env | grep GITHUB | cut -d'=' -f1", 'env | cut -d= -f1 | grep GITHUB', 'env | grep GITHUB | cut -f1 -d=', 'env | grep GITHUB | sort | cut -d= -f1', 'env | grep GITHUB | wc -l', 'env | grep GITHUB >/dev/null && echo set',
-          'env | grep -e KIT -e JAVA', 'env | grep KIT_; grep -e GITHUB a.md', 'env | grep GIT_A', 'env | grep OLD', 'echo "env | grep GITHUB"', "git commit -m 'env | grep GITHUB'", "cat > n.md <<'E'\nenv | grep GITHUB\nE", 'grep GITHUB a.md')
+          'env | grep -e KIT -e JAVA', 'env | grep KIT_; grep -e GITHUB a.md', 'env | grep GIT_A', 'env | grep GIT_C', 'env | grep CONFIG', 'env | grep KIT_ -A1', 'env | grep GITHUB &>/dev/null && echo set', 'env | grep GITHUB 1>/dev/null && echo set', 'env | grep OLD', 'echo "env | grep GITHUB"', "git commit -m 'env | grep GITHUB'", "cat > n.md <<'E'\nenv | grep GITHUB\nE", 'grep GITHUB a.md')
     for c in no:
         why = guard.judge(c, 'D:/x')[1] or ''
         assert 'environment values' in why and 'zz-value' not in why, c
     for c in ok:
         assert 'environment values' not in (guard.judge(c, 'D:/x')[1] or ''), c
     assert '^NAME=' in guard.judge('env | grep GITHUB', 'D:/x')[1] and 'GITHUB_TOKEN' in guard.judge('env | grep GITHUB', 'D:/x')[1]
+    t0 = time.time()
+    gl._env_word('env | grep ' + '.*' * 6 + 'ZZ')   # a long name and a slow pattern
+    assert time.time() - t0 < 1
     sent = runpy.run_path(guard_client.__file__, run_name='client')['ENV']   # the warm guard gets the names, no value
     assert 'GITHUB_TOKEN' in sent['KIT_ENV_NAMES'] and 'zz-value' not in str(sent)
     monkeypatch.delenv('GITHUB_TOKEN')
@@ -226,6 +233,19 @@ def test_an_env_word_search_that_meets_a_secret_name_is_refused(monkeypatch):
     assert 'environment values' in guard.judge('env | grep GITHUB', 'D:/x')[1]
     monkeypatch.setenv('KIT_ENV_NAMES', '')
     assert 'environment values' not in (guard.judge('env | grep ACME', 'D:/x')[1] or '')
+
+
+@pytest.mark.real
+@pytest.mark.parametrize('names, refused', [((), False), (('GITHUB_TOKEN',), True)])
+def test_the_cold_guard_judges_an_env_search_by_the_callers_names(tmp_path, names, refused):
+    """The guard process sets GIT_CONFIG_KEY_<n> for its own git calls (_kit/paths.py): no secret name."""
+    from crafty import guard_client
+    from crafty.lib import guard_localenv as gl
+    env = {k: v for k, v in os.environ.items() if not gl._SECRET_NAME.search(k) and not k.startswith('GIT_CONFIG_')}
+    call = {'tool_name': 'Bash', 'cwd': str(tmp_path), 'tool_input': {'command': 'env | grep GIT'}}
+    r = subprocess.run([sys.executable, '-X', 'utf8', guard_client.__file__], input=json.dumps(call), capture_output=True, text=True, encoding='utf-8', timeout=60,
+                       env={**env, 'KIT_GUARD_WARM': '0', **{n: 'zz-value' for n in names}})
+    assert r.returncode == 0 and ('environment values' in r.stdout) is refused, r
 
 
 def test_token_printers_other_db_clients_and_small_false_refusals(tmp_path):   # each refused form beside the nearest allowed one
