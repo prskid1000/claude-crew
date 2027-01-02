@@ -20,8 +20,8 @@
       skipData, passwordHash, salt, keepValues, keepDomains, scanEmails); routines, triggers, events kept (bodies unmasked); DEFINER clauses dropped
 Common: --host --port --user (password: MYSQL_PWD) [--mysql <exe>] [--mysqlbinlog <exe>] [--mysqldump <exe>]. Out: JSON.
 Exit codes: 0 ok · 1 refused or failed · 2 usage.
-Sections: L42-364 binlog · L367-503 row events · L506-844 flashback · L847-934 touched · L937-1050 slices · L1053-1206 structure ·
-  L1209-1259 objects · L1262-1330 guard · L1333-1389 moved
+Sections: L42-364 binlog · L367-503 row events · L506-844 flashback · L847-934 touched · L937-1050 slices · L1053-1209 structure ·
+  L1212-1262 objects · L1265-1333 guard · L1336-1392 moved
 """
 import argparse, base64, gzip, hashlib, html, importlib, json, os, re, struct, subprocess, sys, tempfile, zlib
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'bossy'))
@@ -1078,7 +1078,7 @@ def parts(create):
     return cols, keys, fks
 
 
-def inverse_alter(sch, t, cur, old):
+def inverse_alter(sch, t, cur, old, one=False):
     """(ALTER statements, FK adds, renames [(cur name, old name)]) that turn CREATE text cur into old"""
     cc, ck, cf = parts(cur); oc, ok, of = parts(old)
     tn, out, ren = f'{q(sch)}.{q(t)}', [], []
@@ -1100,7 +1100,7 @@ def inverse_alter(sch, t, cur, old):
     out += [f'ALTER TABLE {tn} ADD {ok[n]};' for n in ok if ck.get(n) != ok[n]]
     note = lambda c: (re.search(r" COMMENT=('(?:[^'\\]|\\.|'')*')", c[body_end(c) + 1:]) or [0, "''"])[1]
     if note(cur) != note(old): out.append(f'ALTER TABLE {tn} COMMENT = {note(old)};')
-    if ck.get('PRIMARY') != ok.get('PRIMARY'):   # one ALTER: an AUTO_INCREMENT column has to be a key at the end of each
+    if out and (one or ck.get('PRIMARY') != ok.get('PRIMARY')):   # one ALTER: an AUTO_INCREMENT column has to be a key at the end of each; one: cut values stay only when all of it passes
         ft = [x for x in out if x.startswith(f'ALTER TABLE {tn} ADD FULLTEXT ')][1:]   # InnoDB makes one FULLTEXT index per ALTER
         out = [f'ALTER TABLE {tn} ' + ', '.join(x[len(f'ALTER TABLE {tn} '):-1] for x in out if x not in ft) + ';', *ft]
     return out, [f'ALTER TABLE {tn} ADD {of[n]};' for n in of if cf.get(n) != of[n]], ren
@@ -1125,6 +1125,7 @@ def structure_cmd(a, db):
     d = a.dir; idx = json.load(open(os.path.join(d, 'index.json'), encoding='utf-8'))
     want = {low(x) for x in (a.tables or '').split(',') if x}
     emptied, loads = {low(x) for x in (a.emptied or '').split(',') if x}, set()   # truncated, or dropped and made again, after the mark
+    stay = {low(x) for x in (a.stay or '').split(',') if x} - emptied   # a newer step left them as they are
     tz = idx.get('tz') or db.rows('SELECT @@GLOBAL.time_zone')[0][0]   # an index without it was read in the server's zone: back in the same one
     sql, fk_last, done, fb = [f"SET SESSION sql_log_bin = 0; SET SESSION foreign_key_checks = 0; SET NAMES utf8mb4; SET SESSION time_zone = '{tz}';"], [], [], {}
     items = [x | {'schema': low(x['schema']), 'table': low(x['table'])} for x in idx['items']]
@@ -1145,6 +1146,7 @@ def structure_cmd(a, db):
             sql += [f'USE {q(sch)};', f"SOURCE {os.path.join(d, x['rows'][:-3]).replace(os.sep, '/')}"]; loads.add(f'{sch}.{t}')
             fk_last += [f'ALTER TABLE {tn} ADD {v};' for v in fks.values()]
             done.append(f'{sch}.{t}: recreated, rows from the slice')
+        if cur is not None and f'{sch}.{t}' in stay: fb[f'{sch}.{t}'] = 'a newer step left it: the table stays as it is now'; continue
         if cur is not None and f'{sch}.{t}' in emptied:
             if x['kind'] != 'table' or not x['rows']: fb[f'{sch}.{t}'] = 'emptied after the mark and no row slice kept'; continue
             sql.append(f'TRUNCATE TABLE {tn};')   # before the ALTERs: rows on their way out could break them
@@ -1155,7 +1157,7 @@ def structure_cmd(a, db):
             stuck, loose = ([], False) if f'{sch}.{t}' in emptied else unfit(cur, x)
             stuck = [c for c in stuck if db.rows(f'SELECT 1 FROM {tn} WHERE {q(c)} IS NULL LIMIT 1')]
             if stuck: fb[f'{sch}.{t}'] = f"column {', '.join(stuck)} was NOT NULL, holds NULL now and is a key or has no slice: the table stays as it is now"; continue
-            if loose: alters = ["SET @kit_mode = @@SESSION.sql_mode, SESSION sql_mode = REPLACE(REPLACE(REPLACE(@@SESSION.sql_mode, 'TRADITIONAL', ''), 'STRICT_TRANS_TABLES', ''), 'STRICT_ALL_TABLES', '');", *alters, 'SET SESSION sql_mode = @kit_mode;']   # a NULL or a value too long now passes as an empty or cut one; the refill and the row flashback then set or remove its row
+            if loose: alters = ["SET @kit_mode = @@SESSION.sql_mode, SESSION sql_mode = REPLACE(REPLACE(REPLACE(@@SESSION.sql_mode, 'TRADITIONAL', ''), 'STRICT_TRANS_TABLES', ''), 'STRICT_ALL_TABLES', '');", *inverse_alter(sch, t, cur, x['create'], True)[0], 'SET SESSION sql_mode = @kit_mode;']   # a NULL or a value too long now passes as an empty or cut one; the refill and the row flashback then set or remove its row
             sql += alters; fk_last += fadd
             done.append(f'{sch}.{t}: {len(alters) - 2 * loose + len(fadd)} inverse ALTER(s)')
             back = [w for _, w in ren] + list(parts(cur)[0]) + list(x['columns'] or {})
@@ -1196,7 +1198,8 @@ def structure_cmd(a, db):
     if r.returncode:
         err = r.stderr.decode(errors='replace').strip()[-300:]; at = re.search(r'at line (\d+):', err)
         hit = re.findall(r'^(?:ALTER|UPDATE|CREATE|DROP|TRUNCATE) ?(?:TABLE)? (`.+?`\.`.+?`)[ ;]', '\n'.join('\n'.join(sql + fk_last).split('\n')[:int(at[1])]), re.M) if at else []
-        return {'refused': [], 'fallback': fbl, 'done': done, 'error': (f'{hit[-1]}: ' if hit else '') + err}
+        past = ', '.join(sorted(set(hit) - {hit[-1]})) if hit else ''
+        return {'refused': [], 'fallback': fbl, 'done': done, 'error': (f'{hit[-1]}: ' if hit else '') + err + (f'; already changed: {past}' if past else '')}
     made = {(x['schema'], x['table']) for x in items if x['kind'] == 'table' and x['rows'] and f"{x['schema']}.{x['table']}" not in fb}
     have = {(r[0], r[1]) for r in db.rows('SELECT TRIGGER_SCHEMA, TRIGGER_NAME FROM information_schema.TRIGGERS')} if made else set()
     tg = [o for o in idx.get('objects') or [] if o['type'] == 'TRIGGER' and (o['schema'], o.get('table')) in made and (o['schema'], o['name']) not in have]
@@ -1350,7 +1353,7 @@ def main(argv):
     """CLI entry point for db_flashback.py commands (plan, apply, slice, structure, objects, guard, touched, mask)."""
     ap = argparse.ArgumentParser(prog='db_flashback.py', fromfile_prefix_chars='@')   # @<file>: options one per line, past the command-line limit
     ap.add_argument('cmd', choices=['plan', 'apply', 'slice', 'structure', 'objects', 'guard', 'touched', 'mask'])
-    for o in ('--from', '--to', '--schemas', '--host', '--port', '--user', '--skip', '--out', '--spec', '--dir', '--tables', '--files', '--exclude', '--cut', '--slices', '--emptied', '--objects', '--names', '--schema', '--profile', '--in'): ap.add_argument(o)
+    for o in ('--from', '--to', '--schemas', '--host', '--port', '--user', '--skip', '--out', '--spec', '--dir', '--tables', '--files', '--exclude', '--cut', '--slices', '--emptied', '--stay', '--objects', '--names', '--schema', '--profile', '--in'): ap.add_argument(o)
     ap.add_argument('--tool', default=TOOL); ap.add_argument('--batch', type=int, default=1000)   # param-ok: CLI default, --batch overrides
     ap.add_argument('--apply', action='store_true'); ap.add_argument('--remove', action='store_true')
     ap.add_argument('--mysqlbinlog', default='mysqlbinlog'); ap.add_argument('--mysql', default='mysql'); ap.add_argument('--mysqldump', default='mysqldump')

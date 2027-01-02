@@ -1,5 +1,5 @@
 """envy starts and releases: a start called off, the lane a release ends, a late git, a silent service in the smoke check, a start
-that died, healths side by side, the build before a dead switch-over. Usage: python -X utf8 kitlib/tests/kit_tests.py --area envy-starts. Exit codes: pytest's (0 pass, 1 a test failed)."""
+that died, restore.after orphans, healths side by side, the build before a dead switch-over. Usage: python -X utf8 kitlib/tests/kit_tests.py --area envy-starts. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import os.path as osp
 import types
 
@@ -585,3 +585,21 @@ def test_release_notes_what_a_restore_left(monkeypatch):
     monkeypatch.setattr(shared_builds, 'get_restore_plan', lambda *a: {'warnings': ['VIEW:adm.v left as it is now']})
     daemon._train_restore_mark(c, [])
     assert c.notes[-2:] == ['scope(s) ten_b gone', 'VIEW:adm.v left as it is now'] and not st.get('halfRestored')
+
+
+def test_restore_after_runs_the_tenant_orphans(monkeypatch):
+    """restore.after with tenants.links: the orphan rows are deleted and each line is a note; purge False only lists them."""
+    from envy.lib import code, config, tenant_schema as ts
+    cfg = {'tenants': {'model': 'schema', 'schema': 'adm', 'links': [{'table': 'site', 'tenant': 'tenant', 'column': 'site_id', 'target': 'website.id'}]}}
+    ran = []
+
+    def sql(e, q, *a):
+        ran.append(q)
+        return [['t1']] if 'SCHEMATA' in q or 'DISTINCT' in q else [['2']] if 'COUNT(*)' in q else []
+    monkeypatch.setattr(config, 'get_env_cfg', lambda e: cfg)
+    monkeypatch.setattr(config, 'event', lambda *a, **k: None)
+    monkeypatch.setattr(ts, 'tenant_cfg', lambda e: cfg['tenants'])
+    monkeypatch.setattr(ts, '_sql', sql)
+    assert code.restore_after('shop', 'm1', purge=False)[-1].endswith('(dry run)') and not [q for q in ran if q.startswith('DELETE')]
+    out = code.restore_after('shop', 'm1')
+    assert out[-1] == '[shop] tenant orphans deleted: 2 row(s)' and ran[-1].startswith('DELETE FROM `adm`.`site`'), out

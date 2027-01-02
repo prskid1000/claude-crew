@@ -1,4 +1,4 @@
-"""db (essential): the env database: tenant list, plan, clone, drop and import, restore.after orphans, the mask of a dump (salt, address
+"""db (essential): the env database: tenant list, plan, clone, drop and import, the mask of a dump (salt, address
 lists, insert forms), release marks and restore (one schema, a truncated table, a tenant list that fails).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area db. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import contextlib
@@ -498,6 +498,7 @@ MOVED = {   # case: (SQL before the slice [| once marked], the migration, SQL be
     'lost: unique-null-now': ('ALTER TABLE t MODIFY v varchar(9) NOT NULL, ADD UNIQUE u (v)', 'ALTER TABLE t DROP v, ADD v text', ''),
     'lost: null-now-bare': ('ALTER TABLE t ADD n text NOT NULL', "ALTER TABLE t ADD c int; SET @q = CONCAT('ALTER TA', 'BLE t MODIFY n text'); PREPARE s FROM @q; EXECUTE s; INSERT INTO t (v) VALUES ('n')", ''),
     'stops: unique-cut': ('ALTER TABLE t MODIFY v varchar(3) NOT NULL, ADD UNIQUE u (v)', "ALTER TABLE t DROP INDEX u, MODIFY v varchar(90) NOT NULL; INSERT INTO t (v) VALUES ('longer'), ('lonely')", ''),
+    'stops: check-on-another-column': ('ALTER TABLE t MODIFY v varchar(3) NOT NULL, ADD w int DEFAULT 1, ADD CONSTRAINT c CHECK (w > 0)', "ALTER TABLE t DROP CHECK c, MODIFY v varchar(90) NOT NULL; INSERT INTO t (v, w) VALUES ('longer', -1)", ''),
     'stops: cut-without-a-slice': ('ALTER TABLE t ADD n varchar(3)', "ALTER TABLE t COMMENT 'c'; SET @q = CONCAT('ALTER TA', 'BLE t MODIFY n text'); PREPARE s FROM @q; EXECUTE s; UPDATE t SET n = 'longer'", ''),
     'stops: decimal-key-rounded': ('ALTER TABLE t MODIFY id decimal(9,2), MODIFY v varchar(9) NOT NULL; UPDATE t SET id = 1.4 WHERE id = 1', 'ALTER TABLE t MODIFY id decimal(9,0) NOT NULL; ALTER TABLE t MODIFY id decimal(9,2) NOT NULL, DROP COLUMN v; ALTER TABLE t ADD COLUMN v varchar(9)', "UPDATE t SET v = 'q' WHERE id = 1.4; DELETE FROM t WHERE id = 3"),
     'column-with-dollar': ("ALTER TABLE t ADD COLUMN a$b varchar(9) DEFAULT 'k'", 'ALTER TABLE t DROP COLUMN a$b; ALTER TABLE t ADD COLUMN a$b varchar(9)', '')}
@@ -538,25 +539,30 @@ def test_restore_of_rows_that_moved(kit_env, monkeypatch, mysqld, tmp_path):
 
 @pytest.mark.real
 def test_restore_over_two_marks_names_lost_keys(kit_env, monkeypatch, mysqld, tmp_path):
-    """The first mark's migration adds a column, the second one's takes the keys: the tables that lost rows are named, the others are whole."""
+    """The first mark's migration adds a column, the second one's takes the keys: the tables that lost rows are named, the others are whole, one
+    that a newer step left too when the older one reloads (refill) or drops it (born)."""
     from envy.adapters.db_flashback import touched_cmd
     from envy.lib import code, db
     st, mark, back = _live_db(monkeypatch, mysqld, ['kt_m'])
-    sql, tabs = mysqld.sql, ('swap', 'made', 'again', 'mirror', 'whole', 'stuck')
+    sql, tabs = mysqld.sql, ('swap', 'made', 'again', 'mirror', 'whole', 'stuck', 'late', 'refill')
     second = {'swap': 'RENAME COLUMN a TO b, RENAME COLUMN b TO a', 'made': 'DROP PRIMARY KEY, CHANGE a old_a int NOT NULL, ADD COLUMN a int NOT NULL AUTO_INCREMENT PRIMARY KEY',
-              'again': 'DROP PRIMARY KEY, DROP COLUMN a, ADD COLUMN a int NOT NULL DEFAULT 7, ADD PRIMARY KEY (a, b)', 'mirror': 'RENAME COLUMN a TO b, RENAME COLUMN b TO a', 'whole': 'MODIFY a bigint NOT NULL', 'stuck': 'MODIFY v varchar(9); UPDATE stuck SET v = NULL WHERE a = 11'}
+              'again': 'DROP PRIMARY KEY, DROP COLUMN a, ADD COLUMN a int NOT NULL DEFAULT 7, ADD PRIMARY KEY (a, b)', 'mirror': 'RENAME COLUMN a TO b, RENAME COLUMN b TO a', 'whole': 'MODIFY a bigint NOT NULL', 'refill': 'CHANGE a nid bigint NOT NULL',
+              **{t: f'MODIFY v varchar(9); UPDATE {t} SET v = NULL WHERE a = 11' for t in ('stuck', 'late')}}
     try:
         sql('DROP DATABASE IF EXISTS kt_m; CREATE DATABASE kt_m; USE kt_m; ' + ' '.join(
             f"CREATE TABLE {t} (a int NOT NULL, b int NOT NULL, v varchar(9), PRIMARY KEY (a, b)); INSERT INTO {t} VALUES {"(1, 2, 'x'), (2, 1, 'y')" if t == 'mirror' else "(11, 5, 'x'), (12, 6, 'y')"};" for t in tabs))
         was = sql('SELECT * FROM kt_m.whole ORDER BY a')
-        for n, mig in (('m1', ' '.join(f'ALTER TABLE {t} ADD COLUMN w int;' for t in tabs) + 'ALTER TABLE stuck MODIFY v varchar(9) NOT NULL, ADD UNIQUE u (v)'), ('m2', ' '.join(f'ALTER TABLE {t} {x};' for t, x in second.items()))):
+        for n, mig in (('m1', ' '.join(f'ALTER TABLE {t} ADD COLUMN w int;' for t in tabs) + ' '.join(f'ALTER TABLE {t} MODIFY v varchar(9) NOT NULL, ADD UNIQUE u (v);' for t in ('stuck', 'late'))
+                        + " TRUNCATE TABLE refill; INSERT INTO refill VALUES (1, 1, 'n', 1); CREATE TABLE born (a int PRIMARY KEY)"), ('m2', ' '.join(f'ALTER TABLE {t} {x};' for t, x in second.items()) + ' ALTER TABLE born CHANGE a nid bigint NOT NULL'), ('m3', 'ALTER TABLE late ADD COLUMN z int')):
             db.new_mark('shop', n, 'release')
             (tmp_path / 'm.sql').write_text(mig)
             mark(n)['slices'] = code.save_slices('shop', n, {'r': {'items': touched_cmd(types.SimpleNamespace(files=str(tmp_path / 'm.sql')))['items']}})
             sql(f"USE kt_m; UPDATE whole SET v = 'q' WHERE a = 11; {mig}")
         now = sql('SHOW CREATE TABLE kt_m.stuck; SELECT * FROM kt_m.stuck')
         assert not back('m1', ['kt_m']) and sql('SHOW CREATE TABLE kt_m.stuck; SELECT * FROM kt_m.stuck') == now
-        assert sorted({f['table'] for f in db.RESTORE_FALLBACK}) == ['kt_m.again', 'kt_m.made', 'kt_m.mirror', 'kt_m.stuck', 'kt_m.swap'] and sql('SELECT * FROM kt_m.whole ORDER BY a') == was
+        why = {f['table']: f['why'] for f in db.RESTORE_FALLBACK}
+        assert sorted(why) == ['kt_m.again', 'kt_m.late', 'kt_m.made', 'kt_m.mirror', 'kt_m.stuck', 'kt_m.swap'] and 'newer mark' in why['kt_m.late'] and 'newer' not in why['kt_m.stuck']
+        assert sql('SELECT * FROM kt_m.whole ORDER BY a') == sql('SELECT * FROM kt_m.refill ORDER BY a') == was and not sql("SHOW TABLES IN kt_m LIKE 'born'")
     finally:
         sql('DROP DATABASE IF EXISTS kt_m')
 
@@ -570,24 +576,6 @@ def test_restore_keeps_a_schema_its_registry_lost(monkeypatch):
     monkeypatch.setattr(db_presets, 'db_sql', lambda e, q, *a: [['adm'], ['ten_a']])
     assert db.get_mark_scopes('shop', {'name': 'm1', 'schemas': ['adm', 'ten_a']}) == ['adm', 'ten_a'] and db.SCOPE_WARN == []
     assert db.get_mark_scopes('shop', {'name': 'm1', 'schemas': ['adm', 'ten_b']}) == ['adm'] and 'ten_b' in db.SCOPE_WARN[0]
-
-
-def test_restore_after_runs_the_tenant_orphans(monkeypatch):
-    """restore.after with tenants.links: the orphan rows are deleted and each line is a note; purge False only lists them."""
-    from envy.lib import code, config, tenant_schema as ts
-    cfg = {'tenants': {'model': 'schema', 'schema': 'adm', 'links': [{'table': 'site', 'tenant': 'tenant', 'column': 'site_id', 'target': 'website.id'}]}}
-    ran = []
-
-    def sql(e, q, *a):
-        ran.append(q)
-        return [['t1']] if 'SCHEMATA' in q or 'DISTINCT' in q else [['2']] if 'COUNT(*)' in q else []
-    monkeypatch.setattr(config, 'get_env_cfg', lambda e: cfg)
-    monkeypatch.setattr(config, 'event', lambda *a, **k: None)
-    monkeypatch.setattr(ts, 'tenant_cfg', lambda e: cfg['tenants'])
-    monkeypatch.setattr(ts, '_sql', sql)
-    assert code.restore_after('shop', 'm1', purge=False)[-1].endswith('(dry run)') and not [q for q in ran if q.startswith('DELETE')]
-    out = code.restore_after('shop', 'm1')
-    assert out[-1] == '[shop] tenant orphans deleted: 2 row(s)' and ran[-1].startswith('DELETE FROM `adm`.`site`'), out
 
 
 def test_tenant_plan_clone_and_drop(monkeypatch, tmp_path):
