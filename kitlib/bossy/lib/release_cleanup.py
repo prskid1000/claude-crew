@@ -3,7 +3,7 @@ idle-resource cleanup hooks (leases, locks, agent dirs, task files, scratch tree
 actions list, gone(path, why), old(path, hours)). Moved from supervise_resources.py (re-exported there).
 Usage: imported by supervise_resources (_MOVED), bossy.lib.hooks and bossy.py release; no CLI of its own. Exit codes: none (library).
 
-Sections: L18-119 release · L122-293 cleanup"""
+Sections: L18-119 release · L122-300 cleanup"""
 import datetime, glob, json, os, re
 import os.path as osp
 
@@ -124,6 +124,13 @@ def _cn(ctx):
     return getattr(ctx, 'now', None) or util.now()
 
 
+def tab_held(key):
+    """True when a live process holds a tab of login key in the shared tab file or in that of any run's own folder: one login has one port, so they share its browser."""
+    name, work = osp.join(osp.relpath(paths.kit_path('sessions'), paths.kit_path('runtime')), f"tabs-{key.replace('|', '__')}.json"), glob.escape(paths.kit_path('work'))
+    files = [osp.join(paths.kit_path('runtime'), name)] + [f for d in ('*', '*/*', '*/*/*') for f in glob.glob(osp.join(work, d, glob.escape(name)))]
+    return any(isinstance(v, dict) and v.get('pid') and proc.pid_alive(v['pid']) for t in map(jsonio.read_json, files) if isinstance(t, dict) for v in t.values())
+
+
 def cleanup_resources(ctx):
     """Clean up holderless test browsers, idle/surplus browser profiles, idle daemons and broken kit test slots."""
     from _kit import test_slots
@@ -147,7 +154,7 @@ def cleanup_resources(ctx):
             if not isinstance(tabs, dict) and osp.exists(tf) and not ctx.old(tf, 24):
                 continue   # its tabs cannot be read now: not "no tabs"; not written for a day: nobody uses it
         tabs = tabs if isinstance(tabs, dict) else {}
-        if any(not n.startswith('_') and isinstance(v, dict) and v.get('pid') and proc.pid_alive(int(v['pid'])) for n, v in tabs.items()):
+        if m and key_of.get(m[1]) and tab_held(key_of[m[1]]):
             continue
         since = datetime.datetime.fromtimestamp(int(tabs['_idle']) / 1000, UTC) if tabs.get('_idle') else c['created']
         if _min(now, since) >= _p('idle.graceMinutes'):

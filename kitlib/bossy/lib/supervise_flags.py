@@ -4,7 +4,7 @@ browsers, RAM, worktree pool, reclaims), kit to-do, prior-run and untracked-MR f
 Moved from supervise_resources.py (re-exported there); hooks take auto_fix, sw (bossy.lib.supervise.Sweep), board.
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L23-894 supervise"""
+Sections: L23-919 supervise"""
 import contextlib, datetime, glob, json, os, re, sys, time
 import os.path as osp
 
@@ -17,10 +17,29 @@ from bossy.lib.supervise_resources import (
     UTC, _browser_sweep, _has_playwright, _hm, _json_files, _ledger_entries, _left, _mem, _min, _now, _p, _update_lease, _within,
     build_failures, builds_over, cache_flush, flag, gate_ledger, kit_cmd, land_line, local_env_status, lock_state,
     resource_rows, run_cmd, send_builds_rule, sweep_procs)
-from bossy.lib.release_cleanup import release_agent
+from bossy.lib.release_cleanup import release_agent, tab_held
 
 
 # ---- supervise: resource flags and report rows
+def browser_run(cmd):
+    """(sessions folder, run) of a kit browser: a run that set CLAUDE_RUNTIME to its folder below work/ keeps its tab files there; else the shared folder, ''."""
+    rt = paths.kit_path('runtime')
+    rel = lambda name: osp.relpath(paths.kit_path(name), rt)
+    m = re.search(re.escape(paths.kit_path('work') + os.sep) + r'((?:[^\\/":]+[\\/])+)' + re.escape(rel('chrome-profiles')), cmd or '')
+    return (osp.join(paths.kit_path('work'), m[1], rel('sessions')), m[1]) if m else (paths.kit_path('sessions'), '')
+
+
+def run_browser_idle(tab_file, run, created, now):
+    """Since when nobody uses a browser of a run with its own folder; None: a tab file that cannot be read, or an agent of the run on the board (live tab holders: tab_held)."""
+    tabs, names = jsonio.read_json(tab_file), [x for x in re.split(r'[\\/]', run) if x]
+    if osp.exists(tab_file) and not isinstance(tabs, dict):
+        return None
+    if any(e.get('status') != 'left' and (e.get('run') in names or e.get('agent') in names) and _min(now, _dt(e.get('beat'))) < _p('idle.beatMinutes') for e in _json_files(paths.kit_path('board'))):
+        return None
+    used = datetime.datetime.fromtimestamp(osp.getmtime(tab_file), UTC) if osp.exists(tab_file) else None
+    return max((x for x in (created, used) if x), default=None)
+
+
 def run_live(d, records):
     """Return True if a run holder is alive or its folder received a .jsonl write within supervise.stuckMinutes."""
     if any(r and util.holder_alive(r) is True for r in records or []):
@@ -568,10 +587,16 @@ def supervise_guard_resources(auto_fix=False, sw=None):
         if not m or not key_of.get(m[1]):
             continue
         k = key_of[m[1]]
-        tabs = jsonio.read_json(osp.join(paths.kit_path('sessions'), f"tabs-{k.replace('|', '__')}.json")) or {}
-        idle_from = datetime.datetime.fromtimestamp(int(tabs['_idle']) / 1000, UTC) if tabs.get('_idle') else b['created']
-        idle_m = _min(now, idle_from)
-        if auto_fix and tabs.get('_idle') and not [n for n in tabs if not n.startswith('_')] and idle_m >= _p('idle.graceMinutes'):
+        sess, run = browser_run(b['cmd'])
+        tab_file = osp.join(sess, f"tabs-{k.replace('|', '__')}.json")
+        tabs = jsonio.read_json(tab_file)
+        tabs = tabs if isinstance(tabs, dict) else {}
+        if run:   # no tab sweep looks into its folder
+            idle_from = run_browser_idle(tab_file, run, b['created'], now)
+        else:
+            idle_from = datetime.datetime.fromtimestamp(int(tabs['_idle']) / 1000, UTC) if tabs.get('_idle') and not [n for n in tabs if not n.startswith('_')] else None
+        idle_m = _min(now, idle_from) if idle_from else 0
+        if auto_fix and idle_from and idle_m >= _p('idle.graceMinutes') and not tab_held(k):
             proc.kill_tree(b['pid'])
             out.append(flag('INFO', f'auto-fixed: closed test browser {k} (no tab holder for {int(idle_m)} min)', 'Nothing to do.'))
             continue
