@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-103 helpers · L106-179 refs · L182-1488 track · L1491-1545 rebuild · L1548-1562 verb"""
+Sections: L16-103 helpers · L106-179 refs · L182-1493 track · L1496-1550 rebuild · L1553-1567 verb"""
 import contextlib, datetime, glob, io, os, re, sys, time
 import os.path as osp
 from typing import Literal, Optional
@@ -760,7 +760,7 @@ class _Track:
         prior = list(o['mrs'])
         o['mrs'] = _uniq(list(o['mrs']) + refs)
         given = [r for r in self.readd if r and r not in prior and r not in und]   # a re-added MR (the one that failed) is no fix
-        if not o.get('done') and any(o.get('routes') or []) and (again := [r for r in _uniq(self.readd) if r in prior and r not in [*given, *und, *(o.get('routedMrs') or [])]]):
+        if not o.get('done') and any(o.get('routes') or []) and not given and not any(o.get('routedMrs') or []) and (again := [r for r in _uniq(self.readd) if r in prior and r not in und]):
             self.say(f"NOTE: {', '.join(again)} was on {task} already, so it may be the MR that failed: not taken as its fix. It is the fix: "
                      f"bossy.py track remove -Task {task} -Mrs {','.join(again)}, then the same track add")
         if given and any(o.get('routes') or []):
@@ -1210,11 +1210,16 @@ class _Track:
             if gone and fixless and self.unread(now):
                 self.hold(f'HOLD {tk}: its status was not read, asked again next run')
                 return
+            if tracker.status_is(now, 'closed'):   # a view kept across beats may be older than a re-open by hand
+                now = self.task_status(tk, fresh=True) or now
             shut = tracker.status_is(now, 'closed')
             over = shut and len(gone) == len([x for x in o['routes'] if x])   # nobody waits for that fix: promote keeps the status and ends the record
             if gone and fixless and not shut:
                 self.hold(f"DANGLING {tk}: routed to {', '.join(gone)}, which no run or task holds: re-route (bossy.py track route -From {tk} -To <run | task>) "
                           f'or attach its fix MRs (bossy.py track add -Task {tk} -Mrs <ref>)')
+                return
+            if fixless and over and not o['mrs']:   # a routed bug with no MR of its own
+                self.promote(o, ig)
                 return
             if fixless and not over:
                 self.hold(f"HOLD {tk}: routed to {', '.join(str(x.get('to')) for x in o['routes'] if x)}, no new fix MR there yet "

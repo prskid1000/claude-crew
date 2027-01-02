@@ -494,6 +494,11 @@ def test_a_route_to_a_gone_run_rings_for_an_open_task_only(failed_task, monkeypa
         assert 'HOLD F1: routed to' in (out := run()) and 'DANGLING' not in out and not sets   # one route still lives
         jsonio.update_tracking(lambda t: t['tasks']['F1'].update(done=False, routedMrs=[], routes=[None, {'to': 'gone-run', 'kind': 'run'}]))
         assert 'HOLD' not in run() and rec()['done'] and not sets
+        jsonio.update_tracking(lambda t: t['tasks']['F1'].update(done=False, mrs=[], routedMrs=[], routes=[{'to': 'gone-run', 'kind': 'run'}]))
+        assert 'HOLD' not in run() and rec()['done'] and not sets   # no MR of its own
+        jsonio.update_tracking(lambda t: t['tasks']['F1'].update(done=False, mrs=['w!1']))
+        monkeypatch.setattr(track.tracker, 'get_task', lambda i, fresh=False: {'id': i, 'name': 'x', 'status': 'failed testing' if fresh else 'closed'})
+        assert 'DANGLING F1' in run() and not rec().get('done')   # a kept Closed view, re-opened by hand since
     if rings:   # its MR was tracked before: the add names the command that clears it
         jsonio.update_tracking(lambda t: t['tasks']['F1'].update(fixedMrs=['w!1']))   # used once
         assert 'track remove -Task F1 -Mrs w!1' in '\n'.join(track.run_track('add', task='F1', mrs=['w!1'])) and 'DANGLING' in run()
@@ -522,11 +527,15 @@ def test_a_re_added_mr_is_the_fix_only_after_a_remove(failed_task, monkeypatch, 
     monkeypatch.setattr(track.config.conf(), 'tracker_type', 'clickup', raising=False)
     jsonio.update_tracking(lambda t: t['tasks']['F1'].update(routes=[{'to': 'gone-run', 'kind': 'run'}]))
     fixes = lambda: jsonio.read_tracking()['tasks']['F1'].get('routedMrs') or []
+    failed_task[1]['w!2'] = 'opened'
     out = '\n'.join(track.run_track('add', task='F1', mrs=['w!1']))
     assert 'NOTE: w!1 was on F1 already' in out and not fixes() and not failed_task[2], out
     track.run_track('remove', task='F1', mrs=['w!1'])
     out = '\n'.join(track.run_track('add', task='F1', mrs=['w!1']))
     assert 'NOTE: w!1 was on' not in out and fixes() == ['w!1'], out
+    for had in ([], ['w!3']):   # a new fix MR in the same add, or one known before: nothing to clear
+        jsonio.update_tracking(lambda t: t['tasks']['F1'].update(done=False, mrs=['w!1', *had], routedMrs=had))
+        assert 'NOTE: w!1 was on' not in '\n'.join(track.run_track('add', task='F1', mrs=['w!1'] + ['w!2'] * (not had)))
 
 
 @pytest.mark.parametrize('status', ['in test', 'promoted'])
