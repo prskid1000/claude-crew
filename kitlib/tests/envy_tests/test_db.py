@@ -497,10 +497,11 @@ MOVED = {   # case: (SQL before the slice [| once marked], the migration, SQL be
     'null-now': ("ALTER TABLE t MODIFY v text NOT NULL, ADD n enum('a','b') NOT NULL", 'ALTER TABLE t DROP n, MODIFY v varchar(90), ADD n int, ADD KEY k (v); ALTER TABLE t MODIFY id int NOT NULL, DROP PRIMARY KEY; INSERT INTO t (id) VALUES (9)', ''),
     'lost: unique-null-now': ('ALTER TABLE t MODIFY v varchar(9) NOT NULL, ADD UNIQUE u (v)', 'ALTER TABLE t DROP v, ADD v text', ''),
     'lost: null-now-bare': ('ALTER TABLE t ADD n text NOT NULL', "ALTER TABLE t ADD c int; SET @q = CONCAT('ALTER TA', 'BLE t MODIFY n text'); PREPARE s FROM @q; EXECUTE s; INSERT INTO t (v) VALUES ('n')", ''),
-    'stops: unique-cut': ('ALTER TABLE t MODIFY v varchar(3) NOT NULL, ADD UNIQUE u (v)', "ALTER TABLE t DROP INDEX u, MODIFY v varchar(90) NOT NULL; INSERT INTO t (v) VALUES ('longer'), ('lonely')", ''),
+    'stops: unique-cut': ('ALTER TABLE t MODIFY v varchar(3) NOT NULL, ADD UNIQUE u (v); CREATE TABLE a (id int PRIMARY KEY)', "ALTER TABLE a ADD c int; ALTER TABLE t DROP INDEX u, MODIFY v varchar(90) NOT NULL; INSERT INTO t (v) VALUES ('longer'), ('lonely')", ''),
     'stops: check-on-another-column': ('ALTER TABLE t MODIFY v varchar(3) NOT NULL, ADD w int DEFAULT 1, ADD CONSTRAINT c CHECK (w > 0)', "ALTER TABLE t DROP CHECK c, MODIFY v varchar(90) NOT NULL; INSERT INTO t (v, w) VALUES ('longer', -1)", ''),
     'stops: cut-without-a-slice': ('ALTER TABLE t ADD n varchar(3)', "ALTER TABLE t COMMENT 'c'; SET @q = CONCAT('ALTER TA', 'BLE t MODIFY n text'); PREPARE s FROM @q; EXECUTE s; UPDATE t SET n = 'longer'", ''),
     'stops: decimal-key-rounded': ('ALTER TABLE t MODIFY id decimal(9,2), MODIFY v varchar(9) NOT NULL; UPDATE t SET id = 1.4 WHERE id = 1', 'ALTER TABLE t MODIFY id decimal(9,0) NOT NULL; ALTER TABLE t MODIFY id decimal(9,2) NOT NULL, DROP COLUMN v; ALTER TABLE t ADD COLUMN v varchar(9)', "UPDATE t SET v = 'q' WHERE id = 1.4; DELETE FROM t WHERE id = 3"),
+    'renamed-and-moved': ("ALTER TABLE t ADD a varchar(9) DEFAULT 'a', ADD w varchar(9) DEFAULT 'w'", 'ALTER TABLE t RENAME COLUMN a TO n; ALTER TABLE t MODIFY COLUMN w varchar(9) AFTER id', ''),
     'column-with-dollar': ("ALTER TABLE t ADD COLUMN a$b varchar(9) DEFAULT 'k'", 'ALTER TABLE t DROP COLUMN a$b; ALTER TABLE t ADD COLUMN a$b varchar(9)', '')}
 
 
@@ -527,8 +528,8 @@ def test_restore_of_rows_that_moved(kit_env, monkeypatch, mysqld, tmp_path):
             now = sql('SELECT * FROM kt_m.t') if case.startswith('stops: ') else None
             err, left = back('m1', ['kt_m']), [f['table'] for f in db.RESTORE_FALLBACK if f['table'] != 'kt_m.*']
             got = 'not read' if case.startswith('lost: ') else sql('SELECT * FROM kt_m.t ORDER BY id') if sql("SHOW TABLES IN kt_m LIKE 't'") else 'no table'
-            if now:   # the table is named, its rows are whole
-                if '`kt_m`.`t`' not in str(err) or sql('SELECT * FROM kt_m.t') != now:
+            if now:   # the table is named, its rows are whole; a table changed before it is named last
+                if '`kt_m`.`t`: ' not in str(err) or str(err).endswith('; already changed: `kt_m`.`a`') != ('TABLE a ' in mig) or sql('SELECT * FROM kt_m.t') != now:
                     bad[case] = (err, left, got)
             elif err or (left != ['kt_m.t'] if case.startswith('lost: ') else left or got != was):
                 bad[case] = (err, left, got)

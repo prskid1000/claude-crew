@@ -20,8 +20,8 @@
       skipData, passwordHash, salt, keepValues, keepDomains, scanEmails); routines, triggers, events kept (bodies unmasked); DEFINER clauses dropped
 Common: --host --port --user (password: MYSQL_PWD) [--mysql <exe>] [--mysqlbinlog <exe>] [--mysqldump <exe>]. Out: JSON.
 Exit codes: 0 ok · 1 refused or failed · 2 usage.
-Sections: L42-364 binlog · L367-503 row events · L506-844 flashback · L847-934 touched · L937-1050 slices · L1053-1209 structure ·
-  L1212-1262 objects · L1265-1333 guard · L1336-1392 moved
+Sections: L42-364 binlog · L367-503 row events · L506-844 flashback · L847-934 touched · L937-1050 slices · L1053-1212 structure ·
+  L1215-1265 objects · L1268-1336 guard · L1339-1395 moved
 """
 import argparse, base64, gzip, hashlib, html, importlib, json, os, re, struct, subprocess, sys, tempfile, zlib
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'bossy'))
@@ -1101,6 +1101,9 @@ def inverse_alter(sch, t, cur, old, one=False):
     note = lambda c: (re.search(r" COMMENT=('(?:[^'\\]|\\.|'')*')", c[body_end(c) + 1:]) or [0, "''"])[1]
     if note(cur) != note(old): out.append(f'ALTER TABLE {tn} COMMENT = {note(old)};')
     if out and (one or ck.get('PRIMARY') != ok.get('PRIMARY')):   # one ALTER: an AUTO_INCREMENT column has to be a key at the end of each; one: cut values stay only when all of it passes
+        for n, was in ren:   # a renamed column that moves too: one clause, a MODIFY beside its CHANGE does not know the new name
+            chg, mod = f'ALTER TABLE {tn} CHANGE COLUMN {q(n)} {q(was)} ', f'ALTER TABLE {tn} MODIFY COLUMN {q(was)} '
+            if any(x.startswith(mod) for x in out): out = [chg + x[len(mod):] if x.startswith(mod) else x for x in out if not x.startswith(chg)]
         ft = [x for x in out if x.startswith(f'ALTER TABLE {tn} ADD FULLTEXT ')][1:]   # InnoDB makes one FULLTEXT index per ALTER
         out = [f'ALTER TABLE {tn} ' + ', '.join(x[len(f'ALTER TABLE {tn} '):-1] for x in out if x not in ft) + ';', *ft]
     return out, [f'ALTER TABLE {tn} ADD {of[n]};' for n in of if cf.get(n) != of[n]], ren
