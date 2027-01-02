@@ -85,6 +85,23 @@ def test_lane_cfg_shifts_ports_and_merges_overrides(kit_env):
     assert one['services'][0]['port'] == 8080 and one['services'][0]['url'] == 'http://localhost:8080/' and 'inherited' not in one['services'][0]['init']
 
 
+@pytest.mark.parametrize('ids, lane1', [('bird', 'shop-falcon'), ('nn', 'lane-01'), ('', 'shop')])
+def test_an_override_key_of_lane_1_changes_lane_1_only(kit_env, monkeypatch, ids, lane1):
+    """envs.<lane 1 id> or <env>-<bird 1> is an override of lane 1, never an env of its own."""
+    from _kit import config as kc
+    from envy.lib import config
+    from envy.lib import kitlib as ek
+    bird = f'shop-{ek.bird_name(1).lower()}'
+    envs = {'shop': {'lanes': {'max': 2}, 'services': [{'name': 'api', 'port': 80}]},
+            lane1 if ids == 'nn' else bird: {'services': [{'name': 'llm', 'port': 90}]}}
+    vals = {'localEnv': {'laneIds': ids, 'envs': envs}, 'localEnv.laneIds': ids, 'localEnv.envs': envs, 'localEnv.defaults': None}
+    for n in ('setting', 'value'):
+        monkeypatch.setattr(kc, n, lambda k, d=None, real=getattr(kc, n), **kw: vals[k] if k in vals else real(k, d, **kw))
+    monkeypatch.setattr(config, '_LE', None)
+    got = {n: [s['name'] for s in c['services']] for n, c in config.le()['envs'].items()}
+    assert len(got) == 2 and got.pop(lane1) == ['api', 'llm'] and list(got.values()) == [['api']]
+
+
 def test_read_log_tail_keeps_the_last_lines_and_entries_since(kit_env, tmp_path):
     """tail: the last n lines (grep filters); since: entries newer than the cut, an untimed continuation line rides with its entry."""
     import datetime

@@ -23,7 +23,7 @@ Readers: kitty, the coordinator (`localEnv`, owner verbs), any agent puzzled by 
 ## Lanes
 - `envs.<env>.lanes` `{ max, portStep 100 }`: env copies with their own state, controller, train and folders. Lane k adds
   (k-1) x portStep to every port; `{lane}`, `{port:<svc>}` and `:<old port>` follow in every string. `envs.<lane id>`
-  overrides one lane; env files `<env>.env`, `<env><k>.env`.
+  overrides one lane, lane 1 too; env files `<env>.env`, `<env><k>.env`.
 - `-Env <env>`: the agent's lane, else the named lane, else for deploy the least busy warm lane. A cold lane opens when the
   warm queue wait reaches `localEnv.lanes.openAfterMinutes` (learned) and RAM holds its services; `-Env <lane id>` /
   `-Lane <k>` pins one. An extra lane stops unheld past `idle.graceMinutes`; `status` prints `lanes open N of M (why)`.

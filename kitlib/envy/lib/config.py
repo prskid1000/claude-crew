@@ -2,7 +2,7 @@
 env vars, logs, and events. Module constants are in UPPER_SNAKE and computed on first use; siblings import
 module objects (e.g. `from envy.lib import state`) to allow mutual calls at runtime.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L21-197 merge + lanes · L200-471 lookups"""
+Sections: L21-198 merge + lanes · L201-472 lookups"""
 import copy, importlib, json, os, re, socket
 import os.path as osp
 
@@ -127,8 +127,9 @@ def le():
         lm[f"{r['env']}|{r['k']}"] = r['id']
         lanes[r['id']] = True
     for n in res:
-        for k in range(2, _int((res[n].get('lanes') or {}).get('max')) + 1):
-            lanes[f'{n}{k}'] = True
+        for k in range(1, max(1, _int((res[n].get('lanes') or {}).get('max'))) + 1):
+            if k > 1:
+                lanes[f'{n}{k}'] = True
             lanes[f'{n}-{kitlib.bird_name(k).lower()}'] = True
     envs = {}
     for n in [x for x in res if x not in lanes]:
@@ -139,7 +140,7 @@ def le():
             for a in (old, bd):
                 if a != ln and (bird_ids or lm):
                     ENV_ALIAS[a] = ln
-            ov = next((x for x in (_LE['envs'].get(y) for y in (ln, bd, old)) if x), None) if k > 1 else None
+            ov = next((x for x in (_LE['envs'].get(y) for y in (ln, bd, old) if y != n) if x), None)   # lane 1's old id is the env itself
             envs[ln] = get_lane_cfg(res[n], n, k, ov)
     _LE['envs'] = envs
     for e in envs.values():   # a static service runs from a staged copy of its built files, like an artifact
