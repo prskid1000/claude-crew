@@ -386,7 +386,7 @@ class _Track:
     def route_fix(self, o, ref):
         """A tracked MR given again by hand is the fix a routed task waits for, unless the task failed (or its status was not read): it may be the one that failed."""
         t = o['task']
-        if not any(o.get('routes') or []) or ref in (o.get('routedMrs') or []):
+        if o.get('done') or not any(o.get('routes') or []) or ref in (o.get('routedMrs') or []):   # done: it waits for no fix, a mark would count after its next failure
             return False
         st = self.task_status(t)
         return not (self.unread(st) or tracker.status_is(st, 'failedTesting') or failed_at(t) or (jsonio.read_state(paths.task_file(t)) or {}).get('failedQa'))   # failedQa: in its fix round
@@ -768,7 +768,7 @@ class _Track:
         prior = list(o['mrs'])
         o['mrs'] = _uniq(list(o['mrs']) + refs)
         given = [r for r in self.readd if r and r not in und and (r not in prior or self.route_fix(o, r))]   # a re-added MR (the one that failed) is no fix
-        if any(o.get('routes') or []) and (again := [r for r in _uniq(self.readd) if r in prior and r not in [*given, *und, *(o.get('routedMrs') or [])]]):
+        if not o.get('done') and any(o.get('routes') or []) and (again := [r for r in _uniq(self.readd) if r in prior and r not in [*given, *und, *(o.get('routedMrs') or [])]]):
             self.say(f"NOTE: {', '.join(again)} was on {task} already, and {task} failed testing or its status was not read: not taken as its fix. It is the fix: "
                      f"bossy.py track remove -Task {task} -Mrs {','.join(again)}, then the same track add")
         if given and any(o.get('routes') or []):
