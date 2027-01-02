@@ -1,4 +1,4 @@
-"""db (essential): the env database: tenant list, plan, clone, drop and import, the mask of a dump (salt, address
+"""db (essential): the env database: tenant list, plan, clone, drop and import, restore.after orphans, the mask of a dump (salt, address
 lists, insert forms), release marks and restore (one schema, a truncated table, a tenant list that fails).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area db. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import contextlib
@@ -417,7 +417,7 @@ def test_restore_undoes_rows_its_slice_already_held(kit_env, monkeypatch, mysqld
         sql('DROP DATABASE IF EXISTS kt_c')
 
 
-MOVED = {   # case: (SQL before the slice [| once marked], the migration, SQL between the slice and the migration)
+MOVED = {   # case: (SQL between the mark and its slice, the migration, SQL between the slice and the migration)
     'swap': ('', 'RENAME TABLE t TO t_old; CREATE TABLE t (id int AUTO_INCREMENT PRIMARY KEY, v varchar(9)); INSERT INTO t SELECT * FROM t_old; DROP TABLE t_old', ''),
     'renamed-truncated': ('', 'RENAME TABLE t TO t2; TRUNCATE TABLE t2', ''),
     'replaced-truncated': ('', "RENAME TABLE t TO t_old; CREATE TABLE t (id int AUTO_INCREMENT PRIMARY KEY, v varchar(9)); INSERT INTO t (v) VALUES ('n'), ('m'); TRUNCATE TABLE t; DROP TABLE t_old", ''),
@@ -480,7 +480,7 @@ MOVED = {   # case: (SQL before the slice [| once marked], the migration, SQL be
     'key-copied-before-the-mark': ('ALTER TABLE t ADD COLUMN new_id bigint; UPDATE t SET new_id = id', "ALTER TABLE t MODIFY id int NOT NULL, DROP PRIMARY KEY; ALTER TABLE t DROP COLUMN id, CHANGE new_id id bigint NOT NULL, ADD PRIMARY KEY (id); UPDATE t SET v = 'q' WHERE id = 1", ''),
     'key-copied-then-filled': ('ALTER TABLE t ADD COLUMN new_id bigint; UPDATE t SET new_id = id WHERE id < 3', 'UPDATE t SET new_id = id WHERE new_id IS NULL; ALTER TABLE t MODIFY id int NOT NULL, DROP PRIMARY KEY; ALTER TABLE t DROP COLUMN id, CHANGE new_id id bigint NOT NULL, ADD PRIMARY KEY (id)', "INSERT INTO t (v) VALUES ('n')"),
     'lost: key-filled-with-other-values': ('ALTER TABLE t ADD COLUMN new_id bigint; UPDATE t SET new_id = 2 WHERE id = 1', 'UPDATE t SET new_id = 1 WHERE id = 2; UPDATE t SET new_id = 3 WHERE id = 3; ALTER TABLE t MODIFY id int NOT NULL, DROP PRIMARY KEY; ALTER TABLE t DROP COLUMN id, CHANGE new_id id bigint NOT NULL, ADD PRIMARY KEY (id)', ''),
-    'date-key-moved-late': ("ALTER TABLE t ADD COLUMN d date NOT NULL DEFAULT '2026-01-01'; ALTER TABLE t DROP PRIMARY KEY, ADD PRIMARY KEY (id, d) | UPDATE t SET d = '2026-02-02' WHERE id = 2", 'ALTER TABLE t MODIFY v varchar(30)', ''),
+    'date-key-moved-late': ("ALTER TABLE t ADD COLUMN d date NOT NULL DEFAULT '2026-01-01'; ALTER TABLE t DROP PRIMARY KEY, ADD PRIMARY KEY (id, d) | UPDATE t SET d = '2026-02-02' WHERE id = 2", 'ALTER TABLE t MODIFY v varchar(30)', ''),   # after the |: once the mark is set
     'lost: decimal-key-made-anew-after-late-writes': ("ALTER TABLE t MODIFY id decimal(9,0); UPDATE t SET id = id + 10 | UPDATE t SET v = 'l'", 'ALTER TABLE t DROP PRIMARY KEY, DROP COLUMN id, ADD COLUMN id bigint NOT NULL AUTO_INCREMENT PRIMARY KEY FIRST', ''),
     'lost: key-swapped-then-made-equal': ('ALTER TABLE t MODIFY id int NOT NULL, ADD COLUMN new_id int NOT NULL; UPDATE t SET new_id = 4 - id', 'ALTER TABLE t DROP PRIMARY KEY, RENAME COLUMN id TO new_id, RENAME COLUMN new_id TO id, ADD PRIMARY KEY (id); UPDATE t SET new_id = id', ''),
     'lost: key-taken-by-another-column': ('ALTER TABLE t ADD COLUMN new_id bigint; UPDATE t SET new_id = 4 - id', 'ALTER TABLE t MODIFY id int NOT NULL, DROP PRIMARY KEY; ALTER TABLE t DROP COLUMN id, CHANGE new_id id bigint NOT NULL, ADD PRIMARY KEY (id)', ''),
@@ -494,15 +494,19 @@ MOVED = {   # case: (SQL before the slice [| once marked], the migration, SQL be
     'on-update-beside': ("ALTER TABLE t ADD COLUMN u datetime DEFAULT '2020-01-01 10:00:00' ON UPDATE CURRENT_TIMESTAMP", 'ALTER TABLE t DROP COLUMN v', ''),
     'on-update-dropped': ("ALTER TABLE t ADD COLUMN u datetime DEFAULT '2020-01-01 10:00:00' ON UPDATE CURRENT_TIMESTAMP", "ALTER TABLE t DROP COLUMN u; UPDATE t SET v = 'q' WHERE id = 1", ''),
     'trigger-with-windows-lines': ("CREATE TRIGGER tr BEFORE INSERT ON t FOR EACH ROW\r\nSET NEW.v =\r\nNEW.v", 'ALTER TABLE t DROP COLUMN v', ''),
-    'null-now': ("ALTER TABLE t MODIFY v text NOT NULL, ADD n enum('a','b') NOT NULL", 'ALTER TABLE t DROP n, MODIFY v varchar(90), ADD n int, ADD KEY k (v); ALTER TABLE t MODIFY id int NOT NULL, DROP PRIMARY KEY; INSERT INTO t (id) VALUES (9)', ''),
-    'lost: unique-null-now': ('ALTER TABLE t MODIFY v varchar(9) NOT NULL, ADD UNIQUE u (v)', 'ALTER TABLE t DROP v, ADD v text', ''),
-    'lost: null-now-bare': ('ALTER TABLE t ADD n text NOT NULL', "ALTER TABLE t ADD c int; SET @q = CONCAT('ALTER TA', 'BLE t MODIFY n text'); PREPARE s FROM @q; EXECUTE s; INSERT INTO t (v) VALUES ('n')", ''),
-    'stops: unique-cut': ('ALTER TABLE t MODIFY v varchar(3) NOT NULL, ADD UNIQUE u (v); CREATE TABLE a (id int PRIMARY KEY)', "ALTER TABLE a ADD c int; ALTER TABLE t DROP INDEX u, MODIFY v varchar(90) NOT NULL; INSERT INTO t (v) VALUES ('longer'), ('lonely')", ''),
-    'stops: check-on-another-column': ('ALTER TABLE t MODIFY v varchar(3) NOT NULL, ADD w int DEFAULT 1, ADD CONSTRAINT c CHECK (w > 0)', "ALTER TABLE t DROP CHECK c, MODIFY v varchar(90) NOT NULL; INSERT INTO t (v, w) VALUES ('longer', -1)", ''),
-    'stops: cut-without-a-slice': ('ALTER TABLE t ADD n varchar(3)', "ALTER TABLE t COMMENT 'c'; SET @q = CONCAT('ALTER TA', 'BLE t MODIFY n text'); PREPARE s FROM @q; EXECUTE s; UPDATE t SET n = 'longer'", ''),
-    'stops: decimal-key-rounded': ('ALTER TABLE t MODIFY id decimal(9,2), MODIFY v varchar(9) NOT NULL; UPDATE t SET id = 1.4 WHERE id = 1', 'ALTER TABLE t MODIFY id decimal(9,0) NOT NULL; ALTER TABLE t MODIFY id decimal(9,2) NOT NULL, DROP COLUMN v; ALTER TABLE t ADD COLUMN v varchar(9)', "UPDATE t SET v = 'q' WHERE id = 1.4; DELETE FROM t WHERE id = 3"),
+    'column-with-dollar': ("ALTER TABLE t ADD COLUMN a$b varchar(9) DEFAULT 'k'", 'ALTER TABLE t DROP COLUMN a$b; ALTER TABLE t ADD COLUMN a$b varchar(9)', ''),
     'renamed-and-moved': ("ALTER TABLE t ADD a varchar(9) DEFAULT 'a', ADD w varchar(9) DEFAULT 'w'", 'ALTER TABLE t RENAME COLUMN a TO n; ALTER TABLE t MODIFY COLUMN w varchar(9) AFTER id', ''),
-    'column-with-dollar': ("ALTER TABLE t ADD COLUMN a$b varchar(9) DEFAULT 'k'", 'ALTER TABLE t DROP COLUMN a$b; ALTER TABLE t ADD COLUMN a$b varchar(9)', '')}
+    'null-now': ("ALTER TABLE t MODIFY v text NOT NULL, ADD n enum('a','b') NOT NULL", 'ALTER TABLE t DROP n, MODIFY v varchar(90), ADD n int; INSERT INTO t (v) VALUES (NULL)', ''),
+    'generated-null-now': ("ALTER TABLE t ADD g varchar(20) AS (concat(v, 'a')) STORED NOT NULL", "ALTER TABLE t COMMENT 'c'; SET @q = CONCAT('ALTER TA', 'BLE t MODIFY g varchar(20) AS (nullif(v, v)) STORED'); PREPARE s FROM @q; EXECUTE s", ''),
+    'stops: null-beside-a-longer-value': ('ALTER TABLE t MODIFY v varchar(3) NOT NULL', "ALTER TABLE t MODIFY v varchar(90); INSERT INTO t (v) VALUES (NULL), ('longer')", ''),
+    'stops: null-and-row-format': ('ALTER TABLE t MODIFY v varchar(9) NOT NULL', 'ALTER TABLE t ROW_FORMAT=COMPRESSED, MODIFY v varchar(9); INSERT INTO t (v) VALUES (NULL)', ''),
+    'stops: longer-and-charset': ('ALTER TABLE t MODIFY v varchar(3) NOT NULL, CONVERT TO CHARACTER SET latin1', "ALTER TABLE t CONVERT TO CHARACTER SET utf8mb4, MODIFY v varchar(90) NOT NULL; INSERT INTO t (v) VALUES ('longer')", ''),
+    'stops: null-and-another-table': ('ALTER TABLE t MODIFY v varchar(9) NOT NULL; CREATE TABLE u (id int PRIMARY KEY, v int)', 'ALTER TABLE t MODIFY v varchar(9); ALTER TABLE u ROW_FORMAT=COMPRESSED; INSERT INTO t (v) VALUES (NULL)', ''),
+    'stops: key-dropped-before-the-longer-value': ('ALTER TABLE t MODIFY v varchar(3) NOT NULL, ADD UNIQUE u (v); CREATE TABLE a (id int PRIMARY KEY)', "ALTER TABLE a ADD c int; ALTER TABLE t DROP INDEX u, MODIFY v varchar(90) NOT NULL; INSERT INTO t (v) VALUES ('longer')", ''),
+    'stops: null-and-a-rounded-key': ('ALTER TABLE t MODIFY id decimal(9,2), MODIFY v varchar(9) NOT NULL; UPDATE t SET id = 1.4 WHERE id = 1', 'ALTER TABLE t MODIFY id decimal(9,0) NOT NULL; ALTER TABLE t MODIFY id decimal(9,2) NOT NULL, DROP COLUMN v; ALTER TABLE t ADD COLUMN v varchar(9)', ''),
+    'stops: null-without-a-slice': ('ALTER TABLE t ADD n varchar(9) NOT NULL', "ALTER TABLE t COMMENT 'c'; SET @q = CONCAT('ALTER TA', 'BLE t MODIFY n varchar(9)'); PREPARE s FROM @q; EXECUTE s; UPDATE t SET n = NULL", ''),
+    # the last one: new sessions have no strict mode
+    'unique-null-now-not-strict': ("ALTER TABLE t MODIFY v varchar(9) NOT NULL, ADD UNIQUE u (v); SET GLOBAL sql_mode = 'NO_ENGINE_SUBSTITUTION'", 'ALTER TABLE t MODIFY v varchar(9); INSERT INTO t (v) VALUES (NULL)', '')}
 
 
 @pytest.mark.real
@@ -534,36 +538,30 @@ def test_restore_of_rows_that_moved(kit_env, monkeypatch, mysqld, tmp_path):
             elif err or (left != ['kt_m.t'] if case.startswith('lost: ') else left or got != was):
                 bad[case] = (err, left, got)
     finally:
-        sql('DROP DATABASE IF EXISTS kt_m')
+        sql('DROP DATABASE IF EXISTS kt_m; SET GLOBAL sql_mode = DEFAULT')
     assert not bad
 
 
 @pytest.mark.real
 def test_restore_over_two_marks_names_lost_keys(kit_env, monkeypatch, mysqld, tmp_path):
-    """The first mark's migration adds a column, the second one's takes the keys: the tables that lost rows are named, the others are whole, one
-    that a newer step left too when the older one reloads (refill) or drops it (born)."""
+    """The first mark's migration adds a column, the second one's takes the keys: the tables that lost rows are named, the others are whole."""
     from envy.adapters.db_flashback import touched_cmd
     from envy.lib import code, db
     st, mark, back = _live_db(monkeypatch, mysqld, ['kt_m'])
-    sql, tabs = mysqld.sql, ('swap', 'made', 'again', 'mirror', 'whole', 'stuck', 'late', 'refill')
+    sql, tabs = mysqld.sql, ('swap', 'made', 'again', 'mirror', 'whole')
     second = {'swap': 'RENAME COLUMN a TO b, RENAME COLUMN b TO a', 'made': 'DROP PRIMARY KEY, CHANGE a old_a int NOT NULL, ADD COLUMN a int NOT NULL AUTO_INCREMENT PRIMARY KEY',
-              'again': 'DROP PRIMARY KEY, DROP COLUMN a, ADD COLUMN a int NOT NULL DEFAULT 7, ADD PRIMARY KEY (a, b)', 'mirror': 'RENAME COLUMN a TO b, RENAME COLUMN b TO a', 'whole': 'MODIFY a bigint NOT NULL', 'refill': 'CHANGE a nid bigint NOT NULL',
-              **{t: f'MODIFY v varchar(9); UPDATE {t} SET v = NULL WHERE a = 11' for t in ('stuck', 'late')}}
+              'again': 'DROP PRIMARY KEY, DROP COLUMN a, ADD COLUMN a int NOT NULL DEFAULT 7, ADD PRIMARY KEY (a, b)', 'mirror': 'RENAME COLUMN a TO b, RENAME COLUMN b TO a', 'whole': 'MODIFY a bigint NOT NULL'}
     try:
         sql('DROP DATABASE IF EXISTS kt_m; CREATE DATABASE kt_m; USE kt_m; ' + ' '.join(
             f"CREATE TABLE {t} (a int NOT NULL, b int NOT NULL, v varchar(9), PRIMARY KEY (a, b)); INSERT INTO {t} VALUES {"(1, 2, 'x'), (2, 1, 'y')" if t == 'mirror' else "(11, 5, 'x'), (12, 6, 'y')"};" for t in tabs))
         was = sql('SELECT * FROM kt_m.whole ORDER BY a')
-        for n, mig in (('m1', ' '.join(f'ALTER TABLE {t} ADD COLUMN w int;' for t in tabs) + ' '.join(f'ALTER TABLE {t} MODIFY v varchar(9) NOT NULL, ADD UNIQUE u (v);' for t in ('stuck', 'late'))
-                        + " TRUNCATE TABLE refill; INSERT INTO refill VALUES (1, 1, 'n', 1); CREATE TABLE born (a int PRIMARY KEY)"), ('m2', ' '.join(f'ALTER TABLE {t} {x};' for t, x in second.items()) + ' ALTER TABLE born CHANGE a nid bigint NOT NULL'), ('m3', 'ALTER TABLE late ADD COLUMN z int')):
+        for n, mig in (('m1', ' '.join(f'ALTER TABLE {t} ADD COLUMN w int;' for t in tabs)), ('m2', ' '.join(f'ALTER TABLE {t} {x};' for t, x in second.items()))):
             db.new_mark('shop', n, 'release')
             (tmp_path / 'm.sql').write_text(mig)
             mark(n)['slices'] = code.save_slices('shop', n, {'r': {'items': touched_cmd(types.SimpleNamespace(files=str(tmp_path / 'm.sql')))['items']}})
             sql(f"USE kt_m; UPDATE whole SET v = 'q' WHERE a = 11; {mig}")
-        now = sql('SHOW CREATE TABLE kt_m.stuck; SELECT * FROM kt_m.stuck')
-        assert not back('m1', ['kt_m']) and sql('SHOW CREATE TABLE kt_m.stuck; SELECT * FROM kt_m.stuck') == now
-        why = {f['table']: f['why'] for f in db.RESTORE_FALLBACK}
-        assert sorted(why) == ['kt_m.again', 'kt_m.late', 'kt_m.made', 'kt_m.mirror', 'kt_m.stuck', 'kt_m.swap'] and 'newer mark' in why['kt_m.late'] and 'newer' not in why['kt_m.stuck']
-        assert sql('SELECT * FROM kt_m.whole ORDER BY a') == sql('SELECT * FROM kt_m.refill ORDER BY a') == was and not sql("SHOW TABLES IN kt_m LIKE 'born'")
+        assert not back('m1', ['kt_m'])
+        assert sorted(f['table'] for f in db.RESTORE_FALLBACK) == ['kt_m.again', 'kt_m.made', 'kt_m.mirror', 'kt_m.swap'] and sql('SELECT * FROM kt_m.whole ORDER BY a') == was
     finally:
         sql('DROP DATABASE IF EXISTS kt_m')
 
@@ -650,7 +648,7 @@ def test_tenant_plan_clone_and_drop(monkeypatch, tmp_path):
         if "`name` = 'neo'" in q:
             return [['7']]
         return [] if q.startswith(('CREATE DATABASE', 'DROP DATABASE')) or 'SCHEMATA' in q or 'MAX(' in q else sql(e, q, *a)
-    body = 'DELIMITER ;;\n-- Table structure for table `x`\nCREATE TABLE `INNER` (\nINSERT INTO `log` VALUES (9);\nDELIMITER ;\n'
+    body = 'DELIMITER ;;\n-- Table structure for table `x`\nCREATE TABLE `INNER` (\nINSERT INTO `log` VALUES (9);\nDELIMITER ;\n'   # code, no table of the dump
     big, small, one, end = section('LOG', 5, body), section('log', 0), section('a', 1), f"--\n-- Dumping routines for database 'neo'\n--\n{body}-- Dump completed\n"
     kept = {'log': '5', 'a': '1'}
     with monkeypatch.context() as mp:

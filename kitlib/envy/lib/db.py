@@ -3,7 +3,7 @@ Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)
 
 Module-level state: SHELL_OUT, HOOK_OUT (last shell/hook output lines), SCOPE_WARN, RESTORE_FALLBACK, SEED_BAD,
 GONE_MARKS, MISCONFIGURED, MARK_MAX (computed on first use). Helpers return status strings/lines so callers print them.
-Sections: L26-91 base · L94-217 hooks · L220-588 marks · L591-730 seed"""
+Sections: L26-91 base · L94-217 hooks · L220-582 marks · L585-724 seed"""
 import datetime, json, os, re, subprocess, time, uuid
 import os.path as osp
 
@@ -510,15 +510,9 @@ def restore_db(e, m, schemas, plan, use_tool=False):
                 db_presets.db_sql(e, f'{free}RENAME TABLE {_qt(to)} TO {_qt(was)}')
             except Exception as x:
                 return f'{to} not renamed back to {was}: {first_line(x)}'
-        stay, seen = set(), set()   # left as they are by a newer step; worked on by one
         for s in _x(plan.get('steps')):
-            j = db_presets.db_fb(e, 'structure', ['--dir', s.get('dir'), '--tables', ','.join(_x(s.get('tables'))), '--emptied', ','.join(_x(s.get('emptied'))), '--stay', ','.join(sorted(stay)), '--apply']) or {}
-            fell, tabs = {str(f.get('table')).lower(): f for f in _x(j.get('fallback'))}, {str(t).lower() for t in _x(s.get('tables'))}
-            whole = set() if j.get('error') else (stay & tabs) - set(fell)   # dropped or loaded whole by this step
-            RESTORE_FALLBACK = [f for f in RESTORE_FALLBACK if str(f.get('table')).lower() not in whole] + [
-                f | {'why': str(f.get('why')).replace('stays as it is now', "stays as a newer mark's step left it")} if t in seen else f for t, f in fell.items() if t not in stay]
-            stay = stay - whole | {t for t, f in fell.items() if str(f.get('why')).endswith('stays as it is now')}
-            seen |= tabs
+            j = db_presets.db_fb(e, 'structure', ['--dir', s.get('dir'), '--tables', ','.join(_x(s.get('tables'))), '--emptied', ','.join(_x(s.get('emptied'))), '--apply']) or {}
+            RESTORE_FALLBACK += _x(j.get('fallback'))
             at = next((y.get('pos') for y in _x(st.get('marks')) if y.get('name') == s.get('mark')), None)
             cut.update({t: at for t in _x(j.get('reloaded')) if at})   # newest step first: the oldest load wins
             if j.get('error') or not j.get('verified'):
