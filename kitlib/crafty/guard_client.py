@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L27-144 crash · L147-280 plain · L283-377 warm · L380-518 context · L521-620 waits
+Sections: L28-145 crash · L148-281 plain · L284-378 warm · L381-519 context · L522-621 waits
 """
 import json, os, re, sys, time, zlib
 import os.path as osp
@@ -18,6 +18,7 @@ DUE = T0 + (float(os.environ.get('KIT_GUARD_TIMEOUT_MS') or 0) or 29300) / 1000 
 NAME = f"kit-guard-py-{zlib.crc32(KIT.lower().encode('utf-8')):08X}"   # no hashlib (5 ms of every call); -py-: never a guard_server.py pipe (another wire)
 INPUT = ''
 ENV = {k: v for k, v in os.environ.items() if re.match(r'(?i)^(CLAUDE|KIT)_|^(TEMP|TMP|ANTHROPIC_BASE_URL)$', k)}   # ANTHROPIC_BASE_URL: a local model proxy's tool names
+ENV['KIT_ENV_NAMES'] = '\n'.join(n for n in os.environ if re.search(r'(?i)token|secret|pass|pwd|key|cred|cookie|dsn|auth', n))   # names only, never a value (guard_localenv.py _env_word)
 _dying = False
 HOOK = None
 COLD = []   # the cold guard of this call

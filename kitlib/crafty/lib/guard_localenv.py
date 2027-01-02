@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L21-30 helpers · L33-75 deployed-env · L77-175 large-writes · L177-348 secrets · L351-388 private files ·
-  L391-524 path words · L527-2224 private reads · L2227-2262 full-tests"""
+Sections: L21-30 helpers · L33-75 deployed-env · L77-175 large-writes · L177-353 secrets · L356-393 private files ·
+  L396-529 path words · L532-2229 private reads · L2232-2267 full-tests"""
 import functools
 import os
 import re
@@ -231,9 +231,10 @@ _ENV_DUMP = re.compile(r'(?:' + _AT.replace(r'[;&|(`\n{=]', r'[;&|(`\n]|\{(?=\s)
                        r'|printenv(?:\s+-\S+)*\s+(?!(?:OLD)?PWD\b)\w*(?i:token|secret|passw|_pwd|key|cred|auth|cookie|dsn)\w*)|'
                        + _AT + r'(?i:get-childitem|gci|ls|dir)\s+(?i:env):\\?(?=[ \t]*(?:$|[\n;&|)])))')
 # env | grep WORD prints each variable whose name holds the word: judged by the secret-named ones set here (names only, no value is read)
-_SECRET_NAME = re.compile(r'(?i)^(?!(?:OLD)?PWD$).*(?:token|secret|pass|pwd|key|cred|auth(?!ors?(?:_|$)))')
-_ENV_WORD = re.compile(r'(?:' + _AT.replace(r'[;&|(`\n{=]', r'[;&|(`\n]|\{(?=\s)') + r'(?:printenv|env|set|export\s+-p|declare\s+-[px]+)(?:\s+-0|\s+--null)?)[ \t]*\|[ \t]*(?:e?grep|findstr)'
-                       r'((?:[ \t]+-[abce-uw-z]+)*)[ \t]+((?:\\.|[^\s;&|)`}"\'\\])+)([ \t]*\|[ \t]*cut[ \t]+-d ?=[ \t]+-f ?1(?![\d,-]))?')
+_SECRET_NAME = re.compile(r'(?i)^(?!(?:OLD)?PWD$).*(?:token|secret|pass|pwd|key|cred|cookie|dsn|auth(?!ors?(?:_|$)))')
+_ENV_WORD = re.compile(r'(?:' + _AT.replace(r'[;&|(`\n{=]', r'[;&|(`\n]|\{(?=\s)') + r'(?:printenv|env|set|export\s+-p|declare\s+-[px]+)(?:\s+-0|\s+--null)?)[ \t]*\|[ \t]*(e?grep|findstr)'
+                       r'((?:[ \t]+-[abce-uw-z]+)*)[ \t]+((?:\\.|[^\s;&|)`}"\'\\<>])+)((?:\\.|[^;&|)`}\n\\<>])*)'   # the word, then the rest of grep's arguments
+                       r'(\|[ \t]*(?:sort[ \t]*\|[ \t]*)?cut[ \t]+(?:-d ?=[ \t]+-f ?1|-f ?1[ \t]+-d ?=)(?![\d,-])|\|[ \t]*wc[ \t]+-l\b|(?<!\d)>[ \t]*/dev/null\b)?')
 _SHELL_C = re.compile(r'''\b(?:ba|z|da)?sh(?:\.exe)?\s+-\w*c\s+(?:"([^"]*)"|'([^']*)'|(\w+))''')
 _DOCKER_ENV = re.compile(_AT + r'(?:docker|podman)(?:\.exe)?\s+(?:(compose(?:\s+-[^\s;&|]+(?:\s+[^\s;&|-][^\s;&|]*)?)*?\s+(?:config|convert))|(?:(?:container|service)\s+)?inspect)(?=\s|$)([^;&|\n]*)|'
                          + _AT + r'docker-compose(?:\.exe)?(?:\s+-[^\s;&|]+(?:\s+[^\s;&|-][^\s;&|]*)?)*?\s+(?:config|convert)(?=\s|$)([^;&|\n]*)')
@@ -249,16 +250,20 @@ _KW_LINES = re.compile(r'(?m)^(?:[ \t]*(?:do|then|else|if|while|until|!)[ \t]*\r
 
 def _env_word(text):
     """The secret-named variables set here that an env | grep WORD in text would print (a count, a test and names only print none)."""
+    names = os.environ['KIT_ENV_NAMES'].split('\n') if 'KIT_ENV_NAMES' in os.environ else os.environ   # warm: guard_client.py sends the caller's
     for m in _ENV_WORD.finditer(text):
-        if m.group(3) or set(m.group(1)) & set('cql'):
+        if m.group(5) or set(m.group(2)) & set('cq' if m.group(1) == 'findstr' else 'cql'):   # findstr /l: literal
             continue
-        w = m.group(2).replace('\\|', '|')
-        try:
-            rx = re.compile(rf'(?<!\w)(?:{w})(?!\w)' if 'w' in m.group(1) else w, re.I)   # Windows gives Python its names in capitals
-        except re.error:
-            rx = re.compile(re.match(r'\^?\w*', w).group(0), re.I)
-        if hit := sorted(n for n in os.environ if _SECRET_NAME.search(n) and rx.search(n + '=')):
-            return hit
+        for w in [m.group(3)] + re.findall(r'(?<=\s)(?:-[a-df-z]*e[ \t]*|--regexp[= ])((?:\\.|[^\s\\])+)', m.group(4)):
+            w = w.replace('\\|', '|').replace('""', '')
+            try:
+                if '[[:' in w or len(re.findall(r'[*+?{]', w)) > 6:   # no Python form, or slow: judged by its first letters
+                    raise re.error('')
+                rx = re.compile(rf'(?<!\w)(?:{w})(?!\w)' if 'w' in m.group(2) else w, re.I)   # Windows gives Python its names in capitals
+            except re.error:
+                rx = re.compile(re.match(r'\^?\w*', w).group(0), re.I)
+            if hit := sorted(n for n in names if _SECRET_NAME.search(n) and rx.search(n + '=')):
+                return hit
     return []
 
 
