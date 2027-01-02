@@ -498,7 +498,7 @@ def test_served_browser(engines, monkeypatch):   # a real headless chromium: one
         if not osp.exists(tok):
             break
         time.sleep(0.5)
-    end = time.time() + 15   # the token goes once the tree is killed: a killed browser process needs a moment more on a loaded machine
+    end = time.time() + 60   # the token goes once the tree is killed: a killed browser process took over 15 s to end on a loaded machine
     while (left := [p for p in held if p.is_running()]) and time.time() < end:   # pid and start time: a pid given to another program is none of ours
         time.sleep(0.25)
     assert re.match(r'^[0-9a-f]{48}$', t1) and same and not osp.exists(tok) and not osp.exists(osp.join(d, f'pw-{port}.used'))
