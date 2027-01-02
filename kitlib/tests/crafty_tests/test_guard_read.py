@@ -253,7 +253,8 @@ def test_no_command_prints_a_private_file(tmp_path, monkeypatch):   # revy-2391:
               "true # x; cat <<'E'\nsort e/.env\nE",
               "cat > t.sh <<'E'\nsort e/.env\nE\nbash t.sh",
               'echo "sort e/.env" > t.sh; bash t.sh',
-              'ssh(){ shift; sort "$@"; }; ssh -i e/.env',
+              'ssh(){ shift; sort "$@"; }; ssh -i e/.env', 'KIT_DECISION=$(sort e/.env) ssh h', 'KIT_DECISION=.env ssh -o ProxyCommand=\'sort e/$KIT_DECISION >&2\' h', 'KIT_DECISION=dec-env ssh -i k/server.pem h -o ProxyCommand=\'sort e/.$(printenv | sed -n s/^KIT_D.*=dec-//p) >&2\'', 'KIT_DECISION=dec-a ssh -i k/server.pem -F c h',
+              'grep "" do KIT_DECISION=dec-a ssh -i k/server.pem x', 'x=(KIT_DECISION=dec-a ssh -i k/server.pem h); cat $x',
               'git mv e/.env x.txt; sort x.txt',
               'git add -f e/.env; git diff --cached',
               'git commit -m x e/.env; git show',
@@ -269,7 +270,7 @@ def test_no_command_prints_a_private_file(tmp_path, monkeypatch):   # revy-2391:
         assert 'iglob=!' in run(c)['prefix'] or '--exclude=' in run(c)['prefix'], c
     for c in ('ls -la e/.env', 'test -f e/.env && echo yes', '[ -f e/.env ] || echo KEY=x > e/.env', 'rm e/.env', 'git status -s e/.env', 'git commit -m "never read e/.env"', 'cd e; grep -n "\\.env" ok.txt',
               'sort src/secret_store.py src/.env.example', 'wc -l e/.env', 'echo "copy it to e/.env"', "find . -name '.env'", 'ls -d e/.e* | head -3', "bash -c 'sort a.py'", 'curl -s https://example.com/.env',
-              "find d -name '*.py' | xargs sort", 'grep -rn secret d', "cat > t.txt <<'E'\ncopy e/.env first\nE", 'ssh -i k/server.pem h ls', 'python -X utf8 kitlib/bossy/bossy.py learn -Text "see s/kit.local.json first"', 'python x.py "count(*) of s/*"',
+              "find d -name '*.py' | xargs sort", 'grep -rn secret d', "cat > t.txt <<'E'\ncopy e/.env first\nE", 'ssh -i k/server.pem h ls', "KIT_DECISION=dec-a ssh -i k/server.pem -p 22 -o BatchMode=yes u@h 'ls x'", "KIT_DECISION='dec-a' scp -i k/server.pem a.py h:/x", 'KIT_DECISION=dec-a ssh -i k/server.pem $HOST ls | tail', 'python -X utf8 kitlib/bossy/bossy.py learn -Text "see s/kit.local.json first"', 'python x.py "count(*) of s/*"',
               'python kitlib/bossy/kitbag.py lint --org-terms s/kit.local.json', 'for m in a:1; do echo ${m%%:*}; done; sort a.py', 'du -sm s/* | sort -rn', '''python -c "import re; re.sub('.*', 'x', 'y')"''',
               'grep -q KEY e/.env',
               'cp -n src/.env.example e/.env',

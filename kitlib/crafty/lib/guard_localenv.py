@@ -4,7 +4,7 @@ synthetic data, scratch schema on a shared DB, big import, full dump or copied d
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
 Sections: L21-30 helpers · L33-75 deployed-env · L77-175 large-writes · L177-354 secrets · L357-394 private files ·
-  L397-530 path words · L533-2230 private reads · L2233-2268 full-tests"""
+  L397-530 path words · L533-2231 private reads · L2234-2269 full-tests"""
 import functools
 import os
 import re
@@ -975,6 +975,7 @@ def private_read(raw, cwd, wide=False, skips=None):
     wide: the stricter look (links, words that may be empty or unknown, git's own lists); it only adds to the plain one (private_command)."""
     text = _docs(re.sub(r'\\\r?\n', '', str(raw or '')).replace('\r\n', '\n'), _written)
     text = _py_docs(text)
+    text = re.sub(r'''\A\s*KIT_DECISION=(?:dec-[\w-]+|"dec-[\w-]+"|'dec-[\w-]+')[ \t]+(?=(?:ssh|scp|sftp)(?:[ \t]+(?:-o[ \t]*(?:BatchMode|ConnectTimeout|StrictHostKeyChecking|UserKnownHostsFile|IdentitiesOnly|LogLevel|ServerAlive\w+)=[\w./:~-]+|-[46ACNnqrTtvx]+|-[pP]\d+|-[iLlPp][ \t]+(?:"[\w./~][^"$`\\\n]*"|'[\w./~][^'\n]*'|[\w./~][\w./:@~,+-]*)))*[ \t]+["']?(?:[\w.-]+@)?(?:\$\w+|\$\{\w+\}|[\w./~][\w./:@~-]*)["']?(?:[ \t]+["']?[\w./~]|[ \t]*(?:\Z|[\n;&|<>]|\d>)))(?![\s\S]*KIT_DECISION)''', '', text)   # first word only; plain options only: a local program (ProxyCommand, -F, -S) gets the word's value
     stores = {re.split(r'[\\/]', p.rstrip('\\/'))[-1].lower() for p in secret_paths()}
     quotes = r"""("(?:[^"\\]|\\.)*"|(?<!\$)'[^']*')|(\$')"""
     left, mixed = [_PRIV_NODES], "$'" in text and bool(re.search(r'(?:^|\s)#|<<', text) or any(m.group(2) for m in re.finditer(quotes, text)))
