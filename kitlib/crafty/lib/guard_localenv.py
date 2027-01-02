@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L21-30 helpers · L33-75 deployed-env · L77-175 large-writes · L177-325 secrets · L328-365 private files ·
-  L368-501 path words · L504-2201 private reads · L2204-2239 full-tests"""
+Sections: L21-30 helpers · L33-75 deployed-env · L77-175 large-writes · L177-356 secrets · L359-396 private files ·
+  L399-532 path words · L535-2232 private reads · L2235-2270 full-tests"""
 import functools
 import os
 import re
@@ -226,37 +226,68 @@ _TOKEN_PRINT = re.compile(r'(?:^|[;&|(`\n{=]|\$\()\s*(?:&\s*)?(?:(?:\w+=\S*|time
 # a command whose output is environment values: a dump of the variables, a container's or a compose file's filled-in ones
 _AT = _TOKEN_PRINT.pattern.split(r'(?:(?:gh|glab)')[0]   # a command's start, as for the token printers
 _ENV_DUMP = re.compile(r'(?:' + _AT.replace(r'[;&|(`\n{=]', r'[;&|(`\n]|\{(?=\s)')   # ${env}, X=env, --type=set start no command
-                       + r'(?:(?:printenv|env|set|export\s+-p|declare\s+-[px]+)(?:\s+-0|\s+--null)?(?=[ \t]*(?:$|[\n;&|)`}]|\d?>))'
-                       r'(?![ \t]*\|[ \t]*(?:(?:e?grep|findstr)(?:[ \t]+-[abce-uw-z]+)*[ \t]+["\']?\^?(?!\w*(?i:token|secret|pass|pwd|key|cred|auth))[A-Za-z_]{2}|wc[ \t]+-l\b|(?:sort[ \t]*\|[ \t]*)?cut[ \t]+-d ?["\']?=["\']?[ \t]+-f ?1(?![\d,-])))'
+                       + r'(?:(?:docker|podman)(?:\.exe)?\s+(?:compose\s+)?exec\s+(?:-(?:[uwe]|-user|-workdir|-env|-env-file|-index)\s+(?!-)\S+\s+|-\S+\s+)*[^\s;&|-]\S*\s+)?'
+                       r'(?:(?:printenv|env|set|export\s+-p|declare\s+-[px]+)(?:\s+-0|\s+--null)?(?=[ \t]*(?:$|[\n;&|)`}]|\d?>|(?<=[ \t])#))(?![ \t]*[1&]?>[ \t]*/dev/null\b)'
+                       r'(?![ \t]*\|[ \t]*(?:(?:sort(?:[ \t]+-[fru]+)?[ \t]*\|[ \t]*)?(?:e?grep|findstr)(?!(?:\\\||[^|;&\n>)`#]|(?<![ \t])#)*(?:(?i:token|secret|pass|pwd|key|cred|auth)|[ \t]-[\w-]*[vz]))(?:[ \t]+-[abceg-uw-y]+)*[ \t]+["\']?\^?[A-Za-z_]{2}|wc[ \t]+-l\b|(?:sort[ \t]*\|[ \t]*)?cut[ \t]+-d ?["\']?=["\']?[ \t]+-f ?1(?![\d,-]|[^|;&\n]*--c)))'
                        r'|printenv(?:\s+-\S+)*\s+(?!(?:OLD)?PWD\b)\w*(?i:token|secret|passw|_pwd|key|cred|auth|cookie|dsn)\w*)|'
                        + _AT + r'(?i:get-childitem|gci|ls|dir)\s+(?i:env):\\?(?=[ \t]*(?:$|[\n;&|)])))')
-_SHELL_C = re.compile(r'''\b(?:ba|z|da)?sh(?:\.exe)?\s+-\w*c\s+(?:"([^"]*)"|'([^']*)'|(\w+))''')
+# env | <filter> that leaves names, a count, or the variables asked for by name: a quoted list of names (a wildcard only after two letters) with no word of a secret, and nothing after it
+_ENV_FILTER = re.compile(r"""\|[ \t]*(?:sort(?:[ \t]+-[fru]+)?[ \t]*\|[ \t]*)?(?:(?:(?:e?grep|findstr)(?:[ \t]+-[abceg-uw-yEFGP]+)*[ \t]+(["'])(?![^"'\n]*(?i:token|secret|pass|pwd|key|cred|auth))"""
+                         r"""\^?\(?\^?[A-Za-z_]{2}(?:[\w=-]| (?=[A-Za-z_]{2})|\$(?=\\{0,2}\||\)|["'])|\.\*|\[[^\]"'\n]*\][*+]?|\)|\\{0,2}\|\^?[A-Za-z_]{2})*\1|"""
+                         r"""sed[ \t]+(?:-e[ \t]+)?(["'])s/=\.\*\$?/[^/&\\"'$`\n]*/g?\2|awk[ \t]+-F[ \t]*(["']?)=\3[ \t]+(["'])\{[ \t]*print[ \t]+\\?\$1[ \t]*\}\4|"""
+                         r"""cut[ \t]+-f ?1[ \t]+-d ?(["']?)=\5|wc[ \t]+-[lcw])(?=[ \t]*(?:$|[\n;&|)`}#]|\d?>))|e?grep[ \t]+-(?=[a-dg-ln-zE]*[cq])[a-zE]+(?=[ \t]))""")
+_ENV_STAGE = re.compile(r"""\|[ \t]*(?:e?grep|findstr)(?!(?:"[^"\n]*"|'[^'\n]*'|[^|\n"'])*[ \t]-(?:\w*[ozP]|-(?:only|null|perl)))(?=[ \t])(?:[^|;&\n<>()`$"'#\\]|"(?:[^"\n$`\\]|\\[^"\n$`\\])*"|'[^'\n]*')*(?:\|[ \t]*sort(?:[ \t]+-[fru]+)?[ \t]*)?(?=\|[ \t]*(?:wc[ \t]+-[lcw]|cut[ \t]+(?:-d ?(["']?)=\1[ \t]+-f ?1|-f ?1[ \t]+-d ?(["']?)=\2)|sed[ \t]+(["'])s/=\.\*\$?/[^/&\\"'$`\n]*/g?\3|awk[ \t]+-F[ \t]*(["']?)=\4[ \t]+(["'])\{[ \t]*print[ \t]+\\?\$1[ \t]*\}\5)[ \t]*(?:$|[\n;&|)`}])|(?<=[ \t])[1&]?>[ \t]*/dev/null\b)""")   # env | grep TOKEN | cut -d= -f1: names or a count
+_SHELL_C = re.compile(r'''\b(?:ba|z|da)?sh(?:\.exe)?["']?\s+(?:-\S+\s+)*?-\w*c\s+(?:"((?:[^"\\]|\\[\s\S])*)"|'([^']*)'|(\w+))''')
+_SHELL_QUOTED = re.compile(r'''\w+(?:\.exe)?["']\s+-''')   # "C:/../bash.exe" -c: the path ends its quotes
 _DOCKER_ENV = re.compile(_AT + r'(?:docker|podman)(?:\.exe)?\s+(?:(compose(?:\s+-[^\s;&|]+(?:\s+[^\s;&|-][^\s;&|]*)?)*?\s+(?:config|convert))|(?:(?:container|service)\s+)?inspect)(?=\s|$)([^;&|\n]*)|'
                          + _AT + r'docker-compose(?:\.exe)?(?:\s+-[^\s;&|]+(?:\s+[^\s;&|-][^\s;&|]*)?)*?\s+(?:config|convert)(?=\s|$)([^;&|\n]*)')
 _NAMES_ONLY = re.compile(r'(?:^|\s)(?:--(?:services|volumes|images|profiles|networks|hash|quiet)\b|-q\b)')
 
 
-# an escaped character, a comment, a quoted text: where a word shell -c is not a command
-_QUOTE_OR_COMMENT = re.compile(r'''\\.|(?:(?<=\s)|^)#[^\n]*|"(?:[^"\\]|\\.)*"|'[^']*\'''', re.S | re.M)
+# $( .. ) or a backtick pair: a command of its own, in a quoted text too
+_SUBST = re.compile(r'(?<!\\)(?:\$\(((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)|`((?:[^`\\]|\\.)*)`)')
+# an escaped quote or backslash (not \bash, C:\bin\bash), a comment, a quoted text: where a word shell -c is not a command
+_QUOTE_OR_COMMENT = re.compile(r'''\\[\\"']|(?:(?<=\s)|^)#[^\n]*|"(?:[^"\\]|\\.)*"|'[^']*\'''', re.S | re.M)
+
+
+_EMPTY_TEST = re.compile(r'(?:^|[;&|(\n!\'"]|\b(?:if|elif|while|until|then|do|else)[ \t])[ \t]*(?:\[\[?|test)[ \t]+(?:![ \t]+)?(-[nz][ \t]+)?"$')   # [ -n ", [ ", test -z ": a test where a command starts
+# the unwrapped form: the inner command on a line of its own, then the test of "$_"
+_HOISTED_TEST = re.compile(r'(?m)^(?![^\n]*(?:>|\btee\b))[^\n]*\n(?=[ \t]*(?:(?:if|elif|while|until)[ \t]+)?(?:\[\[?|test)[ \t]+(?:![ \t]+)?(?:-[nz][ \t]+"\$_"|"\$_"[ \t]*(?:\]|!?==?[ \t]|$)))')
 
 
 _KW_LINES = re.compile(r'(?m)^(?:[ \t]*(?:do|then|else|if|while|until|!)[ \t]*\r?\n)+')
 
 
-def _env_print(cmd, raw):
-    """The deny text of a command that prints environment values, else ''."""
+def _env_print(cmd, raw, lifted=False):
+    """The deny text of a command that prints environment values, else ''. lifted: unwrapped text (guard_unwrap): its $( .. ) stand on lines of their own, its quotes are gone."""
     if not re.search(r'(?i)env|set|export|declare|docker|podman', f'{cmd} {raw}'):   # every pattern below needs one; they are slow on a long run of keywords
         return ''
+    cmd, raw = (re.sub(r'(?<=[ \t])2>[ \t]*/dev/null(?![\w/.])', '', t) for t in (cmd, raw))   # errors thrown away change no output
     bare = re.sub(_g('_HS_RX'), ' ', re.sub(_g('_HD_RX'), lambda h: ' ' + h.group(3) + '\n', raw))   # a here-doc note runs nothing; its opening line does
     cmd, raw, bare = (_KW_LINES.sub('!\n', t) for t in (cmd, raw, bare))   # after the here-docs: an end line may be a keyword
-    mask = _QUOTE_OR_COMMENT.sub(lambda q: q.group(0)[0] + '_' * (len(q.group(0)) - 1), bare)
-    for m in _SHELL_C.finditer(bare):   # sh -c '..': judged as its own command, not where it is quoted text
-        if mask[m.start()] != '_' and (why := _env_print(x := next(filter(None, m.groups()), ''), x)):
+    code = _QUOTE_OR_COMMENT.sub(lambda q: ' ' * len(q.group(0)) if q.group(0)[0] == '#' else q.group(0), bare)
+    if re.search(r'\besac\b', code):   # same length: the ) of a case label closes no $( .. )
+        code = re.sub(r'(;;|\bin\b)(\s*\(?[\w|*.-]+)\)', lambda q: q.group(1) + ' ' * (len(q.group(2)) - 1) + '; ', code)
+    subst = [] if lifted else list(_SUBST.finditer(_QUOTE_OR_COMMENT.sub(lambda q: ' ' * len(q.group(0)) if q.group(0)[0] == "'" else q.group(0), code)))   # '$(x)' runs nothing; a quoted word inside $( .. ) stays
+    for m in subst:
+        if (t := _EMPTY_TEST.search(code[max(0, m.start() - 60):m.start()])) and (t.group(1) or re.match(r'"[ \t]*(?:\]|!?==?[ \t]|[;&\n]|$)', code[m.end():m.end() + 20])) and not re.search(r'>|\btee\b', m.group(0)):
+            continue   # [ -n "$(..)" ]: only whether it is empty
+        if why := _env_print(_g('strip_data')(x := code[slice(*m.span(m.lastindex or 0))]), x):
+            return why
+    outer = bare
+    for m in reversed(subst):   # judged above: its quotes must not open or close the outer ones
+        outer = outer[:m.start()] + '_' * len(m.group(0)) + outer[m.end():]
+    mask = _QUOTE_OR_COMMENT.sub(lambda q: q.group(0)[0] + '_' * (len(q.group(0)) - 1), outer)
+    for m in filter(None, (_SHELL_C.match(outer, s.start()) for s in re.finditer(r'\b(?:ba|z|da)?sh(?=[.\s"\'])', outer) if mask[s.start()] != '_' or outer[s.start() - 1:s.start()] in ('/', '\\') and _SHELL_QUOTED.match(outer, s.start()))):   # sh -c '..': judged as its own command, not where it is quoted text
+        if (why := _env_print(_g('strip_data')(x := re.sub(r'\\(["\\$`])', r'\1', m.group(1)) if m.group(1) else next(filter(None, m.groups()), '')), x)):
             return why
     label = lambda t: re.sub(r'(;;|\bin\b)\s*\(?[\w|*.-]+\)', r'\1; ', t) if re.search(r'\besac\b', t) else t   # a case label runs nothing
-    plain = re.sub(r"""(["'])(\^?\w+=?)\1""", r'\2', label(raw))   # env | grep '^KIT_': a quoted name judged as typed
-    hit = bool(_ENV_DUMP.search(label(cmd))) and (not raw or bool(_ENV_DUMP.search(re.sub(r'''(["'])(?:(?!\1).)*\1''', '""', plain))))
+    typed = lambda t: re.sub(r'''(["'])(?:(?!\1).)*\1''', '""', re.sub(r"""(["'])(\^?\w+=?|=)\1""", r'\2', _ENV_FILTER.sub('| wc -l ', _ENV_STAGE.sub('', label(t)))))   # env | grep '^KIT_': a quoted name judged as typed
+    hit = bool(_ENV_DUMP.search(label(cmd))) and (not raw or bool(_ENV_DUMP.search(typed(raw))))
+    hit = hit or 'printenv' in bare and any(re.search(r'printenv\s+(?:-\S+\s+)*\w', m.group(0)) for m in _ENV_DUMP.finditer(typed(_QUOTE_OR_COMMENT.sub(lambda q: q.group(0) if re.fullmatch(r'''\\.|(["'])\w+\1''', q.group(0)) else '""', bare))))   # printenv 'NAME': cmd holds no quoted name
     for m in _DOCKER_ENV.finditer(cmd):
+        if re.search(r'(?<![\d&])1?>[ \t]*/dev/null\b', m.group(2) or m.group(3) or ''):   # only whether it exists or is valid
+            continue
         if m.group(2) is not None and not m.group(1):   # inspect: a format naming other fields passes
             f = re.findall(r"""(?:--format|-f)(?:=|\s*)(?:'([^']*)'|"([^"]*)"|(\{\{\S*))""", raw)
             hit = hit or not f or any(re.search(r'\.Config\b(?!\.(?:Image|Labels|ExposedPorts)\b)|\.Spec\b|\.Env\b|\{\{-?\s*(?:json\s+)?\.\s*-?\}\}|^json$', next(filter(None, x), '')) for x in f)

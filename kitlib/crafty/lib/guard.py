@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-242 helpers · L245-322 shell parse · L325-551 ps parse · L554-1226 guard state · L1229-1252 entry"""
+Sections: L31-242 helpers · L245-322 shell parse · L325-551 ps parse · L554-1227 guard state · L1230-1253 entry"""
 import copy, inspect, json, os, re, sys, time
 import os.path as osp
 
@@ -1204,7 +1204,8 @@ class _Guard(_FileRules, _CommandRules):
         self.check_hooks()
         if why := gl._sql_cli(a):
             self.deny(why)
-        if (gl._TOKEN_PRINT.search(self.cmd) or gl._env_print(self.cmd, flat)) and (why := gl.check_secrets(dict(a, raw=''))):   # bash -c "gh auth token"
+        shown = gl._HOISTED_TEST.sub('', re.sub(r'(?<=[ \t])2>[ \t]*/dev/null(?![\w/.])', '', flat))   # [ -n "$(..)" ] prints nothing; the typed text is judged too
+        if (gl._TOKEN_PRINT.search(self.cmd) or gl._env_print(strip_data(shown), shown, lifted=True)) and (why := gl.check_secrets(dict(a, raw=''))):   # bash -c "gh auth token"
             self.deny(why)
         kills = '\n'.join(re.findall(r'(?im)^(?:p?kill|killall|taskkill|stop-process)(?:\.exe)?\s[^$%\n]*$', flat))   # arch-ok: matches agents' commands; $P, %1: the typed text shows whose it is
         if kills and gb.base_mode('kill') == 'on' and (why := gb.kill_why(kills, self.tn != 'Bash', self.here)):
