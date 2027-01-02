@@ -528,6 +528,18 @@ def test_a_re_added_mr_of_a_failed_task_is_its_fix_only_after_a_remove(failed_ta
     assert 'NOTE: w!1 was on' not in out and fixes() == ['w!1'], out
 
 
+@pytest.mark.parametrize('status', ['in test', 'promoted'])
+def test_a_done_record_takes_no_fix_mark(failed_task, monkeypatch, status):
+    """Its MR given again after it moved the task: a mark would count as the fix of the next failure (deploy intest)."""
+    from bossy.lib import track
+    failed_task[0]['F1'] = status
+    monkeypatch.setattr(track.config.conf(), 'tracker_type', 'clickup', raising=False)
+    jsonio.update_tracking(lambda t: t['tasks']['F1'].update(done=True, fixedMrs=['w!1'], routes=[{'to': 'gone-run', 'kind': 'run'}]))
+    out = '\n'.join(track.run_track('add', task='F1', mrs=['w!1']))
+    o = jsonio.read_tracking()['tasks']['F1']
+    assert not o.get('routedMrs') and not track.has_fix('F1', o) and 'NOTE: w!1 was on' not in out, out
+
+
 def test_a_linked_fix_counts_like_a_routed_one(failed_task, monkeypatch):
     from _kit import jsonio
     from bossy.lib import deploy_intest, track
