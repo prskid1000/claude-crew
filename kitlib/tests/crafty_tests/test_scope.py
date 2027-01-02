@@ -1,6 +1,6 @@
 """scope (crafty/lib/scope.py): area globs, the post-hoc WATCH, the -Mrs plan, the scope word (spec merge, tracker statuses: test_task_items.py).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area scope. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import datetime as dt, json, re
+import datetime as dt, importlib.util, json, re
 import os.path as osp
 
 import pytest
@@ -142,3 +142,16 @@ def test_crafty_scope(scope_env, monkeypatch, check):
     """Area scope: outside-glob files flag once, open MRs are re-asked after 30 min, and a scope decision clears the flag."""
     scope_env['mp'] = monkeypatch
     assert SCOPE[check](scope_env)
+
+
+def test_scope_first_loaded_under_a_fake_tracking_reader_keeps_none_of_it(scope_env, monkeypatch, capsys):
+    """2 Jan: another test's fake was in place at scope.py's first import, and every later scope test of that process read it."""
+    from _kit import jsonio
+    spec = importlib.util.spec_from_file_location('scope_loaded_late', scope_env['sc'].__file__)
+    late = importlib.util.module_from_spec(spec)
+    with monkeypatch.context() as mp:
+        mp.setattr(jsonio, 'read_tracking', lambda: {'automerge': {}})
+        spec.loader.exec_module(late)
+    capsys.readouterr()
+    late.scope(mrs='java!5', json_=True)
+    assert json.loads(capsys.readouterr().out)[0]['outside'] == ['rm/api/src/Inv.java']

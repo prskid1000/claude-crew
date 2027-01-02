@@ -2,13 +2,14 @@
 -Mrs: each MR's files and OUT-OF-AREA; none: one WATCH line for MRs merged outside their logged area.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); the verb returns 0.
 
-Sections: L18-23 scope_outside · L26-30 _mr_call · L33-39 _files_of · L42-136 scope"""
+Sections: L19-24 scope_outside · L27-31 _mr_call · L34-40 _files_of · L43-137 scope"""
 import datetime as dt, json, re, time
 import os.path as osp
 
 from _kit import cli, clock, decisions, host as khost, params, status
 from _kit.config import split_list
-from _kit.jsonio import read_json, read_tracking, write_atomic
+from _kit import jsonio
+from _kit.jsonio import read_json, write_atomic
 from _kit.log import read_log, write_log
 from _kit.paths import glob_rx, kit_path, kit_stamp
 
@@ -56,7 +57,7 @@ def scope(*, mrs='', days: int = 7, json_: bool = False):
 
     def covered(c):   # a person's scope word, or the owner's question-box yes naming those files; a later no of either kind beats both
         br, out, at = str(c.get('branch') or ''), c.get('outside') or [], lambda d: str(d.get('answeredAt') or '')
-        tasks = read_tracking()['tasks']
+        tasks = jsonio.read_tracking()['tasks']
         keys = item_keys([br, c.get('mr')], tasks)   # its branch, MR and task, as decide check counts them
         hit = [d for d in words if keys & _rec_keys(d)
                and ((not (n := asked_files(d)[1]) or n & set(c.get('outside') or [])) if _negative(d) else ('files' not in d or bool(d['files']) and set(c.get('outside') or []) <= set(d['files'])))]   # a No about other files is none
