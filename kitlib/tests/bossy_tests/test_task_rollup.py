@@ -494,8 +494,10 @@ def test_a_route_to_a_gone_run_rings_for_an_open_task_only(failed_task, monkeypa
         assert 'HOLD F1: routed to' in (out := run()) and 'DANGLING' not in out and not sets   # one route still lives
         jsonio.update_tracking(lambda t: t['tasks']['F1'].update(done=False, routedMrs=[], routes=[None, {'to': 'gone-run', 'kind': 'run'}]))
         assert 'HOLD' not in run() and rec()['done'] and not sets
-    if rings:   # its MR was tracked before: the alert's own command clears it
-        jsonio.update_tracking(lambda t: t['tasks']['F1'].update(fixedMrs=['w!1']))   # used once, and the task did not fail since
+    if rings:   # its MR was tracked before: the add names the command that clears it
+        jsonio.update_tracking(lambda t: t['tasks']['F1'].update(fixedMrs=['w!1']))   # used once
+        assert 'track remove -Task F1 -Mrs w!1' in '\n'.join(track.run_track('add', task='F1', mrs=['w!1'])) and 'DANGLING' in run()
+        track.run_track('remove', task='F1', mrs=['w!1'])
         track.run_track('add', task='F1', mrs=['w!1'])
         assert 'w!1' in (rec().get('routedMrs') or []) or rec()['done']
         assert 'DANGLING' not in run()
@@ -512,13 +514,12 @@ def test_a_deleted_task_with_a_gone_route_is_dropped(failed_task, monkeypatch):
     assert 'DROPPED F1' in out and 'DANGLING' not in out, out
 
 
-@pytest.mark.parametrize('status, mark', [('failed testing', {}), ('in progress', {'failedQa': True}), ('in progress', {'envRuns': [{'fail': 1, 'tested': '2026-12-01T10:00:00Z'}]}), ('', {})])
-def test_a_re_added_mr_of_a_failed_task_is_its_fix_only_after_a_remove(failed_task, monkeypatch, status, mark):
-    """It may be the MR that failed: the add says so and names the way; in progress: a fix round started by a launch."""
+@pytest.mark.parametrize('status', ['failed testing', 'in progress', ''])
+def test_a_re_added_mr_is_the_fix_only_after_a_remove(failed_task, monkeypatch, status):
+    """It may be the MR that failed, whatever the status says now: the add says so and names the way."""
     from bossy.lib import track
     failed_task[0]['F1'] = status
     monkeypatch.setattr(track.config.conf(), 'tracker_type', 'clickup', raising=False)
-    jsonio.update_task_index('F1', lambda x: x.update(mark))
     jsonio.update_tracking(lambda t: t['tasks']['F1'].update(routes=[{'to': 'gone-run', 'kind': 'run'}]))
     fixes = lambda: jsonio.read_tracking()['tasks']['F1'].get('routedMrs') or []
     out = '\n'.join(track.run_track('add', task='F1', mrs=['w!1']))
@@ -538,19 +539,6 @@ def test_a_done_record_takes_no_fix_mark(failed_task, monkeypatch, status):
     out = '\n'.join(track.run_track('add', task='F1', mrs=['w!1']))
     o = jsonio.read_tracking()['tasks']['F1']
     assert not o.get('routedMrs') and not track.has_fix('F1', o) and 'NOTE: w!1 was on' not in out, out
-
-
-def test_a_failure_moved_on_by_hand_still_refuses_its_old_mr(failed_task, monkeypatch):
-    """Failed when routed, then set in progress in the tracker: the kit wrote no status, the route remembers the failure."""
-    from bossy.lib import track
-    st, _, sets = failed_task
-    monkeypatch.setattr(track.config.conf(), 'tracker_type', 'clickup', raising=False)
-    monkeypatch.setattr(track, 'route_target_live', lambda w, x: True)
-    track.run_track('route', **{'from': 'F1', 'to': 'F2'})
-    monkeypatch.setattr(track, 'route_target_live', lambda w, x: False)
-    st['F1'] = 'in progress'
-    out = '\n'.join(track.run_track('add', task='F1', mrs=['w!1']))
-    assert 'NOTE: w!1 was on F1 already' in out and not sets, out
 
 
 def test_a_linked_fix_counts_like_a_routed_one(failed_task, monkeypatch):

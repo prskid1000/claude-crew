@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-103 helpers · L106-179 refs · L182-1498 track · L1501-1555 rebuild · L1558-1572 verb"""
+Sections: L16-103 helpers · L106-179 refs · L182-1488 track · L1491-1545 rebuild · L1548-1562 verb"""
 import contextlib, datetime, glob, io, os, re, sys, time
 import os.path as osp
 from typing import Literal, Optional
@@ -383,14 +383,6 @@ class _Track:
             o['routedMrs'] = _uniq([*(o.get('routedMrs') or []), *u['mrs']])
         return True
 
-    def route_fix(self, o, ref):
-        """A tracked MR given again by hand is the fix a routed task waits for, unless the task failed (or its status was not read): it may be the one that failed."""
-        t = o['task']
-        if o.get('done') or not any(o.get('routes') or []) or ref in (o.get('routedMrs') or []):   # done: it waits for no fix, a mark would count after its next failure
-            return False
-        st = self.task_status(t)
-        return not (self.unread(st) or tracker.status_is(st, 'failedTesting') or failed_at(t) or (jsonio.read_state(paths.task_file(t)) or {}).get('failedQa'))   # failedQa: in its fix round
-
     def mr_state(self, ref):
         if ref not in self.memo:
             self.memo[ref] = self._mr_state(ref)
@@ -767,9 +759,9 @@ class _Track:
             o['reverts'] = _uniq([*(o.get('reverts') or []), *und])
         prior = list(o['mrs'])
         o['mrs'] = _uniq(list(o['mrs']) + refs)
-        given = [r for r in self.readd if r and r not in und and (r not in prior or self.route_fix(o, r))]   # a re-added MR (the one that failed) is no fix
+        given = [r for r in self.readd if r and r not in prior and r not in und]   # a re-added MR (the one that failed) is no fix
         if not o.get('done') and any(o.get('routes') or []) and (again := [r for r in _uniq(self.readd) if r in prior and r not in [*given, *und, *(o.get('routedMrs') or [])]]):
-            self.say(f"NOTE: {', '.join(again)} was on {task} already, and {task} failed testing or its status was not read: not taken as its fix. It is the fix: "
+            self.say(f"NOTE: {', '.join(again)} was on {task} already, so it may be the MR that failed: not taken as its fix. It is the fix: "
                      f"bossy.py track remove -Task {task} -Mrs {','.join(again)}, then the same track add")
         if given and any(o.get('routes') or []):
             o['routedMrs'] = _uniq(list(o.get('routedMrs') or []) + given)   # its fix MRs: they promote it, deploy intest moves it
@@ -915,8 +907,6 @@ class _Track:
             o.pop(k, None)
         o['reopenedAt'] = at
         self.save(o)
-        if tracker.status_is(self.task_status(frm), 'failedTesting'):   # a person may move it on in the tracker: it failed still (route_fix)
-            jsonio.update_task_index(frm, lambda x: x.update(failedQa=True))
         qa = [i for i in rt['items'] if re.fullmatch(r'QA\d+', str(i))]
         if qa:   # its QA findings Items are fixed there: supervise stops asking (same field as bugbrief)
             jsonio.update_task_index(frm, lambda x: x.update(qaBriefed=list(dict.fromkeys(list(x.get('qaBriefed') or []) + qa))))
