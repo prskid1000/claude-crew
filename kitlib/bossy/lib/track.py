@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-103 helpers · L106-179 refs · L182-1492 track · L1495-1549 rebuild · L1552-1566 verb"""
+Sections: L16-103 helpers · L106-179 refs · L182-1496 track · L1499-1553 rebuild · L1556-1570 verb"""
 import contextlib, datetime, glob, io, os, re, sys, time
 import os.path as osp
 from typing import Literal, Optional
@@ -389,7 +389,7 @@ class _Track:
         if not rts or ref in (o.get('routedMrs') or []):
             return False
         st, since = self.task_status(o['task']), failed_at(o['task'])
-        if not since and not tracker.status_is(st, 'failedTesting'):
+        if not since and not tracker.status_is(st, 'failedTesting') and not (jsonio.read_state(paths.task_file(o['task'])) or {}).get('failedQa'):   # failedQa: in its fix round, failed still
             return not self.unread(st)
         since = since or min((at for x in rts if (at := util.parse_at(x.get('at')))), default=None)
         return bool(since) and _after([ref], since, True, o['task'])
@@ -1212,11 +1212,15 @@ class _Track:
             gone = [str(x.get('to')) for x in o['routes'] if x and not route_target_live(self.waves, x)]
             fixless = not any(o.get('routedMrs') or [])
             now = self.task_status(tk) if gone and fixless else ''
-            if gone and fixless and self.unread(now) and not self.gone.get(tk):
+            if self.gone.get(tk):
+                self.say(f'DROPPED {tk}: deleted in the tracker, no longer tracked')
+                return
+            if gone and fixless and self.unread(now):
                 self.hold(f'HOLD {tk}: its status was not read, asked again next run')
                 return
-            over = len(gone) == len(o['routes']) and tracker.status_is(now, 'closed')   # nobody waits for that fix: promote keeps the status and ends the record
-            if gone and fixless and not over:
+            shut = tracker.status_is(now, 'closed')
+            over = shut and len(gone) == len([x for x in o['routes'] if x])   # nobody waits for that fix: promote keeps the status and ends the record
+            if gone and fixless and not shut:
                 self.hold(f"DANGLING {tk}: routed to {', '.join(gone)}, which no run or task holds: re-route (bossy.py track route -From {tk} -To <run | task>) "
                           f'or attach its fix MRs, newer than its failure (bossy.py track add -Task {tk} -Mrs <ref>)')
                 return
